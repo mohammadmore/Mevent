@@ -27,7 +27,8 @@ export default function ChainForm({ onSuccess, initialData }: any) {
         .then(res => res.json())
         .then(data => {
           if (data.data) {
-            setEvents(data.data);
+            // A chain can only hold its owner's events, not those they help to organize.
+            setEvents(data.data.filter((e: Event) => e.organizerId === ownerId));
             // If editing, find which events belong to this chain
             if (initialData?.id) {
               const chainEvents = data.data.filter((e: any) => e.chainId === initialData.id);
@@ -81,7 +82,7 @@ export default function ChainForm({ onSuccess, initialData }: any) {
         <label className="block text-sm text-gray-500 dark:text-gray-400 mb-1">نام زنجیره (فستیوال/دوره)</label>
         <input 
           type="text" 
-          className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-white" 
+          className="w-full bg-gray-50 dark:bg-white/5 border border-gray-300 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white" 
           value={formData.name} 
           onChange={e => setFormData({...formData, name: e.target.value})} 
         />
@@ -89,7 +90,7 @@ export default function ChainForm({ onSuccess, initialData }: any) {
       <div>
         <label className="block text-sm text-gray-500 dark:text-gray-400 mb-1">توضیحات کلی</label>
         <textarea 
-          className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-white h-24"
+          className="w-full bg-gray-50 dark:bg-white/5 border border-gray-300 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white h-24"
           value={formData.description || ''}
           onChange={e => setFormData({...formData, description: e.target.value})}
         ></textarea>
@@ -97,7 +98,7 @@ export default function ChainForm({ onSuccess, initialData }: any) {
       
       <div>
         <label className="block text-sm text-gray-500 dark:text-gray-400 mb-2">انتخاب رویدادهای زیرمجموعه</label>
-        <div className="bg-white/5 border border-white/10 rounded-xl max-h-64 overflow-y-auto p-2 space-y-2">
+        <div className="bg-gray-50 dark:bg-white/5 border border-gray-300 dark:border-white/10 rounded-xl max-h-64 overflow-y-auto p-2 space-y-2">
           {events.length === 0 ? (
             <p className="text-gray-500 text-center py-4">رویدادی یافت نشد</p>
           ) : (
@@ -108,11 +109,11 @@ export default function ChainForm({ onSuccess, initialData }: any) {
                 className={`p-3 rounded-lg flex items-center justify-between cursor-pointer border transition-colors ${
                   selectedEventIds.includes(ev.id) 
                     ? 'border-teal-500 bg-teal-500/10' 
-                    : 'border-transparent hover:bg-white/5'
+                    : 'border-transparent hover:bg-gray-100 dark:hover:bg-white/5'
                 }`}
               >
                 <div>
-                  <h4 className="text-white text-sm font-bold">{ev.title}</h4>
+                  <h4 className="text-gray-900 dark:text-white text-sm font-bold">{ev.title}</h4>
                   <p className="text-xs text-gray-500 dark:text-gray-400">{eventTimeLabel(ev)}</p>
                 </div>
                 {selectedEventIds.includes(ev.id) && <Check className="w-4 h-4 text-teal-400" />}

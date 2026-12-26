@@ -1,4 +1,4 @@
-import { apiFetch, showToast } from '../lib/apiClient';
+import { apiFetch, errorMessage, fetchList, showToast } from '../lib/apiClient';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Plane, Calendar, MapPin, Sparkles, X, Clock, Check, Share2, Bookmark, Compass, Heart, Sun, Sunset, Moon, Store, Ticket, ChevronLeft, Briefcase, Coffee, Music, Theater, Compass as CompassIcon, RefreshCw, Layers, Edit3, PlusCircle, Trash2 } from 'lucide-react';
@@ -22,6 +22,25 @@ const toPersianDigits = (num: number | string): string => {
 };
 
 /** The local calendar day as YYYY-MM-DD. `toISOString` would give yesterday just after midnight in Iran. */
+const saveTrip = ({ id: _id, createdAt: _createdAt, ...data }: any) =>
+  apiFetch('/api/trips', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data }) });
+
+/** Earlier versions kept the plans in this browser only. They move to the account once. */
+async function moveLocalTrips() {
+  const KEY = 'saved_trip_packages';
+  let old: any[] = [];
+  try {
+    old = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+  } catch {
+    // Not readable: nothing to move.
+  }
+  while (Array.isArray(old) && old.length) {
+    if (!(await saveTrip(old[0])).ok) return;
+    old = old.slice(1);
+    localStorage.setItem(KEY, JSON.stringify(old));
+  }
+}
+
 const isoDay = (d: Date) => d.toLocaleDateString('en-CA');
 
 const POPULAR_CITIES = [
@@ -83,22 +102,26 @@ export default function TripPlannerModal({
   const [loadingStep, setLoadingStep] = useState(0);
   const [tripPackage, setTripPackage] = useState<any | null>(null);
   const [activeDayTab, setActiveDayTab] = useState(0);
-  const [isSaved, setIsSaved] = useState(false);
+  // A saved plan has the id that the server gave it.
+  const isSaved = !!tripPackage?.id;
   const [copiedLink, setCopiedLink] = useState(false);
   
   const [viewMode, setViewMode] = useState<'form' | 'result' | 'list'>('form');
-  const [savedPackages, setSavedPackages] = useState<any[]>(() => {
-    try {
-      const saved = localStorage.getItem('saved_trip_packages');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [savedPackages, setSavedPackages] = useState<any[]>([]);
 
   useEffect(() => {
-    localStorage.setItem('saved_trip_packages', JSON.stringify(savedPackages));
-  }, [savedPackages]);
+    const load = async () => {
+      await moveLocalTrips();
+      const trips = await fetchList<{ id: number; createdAt: string; data: any }>('/api/trips');
+      const packages = trips.map((t) => ({ ...t.data, id: t.id, createdAt: t.createdAt }));
+      setSavedPackages(packages);
+      if (packages.length) setViewMode((mode) => (mode === 'form' ? 'list' : mode));
+    };
+    load().catch((err) => {
+      console.error(err);
+      showToast('سفرهای ذخیره‌شده دریافت نشد.', 'error');
+    });
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -173,7 +196,6 @@ export default function TripPlannerModal({
       if (res.ok && data?.data) {
         setTripPackage(data.data);
         setActiveDayTab(0);
-        setIsSaved(false);
         setViewMode('result');
       } else {
         showToast(data?.error || 'خطا در دریافت برنامه سفر. لطفاً مجدداً تلاش کنید.', 'error');
@@ -187,17 +209,30 @@ export default function TripPlannerModal({
     }
   };
 
-  const handleSave = () => {
-    setIsSaved(true);
-    if (tripPackage && !tripPackage.id) {
-      const newPkg = { ...tripPackage, id: Date.now().toString(), createdAt: new Date().toISOString() };
-      setSavedPackages(prev => [...prev, newPkg]);
-      setTripPackage(newPkg);
-      if (onSavePackage) onSavePackage(newPkg);
-    } else if (tripPackage && tripPackage.id) {
-      // update existing
-      setSavedPackages(prev => prev.map(p => p.id === tripPackage.id ? tripPackage : p));
-      if (onSavePackage) onSavePackage(tripPackage);
+  const handleSave = async () => {
+    if (!tripPackage || isSaved) return;
+    try {
+      const res = await saveTrip(tripPackage);
+      if (!res.ok) return showToast(await errorMessage(res, 'برنامه ذخیره نشد.'), 'error');
+      const { data } = await res.json();
+      const saved = { ...tripPackage, id: data.id, createdAt: data.createdAt };
+      setSavedPackages(prev => [saved, ...prev]);
+      setTripPackage(saved);
+      onSavePackage?.(saved);
+    } catch {
+      showToast('خطا در ارتباط با سرور.', 'error');
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    if (!confirm('این برنامه سفر حذف شود؟')) return;
+    try {
+      const res = await apiFetch(`/api/trips/${id}`, { method: 'DELETE' });
+      if (!res.ok) return showToast(await errorMessage(res, 'برنامه حذف نشد.'), 'error');
+      setSavedPackages(prev => prev.filter(p => p.id !== id));
+      if (tripPackage?.id === id) setTripPackage(null);
+    } catch {
+      showToast('خطا در ارتباط با سرور.', 'error');
     }
   };
 
@@ -581,7 +616,7 @@ export default function TripPlannerModal({
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {savedPackages.map(pkg => (
-                      <div key={pkg.id} className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl flex flex-col gap-3 bg-gray-50 dark:bg-white/5 cursor-pointer hover:border-teal-500 dark:hover:border-accent transition-colors" onClick={() => { setTripPackage(pkg); setViewMode('result'); setIsSaved(true); }}>
+                      <div key={pkg.id} className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl flex flex-col gap-3 bg-gray-50 dark:bg-white/5 cursor-pointer hover:border-teal-500 dark:hover:border-accent transition-colors" onClick={() => { setTripPackage(pkg); setViewMode('result');  }}>
                         <div className="flex items-center gap-2 font-bold text-gray-900 dark:text-gray-100">
                           <MapPin className="w-4 h-4 text-teal-600 dark:text-accent" />
                           {pkg.city}
@@ -595,8 +630,7 @@ export default function TripPlannerModal({
                         <button aria-label="حذف"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setSavedPackages(prev => prev.filter(p => p.id !== pkg.id));
-                            if (tripPackage?.id === pkg.id) setTripPackage(null);
+                            void handleDelete(pkg.id);
                           }}
                           className="mt-auto self-end text-red-500 text-xs p-1"
                         >

@@ -1,4 +1,5 @@
 import type { Event } from '../types';
+import { toTehranClock } from './format';
 
 export type PriceFilter = 'all' | 'free' | 'paid';
 export type DateFilter = 'all' | 'today' | 'weekend';
@@ -15,12 +16,13 @@ export function matchesText(query: string, ...fields: (string | null | undefined
 const THURSDAY = 4;
 const FRIDAY = 5;
 
-export function matchesFilters(event: Pick<Event, 'cost' | 'startTime'>, price: PriceFilter, date: DateFilter, now = new Date()): boolean {
+export function matchesFilters(event: Pick<Event, 'cost' | 'startTime'>, price: PriceFilter, date: DateFilter, time = new Date()): boolean {
   if (price === 'free' && event.cost !== 0) return false;
   if (price === 'paid' && event.cost === 0) return false;
   if (date === 'all') return true;
   if (!event.startTime) return false;
-  const start = new Date(event.startTime);
+  const start = toTehranClock(new Date(event.startTime));
+  const now = toTehranClock(time);
   if (date === 'today') return start.toDateString() === now.toDateString();
   // The coming (or current) weekend: Thursday and Friday in Iran.
   const thursday = new Date(now);

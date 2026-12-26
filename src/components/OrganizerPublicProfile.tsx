@@ -3,6 +3,7 @@ import { eventTimeLabel, externalUrl } from '../lib/format';
 import React, { useState, useEffect } from 'react';
 import { Event, User } from '../types';
 import { ArrowRight, MapPin, Calendar, ExternalLink, Activity, Star } from 'lucide-react';
+import { Avatar } from './Avatar';
 import { getEventBackgroundIcon } from '../lib/icons';
 
 interface OrganizerPublicProfileProps {
@@ -45,15 +46,12 @@ export function OrganizerPublicProfile({ organizerId, onBack, onEventClick }: Or
     fetchData();
   }, [organizerId]);
 
-  const ongoingEvents = events.filter(e => {
-    if (!e.startTime) return true;
-    return new Date(e.startTime) >= new Date();
-  });
-
-  const pastEvents = events.filter(e => {
-    if (!e.startTime) return false;
-    return new Date(e.startTime) < new Date();
-  });
+  const isPast = (e: Event) => {
+    const end = e.endTime ?? e.startTime;
+    return !!end && new Date(end) < new Date();
+  };
+  const ongoingEvents = events.filter(e => !isPast(e));
+  const pastEvents = events.filter(isPast);
 
   const displayEvents = activeTab === 'ongoing' ? ongoingEvents : pastEvents;
 
@@ -84,7 +82,7 @@ export function OrganizerPublicProfile({ organizerId, onBack, onEventClick }: Or
           {organizer?.coverImage ? (
             <img 
               src={organizer.coverImage} 
-              alt="Cover" 
+              alt="" 
               className="w-full h-full object-cover"
             />
           ) : (
@@ -97,11 +95,7 @@ export function OrganizerPublicProfile({ organizerId, onBack, onEventClick }: Or
         <div className="px-5 md:px-10 max-w-4xl mx-auto w-full -mt-12 relative z-10">
           {/* Organizer Info */}
           <div className="flex flex-col md:flex-row items-center md:items-start gap-6 mb-8 text-center md:text-right">
-            <img 
-              src={`https://api.dicebear.com/7.x/notionists/svg?seed=${organizerId}&backgroundColor=transparent`} 
-              alt="Organizer Avatar" 
-              className="w-24 h-24 rounded-full border-4 border-white dark:border-surface bg-gray-100 dark:bg-surface-2 shadow-md"
-            />
+            <Avatar id={organizerId} name={organizer?.name} className="w-24 h-24 text-3xl border-4 border-white dark:border-surface shadow-md" />
             <div className="flex-1 md:mt-14">
               <div className="flex flex-col md:flex-row md:items-center gap-2 mb-2">
                 <h2 className="text-2xl font-bold text-gray-900 dark:text-white">

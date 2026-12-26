@@ -1,7 +1,12 @@
 import { apiFetch, errorMessage, showToast } from '../lib/apiClient';
 import { useState, useEffect, useRef } from 'react';
-import { Shield, Users, Calendar, Activity, DollarSign, Edit, X, Settings, MapPin, Film, Wind, Cpu, Database, RefreshCw, Trash2, Play, Server } from 'lucide-react';
-import EventForm from './EventForm';
+import { Shield, Users, Calendar, Activity, DollarSign, History, Settings, MapPin, Film, Wind, Cpu, Database, RefreshCw, Trash2, Play, Server } from 'lucide-react';
+import { AdminCatalog } from './admin/AdminCatalog';
+import { AdminEvents } from './admin/AdminEvents';
+import { AdminUsers } from './admin/AdminUsers';
+import { AuditLog } from './admin/AuditLog';
+import { SIGNUP_LABELS, SIGNUP_METHODS, type SignupMethod } from '../lib/identifiers';
+import { placeTypeLabel } from '../lib/placeTypes';
 import PlaceForm from './PlaceForm';
 import ChainForm from './ChainForm';
 import VibeForm from './VibeForm';
@@ -16,23 +21,24 @@ const pNum = (n: any) => {
 
 const toPersianDigits = (num: number | string) => num.toString().replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 
+/** Both the Persian and the Latin comma separate items. */
+const splitList = (text: string) => text.split(/[،,]/).map((t) => t.trim()).filter(Boolean);
+// Options are edited as text: parsing them on every key press would swallow the commas.
+const withText = (fields: any[]) => fields.map((f) => ({ ...f, optionsText: (f.options ?? []).join('، ') }));
+
 export default function AdminPanel() {
   const [stats, setStats] = useState<any>(null);
-  const [users, setUsers] = useState<any[]>([]);
-  const [events, setEvents] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [updating, setUpdating] = useState<number | null>(null);
-  const [editingEvent, setEditingEvent] = useState<any>(null);
-  const [activeTab, setActiveTab] = useState<'users' | 'events' | 'settings' | 'metrics' | 'places' | 'chains' | 'vibes' | 'flows'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'events' | 'settings' | 'metrics' | 'places' | 'chains' | 'vibes' | 'flows' | 'audit'>('users');
   const [places, setPlaces] = useState<any[]>([]);
   const [chains, setChains] = useState<any[]>([]);
   const [vibes, setVibes] = useState<any[]>([]);
   const [flows, setFlows] = useState<any[]>([]);
-  const [editingPlace, setEditingPlace] = useState<any>(null);
-  const [editingChain, setEditingChain] = useState<any>(null);
-  const [editingVibe, setEditingVibe] = useState<any>(null);
-  const [editingFlow, setEditingFlow] = useState<any>(null);
   const [catInput, setCatInput] = useState('');
+  const [signupMethods, setSignupMethods] = useState<SignupMethod[]>([]);
+  const [requireApproval, setRequireApproval] = useState(true);
+  // Saving before the real settings have loaded would overwrite them with defaults.
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [bgIconsConfig, setBgIconsConfig] = useState<any[]>(defaultBackgroundIcons);
   const [advancedFieldsConfig, setAdvancedFieldsConfig] = useState<any[]>([]);
   const [basicFieldsConfig, setBasicFieldsConfig] = useState<any[]>(defaultBasicFields);
@@ -61,10 +67,8 @@ export default function AdminPanel() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [statsRes, usersRes, eventsRes, settingsRes, placesRes, chainsRes, vibesRes, flowsRes] = await Promise.all([
+      const [statsRes, settingsRes, placesRes, chainsRes, vibesRes, flowsRes] = await Promise.all([
         apiFetch('/api/admin/stats'),
-        apiFetch('/api/admin/users'),
-        apiFetch('/api/admin/events'),
         apiFetch('/api/admin/settings'),
         apiFetch('/api/admin/places'),
         apiFetch('/api/admin/chains'),
@@ -75,14 +79,6 @@ export default function AdminPanel() {
       if (statsRes.ok) {
         const statsData = await statsRes.json();
         setStats(statsData.data);
-      }
-      if (usersRes.ok) {
-        const usersData = await usersRes.json();
-        setUsers(usersData.data);
-      }
-      if (eventsRes.ok) {
-        const eventsData = await eventsRes.json();
-        setEvents(eventsData.data);
       }
       if (placesRes.ok) {
         const placesData = await placesRes.json();
@@ -102,8 +98,11 @@ export default function AdminPanel() {
       }
       if (settingsRes.ok) {
         const settingsData = await settingsRes.json();
+        setSignupMethods(settingsData.data.signup_methods);
+        setRequireApproval(settingsData.data.require_approval);
+        setSettingsLoaded(true);
         if (settingsData.data && settingsData.data.event_categories) {
-          setCatInput(Array.isArray(settingsData.data.event_categories) ? settingsData.data.event_categories.join(', ') : '');
+          setCatInput(Array.isArray(settingsData.data.event_categories) ? settingsData.data.event_categories.join('، ') : '');
         }
         if (settingsData.data && settingsData.data.event_bg_icons) {
           setBgIconsConfig(settingsData.data.event_bg_icons);
@@ -112,9 +111,9 @@ export default function AdminPanel() {
           setBasicFieldsConfig(settingsData.data.event_basic_fields);
         }
         if (settingsData.data && settingsData.data.event_advanced_fields) {
-          setAdvancedFieldsConfig(settingsData.data.event_advanced_fields);
+          setAdvancedFieldsConfig(withText(settingsData.data.event_advanced_fields));
         } else {
-          setAdvancedFieldsConfig(advancedFields);
+          setAdvancedFieldsConfig(withText(advancedFields));
         }
       }
     } catch (err) {
@@ -198,60 +197,47 @@ export default function AdminPanel() {
     }, 1500);
   };
 
-  const changeRole = async (userId: number, newRole: string) => {
-    setUpdating(userId);
-    try {
-      const res = await apiFetch(`/api/admin/users/${userId}/role`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: newRole })
-      });
-      if (res.ok) {
-        setUsers(users.map(u => u.id === userId ? { ...u, role: newRole } : u));
-      } else {
-        showToast(await errorMessage(res, 'خطا در تغییر نقش کاربر'), 'error');
-      }
-    } catch (err) {
-      console.error(err);
-      showToast('خطا در ارسال درخواست', 'error');
-    } finally {
-      setUpdating(null);
-    }
-  };
-
   const updateSettings = async () => {
+    if (!signupMethods.length) return showToast('دست‌کم یک روش ثبت‌نام باید فعال باشد.', 'error');
+    setActionLoading(true);
+    setSaveStatus('idle');
+    const values = {
+      signup_methods: signupMethods,
+      require_approval: requireApproval,
+      event_categories: splitList(catInput),
+      event_bg_icons: bgIconsConfig,
+      event_basic_fields: basicFieldsConfig,
+      event_advanced_fields: advancedFieldsConfig.map(({ optionsText, ...field }) => ({ ...field, options: splitList(optionsText) })),
+    };
     try {
-      setActionLoading(true);
-      setSaveStatus('idle');
-      const categories = catInput.split(',').map(c => c.trim()).filter(Boolean);
-      
-      const resCat = await apiFetch('/api/admin/settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: 'event_categories', value: categories })
-      });
-      
-      const resIcons = await apiFetch('/api/admin/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: 'event_bg_icons', value: bgIconsConfig }) });
-      const resBasicFields = await apiFetch('/api/admin/settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: 'event_basic_fields', value: basicFieldsConfig })
-      });
-      
-      const resAdvancedFields = await apiFetch('/api/admin/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: 'event_advanced_fields', value: advancedFieldsConfig }) });
-
-      if (resCat.ok && resIcons.ok && resAdvancedFields.ok && resBasicFields.ok) {
-        setSaveStatus('success');
-        setTimeout(() => setSaveStatus('idle'), 3000);
-      } else {
-        setSaveStatus('error');
+      for (const [key, value] of Object.entries(values)) {
+        const res = await apiFetch('/api/admin/settings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key, value }),
+        });
+        if (!res.ok) throw new Error(await errorMessage(res, 'خطا در ذخیره تنظیمات'));
       }
+      setSaveStatus('success');
+      setTimeout(() => setSaveStatus('idle'), 3000);
     } catch (err) {
-      console.error(err);
+      showToast(err instanceof Error ? err.message : 'خطا در ذخیره تنظیمات', 'error');
       setSaveStatus('error');
     } finally {
       setActionLoading(false);
     }
+  };
+
+  const catalog = [
+    { id: 'places', items: places, label: 'پاتوق', Form: PlaceForm, detail: { label: 'نوع', of: (p: any) => placeTypeLabel(p.type) } },
+    { id: 'chains', items: chains, label: 'فستیوال', Form: ChainForm, detail: undefined },
+    { id: 'vibes', items: vibes, label: 'حال و هوا', Form: VibeForm, detail: { label: 'محدوده', of: (v: any) => v.areaName } },
+    { id: 'flows', items: flows, label: 'جریان', Form: FlowForm, detail: undefined },
+  ] as const;
+  const shownCatalog = catalog.find((c) => c.id === activeTab);
+  const pending = (items: any[]) => {
+    const n = items.filter((i) => i.status === 'DRAFT').length;
+    return n > 0 && <span title="در انتظار تایید" className="bg-amber-500 text-black text-xs px-1.5 rounded-full">{toPersianDigits(n)}</span>;
   };
 
   if (loading && !stats) {
@@ -271,8 +257,8 @@ export default function AdminPanel() {
             <Shield className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-xl font-extrabold">پنل فوق‌پیشرفته مدیریت سیستم</h2>
-            <p className="text-xs text-gray-600 dark:text-gray-300">مدیریت کاربران، رویدادها، مانیتورینگ عملکرد و پایداری زیرساخت</p>
+            <h2 className="text-xl font-extrabold">پنل مدیریت سیستم</h2>
+            <p className="text-xs text-teal-100 dark:text-gray-300">مدیریت کاربران، رویدادها، مانیتورینگ عملکرد و پایداری زیرساخت</p>
           </div>
         </div>
         <button
@@ -322,7 +308,10 @@ export default function AdminPanel() {
           </div>
           <div>
             <div className="text-xs text-gray-500 font-medium">درآمد کل (تومان)</div>
-            <div className="text-lg font-bold text-gray-900 dark:text-gray-100">{pNum((stats?.totalRevenue || 0).toLocaleString('fa-IR'))}</div>
+            <div className="text-lg font-bold text-gray-900 dark:text-gray-100">{(stats?.totalRevenue || 0).toLocaleString('fa-IR')}</div>
+            {stats?.foreignRevenue?.map((r: any) => (
+              <div key={r.currency} className="text-xs text-gray-600 dark:text-gray-400">+ {r.revenue.toLocaleString('fa-IR')} {r.currency}</div>
+            ))}
           </div>
         </div>
       </div>
@@ -331,31 +320,31 @@ export default function AdminPanel() {
       <div className="flex border-b border-gray-300 dark:border-white/10 gap-2 overflow-x-auto" dir="rtl">
         <button
           onClick={() => setActiveTab('users')}
-          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'users'
               ? 'border-teal-600 text-teal-600 dark:border-accent dark:text-accent'
               : 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-300'
           }`}
         >
           <Users className="w-4 h-4" />
-          مدیریت کاربران ({toPersianDigits(users.length)})
+          مدیریت کاربران ({toPersianDigits(stats?.totalUsers || 0)})
         </button>
 
         <button
           onClick={() => setActiveTab('events')}
-          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'events'
               ? 'border-teal-600 text-teal-600 dark:border-accent dark:text-accent'
               : 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-300'
           }`}
         >
           <Calendar className="w-4 h-4" />
-          مدیریت رویدادها ({toPersianDigits(events.length)})
+          مدیریت رویدادها ({toPersianDigits(stats?.totalEvents || 0)})
         </button>
 
         <button
           onClick={() => setActiveTab('metrics')}
-          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'metrics'
               ? 'border-teal-600 text-teal-600 dark:border-accent dark:text-accent'
               : 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-300'
@@ -367,51 +356,51 @@ export default function AdminPanel() {
 
         <button
           onClick={() => setActiveTab('places')}
-          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'places'
               ? 'border-teal-600 text-teal-600 dark:border-accent dark:text-accent'
               : 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-300'
           }`}
         >
           <MapPin className="w-4 h-4" />
-          پاتوق‌ها ({toPersianDigits(places.length)})
+          پاتوق‌ها ({toPersianDigits(places.length)}) {pending(places)}
         </button>
         <button
           onClick={() => setActiveTab('chains')}
-          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'chains'
               ? 'border-teal-600 text-teal-600 dark:border-accent dark:text-accent'
               : 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-300'
           }`}
         >
           <Film className="w-4 h-4" />
-          فستیوال‌ها ({toPersianDigits(chains.length)})
+          فستیوال‌ها ({toPersianDigits(chains.length)}) {pending(chains)}
         </button>
         <button
           onClick={() => setActiveTab('vibes')}
-          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'vibes'
               ? 'border-teal-600 text-teal-600 dark:border-accent dark:text-accent'
               : 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-300'
           }`}
         >
           <Wind className="w-4 h-4" />
-          حال و هوا ({toPersianDigits(vibes.length)})
+          حال و هوا ({toPersianDigits(vibes.length)}) {pending(vibes)}
         </button>
         <button
           onClick={() => setActiveTab('flows')}
-          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'flows'
               ? 'border-teal-600 text-teal-600 dark:border-accent dark:text-accent'
               : 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-300'
           }`}
         >
           <Activity className="w-4 h-4" />
-          جریان‌ها ({toPersianDigits(flows.length)})
+          جریان‌ها ({toPersianDigits(flows.length)}) {pending(flows)}
         </button>
         <button
           onClick={() => setActiveTab('settings')}
-          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'settings'
               ? 'border-teal-600 text-teal-600 dark:border-accent dark:text-accent'
               : 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-300'
@@ -419,6 +408,17 @@ export default function AdminPanel() {
         >
           <Settings className="w-4 h-4" />
           تنظیمات
+        </button>
+        <button
+          onClick={() => setActiveTab('audit')}
+          className={`px-4 py-2.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
+            activeTab === 'audit'
+              ? 'border-teal-600 text-teal-600 dark:border-accent dark:text-accent'
+              : 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-300'
+          }`}
+        >
+          <History className="w-4 h-4" />
+          گزارش کارها
         </button>
       </div>
 
@@ -560,50 +560,7 @@ export default function AdminPanel() {
             </div>
           </div>
         ) : activeTab === 'users' ? (
-          <div className="bg-white/90 dark:bg-surface border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden shadow-sm" dir="rtl">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-right">
-                <thead className="bg-gray-100 dark:bg-surface-2 text-gray-600 dark:text-gray-300 font-medium border-b border-gray-300 dark:border-white/20">
-                  <tr>
-                    <th className="px-4 py-3">شناسه</th>
-                    <th className="px-4 py-3">نام</th>
-                    <th className="px-4 py-3">ایمیل/شماره</th>
-                    <th className="px-4 py-3">نقش فعلی</th>
-                    <th className="px-4 py-3">عملیات (تغییر نقش)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {users.map(u => (
-                    <tr key={pNum(u.id)} className="hover:bg-gray-100/50 dark:hover:bg-surface-2/50">
-                      <td className="px-4 py-3 text-gray-500 dark:text-gray-400 font-mono">{pNum(u.id)}</td>
-                      <td className="px-4 py-3 font-bold text-gray-900 dark:text-gray-100">{u.name}</td>
-                      <td className="px-4 py-3 text-gray-700 dark:text-gray-300" dir="ltr">{u.email || u.phone || '-'}</td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2 py-1 rounded-md text-xs font-bold ${
-                          u.role === 'ADMIN' ? 'bg-red-100 text-red-700' :
-                          u.role === 'ORGANIZER' ? 'bg-teal-600/20 dark:bg-accent/20 text-teal-600 dark:text-accent' : 'bg-white/5 text-gray-700 dark:text-gray-300'
-                        }`}>
-                          {u.role === 'ADMIN' ? 'مدیر' : u.role === 'ORGANIZER' ? 'برگزارکننده' : 'کاربر'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <select
-                          disabled={updating === u.id}
-                          value={u.role}
-                          onChange={(e) => changeRole(u.id, e.target.value)}
-                          className="bg-white/90 dark:bg-surface border border-gray-300 dark:border-white/20 text-gray-700 dark:text-gray-300 text-xs rounded-lg focus:ring-teal-600 dark:focus:ring-accent focus:border-teal-600 dark:focus:border-accent block p-1.5"
-                        >
-                          <option value="USER">کاربر عادی</option>
-                          <option value="ORGANIZER">برگزارکننده</option>
-                          <option value="ADMIN">مدیر سیستم</option>
-                        </select>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <AdminUsers />
         ) : activeTab === 'settings' ? (
           <div className="bg-white/90 dark:bg-surface border border-gray-300 dark:border-white/20 rounded-xl p-6 shadow-sm space-y-6 text-right" dir="rtl">
             <div>
@@ -611,6 +568,44 @@ export default function AdminPanel() {
                 <Settings className="w-5 h-5 text-teal-600 dark:text-accent" />
                 تنظیمات کلی
               </h3>
+
+              {!settingsLoaded && !loading && (
+                <p role="alert" className="p-3 rounded-xl text-sm bg-red-500/10 text-red-700 dark:text-red-300">تنظیمات دریافت نشد. «به‌روزرسانی» را بزنید؛ تا آن زمان ذخیره ممکن نیست.</p>
+              )}
+
+              <fieldset className="pt-4">
+                <legend className="font-bold text-olive dark:text-gray-100">روش‌های ثبت‌نام</legend>
+                <p className="text-xs text-gray-600 dark:text-gray-400 mt-1 mb-3">
+                  کاربر تازه فقط با روش‌های انتخاب‌شده ثبت‌نام می‌کند؛ یک، دو یا هر سه را انتخاب کنید. حساب‌های موجود همچنان وارد می‌شوند. ثبت‌نام با گوگل جزو «ایمیل» است.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {SIGNUP_METHODS.map((m) => {
+                    const checked = signupMethods.includes(m);
+                    // The last one cannot be turned off.
+                    const last = checked && signupMethods.length === 1;
+                    return (
+                      <label key={m} className="flex items-center gap-2 p-3 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/5 text-sm font-medium cursor-pointer">
+                        <input
+                          type="checkbox"
+                          className="w-4 h-4"
+                          checked={checked}
+                          disabled={last || !settingsLoaded}
+                          onChange={() => setSignupMethods(SIGNUP_METHODS.filter((x) => (x === m ? !checked : signupMethods.includes(x))))}
+                        />
+                        {SIGNUP_LABELS[m]}
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+
+              <label className="mt-6 flex items-start gap-3 p-3 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/5 cursor-pointer">
+                <input type="checkbox" className="w-4 h-4 mt-1" checked={requireApproval} disabled={!settingsLoaded} onChange={(e) => setRequireApproval(e.target.checked)} />
+                <span>
+                  <span className="block text-sm font-bold text-olive dark:text-gray-100">تایید محتوا پیش از انتشار</span>
+                  <span className="block text-xs text-gray-600 dark:text-gray-400 mt-1">پاتوق، حال و هوا و جریانی که برگزارکنندگان ثبت می‌کنند تا تایید مدیر نمایش داده نمی‌شود.</span>
+                </span>
+              </label>
 
 
               
@@ -730,14 +725,14 @@ export default function AdminPanel() {
                         <label className="block text-xs font-bold text-gray-500 mb-1">گزینه‌های پیش‌فرض (با کاما جدا کنید)</label>
                         <input 
                           type="text" 
-                          value={field.options ? field.options.join(', ') : ''}
+                          value={field.optionsText}
                           onChange={e => {
                             const newConfig = advancedFieldsConfig.map((f) => ({ ...f }));
-                            newConfig[index].options = e.target.value.split(',').map(s => s.trim()).filter(Boolean);
+                            newConfig[index].optionsText = e.target.value;
                             setAdvancedFieldsConfig(newConfig);
                           }}
                           className="w-full px-3 py-2 border border-gray-200 dark:border-white/10 rounded-lg text-sm bg-white dark:bg-surface text-gray-900 dark:text-white outline-none focus:ring-1 focus:ring-teal-600"
-                          placeholder="مثلا: رسمی, نیمه رسمی, آزاد"
+                          placeholder="مثلا: رسمی، نیمه رسمی، آزاد"
                         />
                         <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">در صورت خالی بودن، فقط چک‌باکس و توضیحات نمایش داده می‌شود. گزینه «سایر» به صورت خودکار به انتهای لیست اضافه می‌شود.</p>
                       </div>
@@ -749,7 +744,7 @@ export default function AdminPanel() {
                   onClick={() => {
                     setAdvancedFieldsConfig([
                       ...advancedFieldsConfig, 
-                      { name: 'newField' + Date.now(), label: 'فیلد جدید', options: ['گزینه ۱', 'گزینه ۲'] }
+                      { name: 'newField' + Date.now(), label: 'فیلد جدید', optionsText: 'گزینه ۱، گزینه ۲' }
                     ]);
                   }}
                   className="mt-4 flex items-center justify-center w-full py-3 border-2 border-dashed border-teal-300 dark:border-teal-700/50 text-teal-600 dark:text-teal-400 rounded-xl hover:bg-teal-50 dark:hover:bg-teal-900/20 transition-colors font-bold text-sm"
@@ -764,7 +759,7 @@ export default function AdminPanel() {
                   {saveStatus === 'error' && <span className="text-sm text-red-600 font-bold">خطا در ذخیره تنظیمات</span>}
                   <button
                     onClick={updateSettings}
-                    disabled={actionLoading}
+                    disabled={actionLoading || !settingsLoaded}
                     className="bg-teal-600 hover:bg-teal-700 disabled:bg-teal-400 dark:bg-accent dark:hover:bg-[#bce000] dark:disabled:bg-accent/50 text-white dark:text-black font-bold py-2 px-8 rounded-xl transition-all flex items-center gap-2"
                   >
                     {actionLoading ? 'در حال ذخیره...' : 'ذخیره تمام تنظیمات'}
@@ -774,191 +769,11 @@ export default function AdminPanel() {
             </div>
           </div>
         ) : activeTab === 'events' ? (
-          <div className="space-y-4" dir="rtl">
-            {editingEvent ? (
-              <div className="bg-white/90 dark:bg-surface rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-white/10 w-full relative">
-                <button aria-label="بستن"
-                  onClick={() => setEditingEvent(null)}
-                  className="absolute top-4 left-4 p-2 bg-white/5 text-gray-600 dark:text-gray-300 hover:bg-white/10 rounded-full"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-                <h3 className="font-bold text-lg mb-4 text-olive dark:text-gray-100">ویرایش رویداد: {editingEvent.title}</h3>
-                <EventForm
-                  isAdmin={true}
-                  initialData={editingEvent}
-                  onSuccess={() => {
-                    setEditingEvent(null);
-                    fetchData();
-                  }}
-                />
-              </div>
-            ) : (
-              <div className="bg-white/90 dark:bg-surface border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden shadow-sm">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-right">
-                    <thead className="bg-gray-100 dark:bg-surface-2 text-gray-600 dark:text-gray-300 font-medium border-b border-gray-300 dark:border-white/20">
-                      <tr>
-                        <th className="px-4 py-3">شناسه</th>
-                        <th className="px-4 py-3">عنوان</th>
-                        <th className="px-4 py-3">برگزارکننده</th>
-                        <th className="px-4 py-3">وضعیت</th>
-                        <th className="px-4 py-3 text-center">عملیات</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/10">
-                      {events.map(e => (
-                        <tr key={pNum(e.id)} className="hover:bg-gray-100/50 dark:hover:bg-surface-2/50">
-                          <td className="px-4 py-3 text-gray-500 dark:text-gray-400 font-mono">{pNum(e.id)}</td>
-                          <td className="px-4 py-3 font-bold text-gray-900 dark:text-gray-100">{e.title}</td>
-                          <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{e.organizerName || '-'}</td>
-                          <td className="px-4 py-3">
-                            <span className={`px-2 py-1 rounded-md text-xs font-bold ${
-                              e.status === 'PUBLISHED' ? 'bg-teal-600/20 dark:bg-accent/20 text-teal-600 dark:text-accent' : 'bg-gray-200 dark:bg-white/5 text-gray-700 dark:text-gray-300'
-                            }`}>
-                              {e.status === 'PUBLISHED' ? 'منتشر شده' : 'پیش‌نویس'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            <button aria-label="ویرایش"
-                              onClick={() => setEditingEvent(e)}
-                              className="p-1.5 rounded-lg bg-teal-600/10 text-teal-600 dark:bg-accent/10 dark:text-accent hover:bg-teal-600/20 dark:hover:bg-accent/20 mx-auto" title="ویرایش"
-                            >
-                              <Edit className="w-4 h-4" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
-        ) : activeTab === 'places' ? (
-          <div className="bg-white/90 dark:bg-surface border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden shadow-sm">
-            {editingPlace ? (
-              <div className="bg-white/90 dark:bg-surface rounded-2xl p-6 w-full relative">
-                <button aria-label="بستن"
-                  onClick={() => setEditingPlace(null)}
-                  className="absolute top-4 left-4 p-2 bg-white/5 text-gray-600 dark:text-gray-300 hover:bg-white/10 rounded-full"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-                <h3 className="font-bold text-lg mb-4 text-olive dark:text-gray-100">ویرایش پاتوق: {editingPlace.name}</h3>
-                <PlaceForm
-                  isAdmin={true}
-                  initialData={editingPlace}
-                  onSuccess={() => {
-                    setEditingPlace(null);
-                    fetchData();
-                  }}
-                />
-              </div>
-            ) : (
-              <table className="w-full text-sm text-right">
-                <thead className="bg-gray-100 dark:bg-surface-2 text-gray-600 dark:text-gray-300 font-medium">
-                  <tr><th className="px-4 py-3">نام</th><th className="px-4 py-3">نوع</th><th className="px-4 py-3">عملیات</th></tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {places.map(p => (
-                    <tr key={p.id}>
-                      <td className="px-4 py-3">{p.name}</td>
-                      <td className="px-4 py-3">{p.type}</td>
-                      <td className="px-4 py-3 text-center">
-                        <button aria-label="ویرایش" onClick={() => setEditingPlace(p)} className="p-1.5 rounded-lg bg-teal-600/10 text-teal-600 mx-auto"><Edit className="w-4 h-4" /></button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        ) : activeTab === 'chains' ? (
-          <div className="bg-white/90 dark:bg-surface border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden shadow-sm">
-            {editingChain ? (
-              <div className="bg-white/90 dark:bg-surface rounded-2xl p-6 w-full relative">
-                <button aria-label="بستن" onClick={() => setEditingChain(null)} className="absolute top-4 left-4 p-2 bg-white/5 text-gray-600 dark:text-gray-300 hover:bg-white/10 rounded-full">
-                  <X className="w-5 h-5" />
-                </button>
-                <h3 className="font-bold text-lg mb-4 text-olive dark:text-gray-100">ویرایش فستیوال: {editingChain.name}</h3>
-                <ChainForm isAdmin={true} initialData={editingChain} onSuccess={() => { setEditingChain(null); fetchData(); }} />
-              </div>
-            ) : (
-              <table className="w-full text-sm text-right">
-                <thead className="bg-gray-100 dark:bg-surface-2 text-gray-600 dark:text-gray-300 font-medium">
-                  <tr><th className="px-4 py-3">نام</th><th className="px-4 py-3">عملیات</th></tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {chains.map(c => (
-                    <tr key={c.id}>
-                      <td className="px-4 py-3">{c.name}</td>
-                      <td className="px-4 py-3 text-center">
-                        <button aria-label="ویرایش" onClick={() => setEditingChain(c)} className="p-1.5 rounded-lg bg-teal-600/10 text-teal-600 mx-auto"><Edit className="w-4 h-4" /></button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        ) : activeTab === 'vibes' ? (
-          <div className="bg-white/90 dark:bg-surface border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden shadow-sm">
-            {editingVibe ? (
-              <div className="bg-white/90 dark:bg-surface rounded-2xl p-6 w-full relative">
-                <button aria-label="بستن" onClick={() => setEditingVibe(null)} className="absolute top-4 left-4 p-2 bg-white/5 text-gray-600 dark:text-gray-300 hover:bg-white/10 rounded-full">
-                  <X className="w-5 h-5" />
-                </button>
-                <h3 className="font-bold text-lg mb-4 text-olive dark:text-gray-100">ویرایش حال و هوا: {editingVibe.title}</h3>
-                <VibeForm isAdmin={true} initialData={editingVibe} onSuccess={() => { setEditingVibe(null); fetchData(); }} />
-              </div>
-            ) : (
-              <table className="w-full text-sm text-right">
-                <thead className="bg-gray-100 dark:bg-surface-2 text-gray-600 dark:text-gray-300 font-medium">
-                  <tr><th className="px-4 py-3">عنوان</th><th className="px-4 py-3">محدوده</th><th className="px-4 py-3">عملیات</th></tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {vibes.map(v => (
-                    <tr key={v.id}>
-                      <td className="px-4 py-3">{v.title}</td>
-                      <td className="px-4 py-3">{v.areaName}</td>
-                      <td className="px-4 py-3 text-center">
-                        <button aria-label="ویرایش" onClick={() => setEditingVibe(v)} className="p-1.5 rounded-lg bg-teal-600/10 text-teal-600 mx-auto"><Edit className="w-4 h-4" /></button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        ) : activeTab === 'flows' ? (
-          <div className="bg-white/90 dark:bg-surface border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden shadow-sm">
-            {editingFlow ? (
-              <div className="bg-white/90 dark:bg-surface rounded-2xl p-6 w-full relative">
-                <button aria-label="بستن" onClick={() => setEditingFlow(null)} className="absolute top-4 left-4 p-2 bg-white/5 text-gray-600 dark:text-gray-300 hover:bg-white/10 rounded-full">
-                  <X className="w-5 h-5" />
-                </button>
-                <h3 className="font-bold text-lg mb-4 text-olive dark:text-gray-100">ویرایش جریان: {editingFlow.title}</h3>
-                <FlowForm isAdmin={true} initialData={editingFlow} onSuccess={() => { setEditingFlow(null); fetchData(); }} />
-              </div>
-            ) : (
-              <table className="w-full text-sm text-right">
-                <thead className="bg-gray-100 dark:bg-surface-2 text-gray-600 dark:text-gray-300 font-medium">
-                  <tr><th className="px-4 py-3">عنوان</th><th className="px-4 py-3">عملیات</th></tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {flows.map(f => (
-                    <tr key={f.id}>
-                      <td className="px-4 py-3">{f.title}</td>
-                      <td className="px-4 py-3 text-center">
-                        <button aria-label="ویرایش" onClick={() => setEditingFlow(f)} className="p-1.5 rounded-lg bg-teal-600/10 text-teal-600 mx-auto"><Edit className="w-4 h-4" /></button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+          <AdminEvents />
+        ) : activeTab === 'audit' ? (
+          <AuditLog />
+        ) : shownCatalog ? (
+          <AdminCatalog key={shownCatalog.id} kind={shownCatalog.id} label={shownCatalog.label} items={shownCatalog.items} detail={shownCatalog.detail} Form={shownCatalog.Form} onChanged={fetchData} />
         ) : null}
       </div>
     </div>

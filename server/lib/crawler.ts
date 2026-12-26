@@ -90,6 +90,18 @@ function collectEvents(node: unknown, found: Json[] = [], depth = 0): Json[] {
   return found;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const LAST_MINUTE = DAY_MS - 60_000;
+const isTehranMidnight = (date: Date) => (date.getTime() + 3.5 * 60 * 60 * 1000) % DAY_MS === 0;
+
+/** schema.org allows a day without a time, and a time without a zone. Both mean Tehran here. */
+function schemaDate(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const text = value.trim();
+  if (/^\d{4}-\d\d-\d\d$/.test(text)) return `${text}T00:00:00+03:30`;
+  return /T\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(text) ? `${text}+03:30` : text;
+}
+
 function fromSchemaOrg(event: Json) {
   const location = first(event.location);
   const place = isObject(location) ? location : {};
@@ -102,8 +114,8 @@ function fromSchemaOrg(event: Json) {
   return {
     title: asText(event.name),
     description: asText(event.description),
-    startTime: event.startDate,
-    endTime: event.endDate,
+    startTime: schemaDate(event.startDate),
+    endTime: schemaDate(event.endDate),
     address: [asText(place.name), asText(address)].filter(Boolean).join('، ') || asText(location),
     lat: geo.latitude,
     lng: geo.longitude,
@@ -165,10 +177,15 @@ export function extractEvents(html: string, base: URL, now = new Date()) {
   }).map(fromSchemaOrg);
   $('script, style, noscript, nav, footer').remove();
 
-  const yesterday = now.getTime() - 24 * 60 * 60 * 1000;
+  const yesterday = now.getTime() - DAY_MS;
   const seen = new Set<string>();
   return (structured.length ? structured : fromMarkup($, base))
     .map((e) => crawledEvent.safeParse(e)).filter((r) => r.success).map((r) => r.data)
+    // When only the day is known, the event lasts until the end of its last day.
+    .map((e) => {
+      const lastDay = e.endTime ?? e.startTime;
+      return lastDay && isTehranMidnight(lastDay) ? { ...e, endTime: new Date(lastDay.getTime() + LAST_MINUTE) } : e;
+    })
     .filter((e) => {
       const ends = e.endTime ?? e.startTime;
       const key = `${e.title} ${e.startTime?.getTime()}`;

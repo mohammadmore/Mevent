@@ -6,23 +6,36 @@ const toDate = (value: DateInput) => {
   return isNaN(date.getTime()) ? null : date;
 };
 
-/** Date and time in the Persian calendar, or null when there is no valid date. */
+const TEHRAN_MINUTES = 210;
+
+/**
+ * Event times are Tehran times, wherever the reader is. These two convert to and
+ * from a Date whose *local* fields show the Tehran clock, as date pickers need.
+ */
+export const toTehranClock = (date: Date) => new Date(date.getTime() + (TEHRAN_MINUTES + date.getTimezoneOffset()) * 60_000);
+export const fromTehranClock = (clock: Date) => new Date(clock.getTime() - (TEHRAN_MINUTES + clock.getTimezoneOffset()) * 60_000);
+
+const timeFormat = new Intl.DateTimeFormat('fa-IR', { timeStyle: 'short', calendar: 'persian', timeZone: 'Asia/Tehran' });
+const MIDNIGHT = timeFormat.format(new Date('2024-01-01T00:00:00+03:30'));
+
+/** Date and time in the Persian calendar, or null when there is no valid date. The time is empty at midnight: only the day is known. */
 export function persianDateParts(value: DateInput): { datePart: string; timePart: string } | null {
   const date = toDate(value);
   if (!date) return null;
   const parts = new Intl.DateTimeFormat('fa-IR', {
-    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', calendar: 'persian',
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', calendar: 'persian', timeZone: 'Asia/Tehran',
   }).formatToParts(date);
   const dict = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  const time = timeFormat.format(date);
   return {
     datePart: `${dict.weekday} ${dict.day} ${dict.month} ${dict.year}`,
-    timePart: new Intl.DateTimeFormat('fa-IR', { timeStyle: 'short', calendar: 'persian' }).format(date),
+    timePart: time === MIDNIGHT ? '' : time,
   };
 }
 
 export function formatEventDate(value: DateInput): string {
   const parts = persianDateParts(value);
-  return parts ? `${parts.datePart} • ${parts.timePart}` : 'زمان نامشخص';
+  return parts ? [parts.datePart, parts.timePart].filter(Boolean).join(' • ') : 'زمان نامشخص';
 }
 
 /** `fuzzyTime` is either plain text or JSON with a `label`. */

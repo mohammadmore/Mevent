@@ -35,10 +35,10 @@ export function bearerToken(req: Request): string | null {
   return header?.startsWith('Bearer ') ? header.slice(7) : null;
 }
 
-const expired = () => new HttpError(401, 'نشست شما منقضی شده است. لطفا دوباره وارد شوید.');
+const expired = () => new HttpError(401, 'نشست شما منقضی شده است. لطفا دوباره وارد شوید.', 'SESSION_ENDED');
 
 export function assertNotBlocked(user: DbUser): void {
-  if (user.blockedAt) throw new HttpError(403, 'حساب شما از سوی مدیر مسدود شده است.');
+  if (user.blockedAt) throw new HttpError(403, 'حساب شما از سوی مدیر مسدود شده است.', 'SESSION_ENDED');
 }
 
 /** Sets `req.user` when the request carries a token. A bad token is rejected, not ignored. */

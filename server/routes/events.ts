@@ -55,9 +55,12 @@ async function visibleEvent(req: Request, id: number) {
 }
 
 /** The ids inside the JSON lists have no foreign keys, so they are checked here. */
-async function assertReferences(input: EventPatch) {
-  const hubIds = [...new Set([...(input.hubIds ?? []), ...(input.hubId ? [input.hubId] : [])])];
-  const team = [...new Set(input.coOrganizerIds ?? [])];
+async function assertReferences(input: EventPatch, event?: Event) {
+  // What the event already has is left alone: a co-organizer may have lost the role since.
+  const added = (ids: (number | null | undefined)[], existing: unknown) =>
+    [...new Set(ids)].filter((id): id is number => !!id && !(Array.isArray(existing) && existing.includes(id)));
+  const hubIds = added([...(input.hubIds ?? []), input.hubId], [...(event?.hubIds as number[] ?? []), event?.hubId]);
+  const team = added(input.coOrganizerIds ?? [], event?.coOrganizerIds);
   const [knownHubs, knownTeam, knownPlace] = await Promise.all([
     hubIds.length ? db.select({ id: hubs.id }).from(hubs).where(inArray(hubs.id, hubIds)) : [],
     team.length ? db.select({ id: users.id }).from(users).where(and(inArray(users.id, team), ne(users.role, 'USER'))) : [],
@@ -207,7 +210,7 @@ eventsRouter.put('/events/:id', requireAuth, writeLimiter, route(async (req, res
     input.startTime === undefined ? event.startTime : input.startTime,
     input.endTime === undefined ? event.endTime : input.endTime,
   );
-  await assertReferences(input);
+  await assertReferences(input, event);
   const error = await updateEvent(event.id, {
     ...toColumns(input),
     organizerId: (isAdmin(req) && input.organizerId) || event.organizerId,

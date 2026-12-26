@@ -1,4 +1,5 @@
 import { auth } from './firebase';
+import { endSession, localToken } from './session';
 
 export type NoticeType = 'success' | 'error' | 'info' | 'warning';
 type NoticeListener = (notice: { text: string; type: NoticeType }) => void;
@@ -26,8 +27,11 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 export async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
-  await auth.authStateReady();
-  const token = await auth.currentUser?.getIdToken();
+  let token = localToken();
+  if (!token) {
+    await auth.authStateReady();
+    token = await auth.currentUser?.getIdToken() ?? null;
+  }
   if (token) headers.set('Authorization', `Bearer ${token}`);
 
   const canRetry = !init.method || init.method === 'GET';
@@ -37,6 +41,11 @@ export async function apiFetch(url: string, init: RequestInit = {}): Promise<Res
       const response = await fetch(url, { ...init, headers });
       if (response.status === 429) {
         showToast('تعداد درخواست‌های شما بیش از حد مجاز است. لطفا چند ثانیه صبر کنید.', 'warning');
+      }
+      if (token && (response.status === 401 || response.status === 403)) {
+        const body = await response.clone().json().catch(() => null);
+        // Not for a request that was sent before the user signed in again.
+        if (body?.code === 'SESSION_ENDED' && token === (localToken() ?? token)) endSession(body.error);
       }
       if (response.status < 500 || lastAttempt) return response;
     } catch (err) {

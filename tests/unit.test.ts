@@ -62,6 +62,17 @@ describe('crawler', () => {
     expect(events[1].ticketUrl).toBeNull();
   });
 
+  it('takes a day without a time as the whole day in Tehran', () => {
+    const list = [{ startDate: '2027-01-02', endDate: '2027-01-04' }, { startDate: '2027-01-05' }, { startDate: '2027-01-06T18:00' }];
+    const json = JSON.stringify(list.map((e, i) => ({ '@type': 'Event', name: `رویداد ${i}`, ...e })));
+    const events = extractEvents(`<script type="application/ld+json">${json}</script>`, base, now);
+    expect(events.map((e) => [e.startTime?.toISOString(), e.endTime?.toISOString()])).toEqual([
+      ['2027-01-01T20:30:00.000Z', '2027-01-04T20:29:00.000Z'],
+      ['2027-01-04T20:30:00.000Z', '2027-01-05T20:29:00.000Z'],
+      ['2027-01-06T14:30:00.000Z', undefined],
+    ]);
+  });
+
   it('falls back to rows that have a name and a date', () => {
     const html = `<ul><li>منو</li></ul><table><tr><th>عنوان</th><th>تاریخ</th></tr>
       <tr><td><a href="/x">نمایشگاه کتاب</a></td><td>تهران</td><td>۱۲ تا ۱۵ دی ۱۴۰۵</td></tr>

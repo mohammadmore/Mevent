@@ -1,6 +1,8 @@
 import { apiFetch, fetchList } from '../lib/apiClient';
 import { eventTimeLabel } from '../lib/format';
 import { formatWorkingHours } from '../lib/schedule';
+import { placeTypeLabel } from '../lib/placeTypes';
+import { useDismiss } from '../lib/useDismiss';
 import React, { useState, useEffect } from 'react';
 import { ArrowRight, MapPin, Map, Clock, Calendar, X, Navigation, Compass, Camera } from 'lucide-react';
 import { Event } from '../types';
@@ -22,6 +24,9 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
   const [activeModalImage, setActiveModalImage] = useState<string | null>(null);
   
+  useDismiss(() => setIsMapModalOpen(false), isMapModalOpen);
+  useDismiss(() => setIsImageModalOpen(false), isImageModalOpen);
+
   useEffect(() => {
     apiFetch(`/api/places/${place.id}`)
       .then(res => (res.ok ? res.json() : null))
@@ -74,7 +79,7 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
 
       <div className={`p-6 max-w-3xl mx-auto space-y-8 relative z-20 ${p.imageUrl ? '-mt-20 pt-2' : ''}`}>
         <div>
-          <span className="inline-block bg-teal-100 text-teal-800 dark:bg-accent/20 dark:text-accent px-3 py-1 rounded-full text-xs font-bold mb-4">{p.type}</span>
+          <span className="inline-block bg-teal-100 text-teal-800 dark:bg-accent/20 dark:text-accent px-3 py-1 rounded-full text-xs font-bold mb-4">{placeTypeLabel(p.type)}</span>
                     {p.city && (
             <div className="flex items-center gap-1 mb-2 text-teal-600 dark:text-accent font-bold text-sm bg-teal-50 dark:bg-accent/10 w-fit px-3 py-1 rounded-full border border-teal-200 dark:border-accent/20">
               <MapPin className="w-4 h-4" />

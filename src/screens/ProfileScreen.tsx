@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Activity, Heart, LogOut, Settings, Shield, Star, Trash2, User as UserIcon, type LucideIcon } from 'lucide-react';
 import type { User } from '../types';
 import GamificationPanel from '../components/GamificationPanel';
+import { AccountSettings } from '../components/AccountSettings';
 import { ProfileEditModal } from '../components/ProfileEditModal';
 import { apiFetch, errorMessage, showToast } from '../lib/apiClient';
 import { useAuth } from '../lib/AuthContext';
@@ -41,7 +42,7 @@ function SettingRow({ icon: Icon, title, hint, onClick }: { icon: LucideIcon; ti
 }
 
 export function ProfileScreen({ profile, onProfileChange, onNavigate, onHistoryCleared }: ProfileScreenProps) {
-  const { logout } = useAuth();
+  const { logout, signIn } = useAuth();
   const [editing, setEditing] = useState(false);
   const [upgrading, setUpgrading] = useState(false);
 
@@ -101,21 +102,21 @@ export function ProfileScreen({ profile, onProfileChange, onNavigate, onHistoryC
         </div>
         <div className="text-center">
           <h2 className="text-2xl font-bold text-olive dark:text-gray-100">{profile.name}</h2>
-          <p className="text-gray-600 dark:text-gray-400 leading-relaxed">{profile.email || 'کاربر سیستم'}</p>
+          <p className="text-gray-600 dark:text-gray-400 leading-relaxed"><bdi dir="ltr">{profile.email || profile.phone || signIn?.identifier || 'کاربر سیستم'}</bdi></p>
           <button onClick={() => setEditing(true)} className="mt-2 text-sm text-teal-600 dark:text-accent hover:underline">ویرایش پروفایل</button>
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-4 md:gap-6 max-w-xl">
-        <div className="bg-orange-50 p-4 rounded-2xl flex flex-col items-center justify-center border border-orange-100">
+        <div className="bg-orange-50 dark:bg-orange-500/10 p-4 rounded-2xl flex flex-col items-center justify-center border border-orange-100 dark:border-orange-500/20">
           <Star className="w-8 h-8 text-orange-500 mb-2" />
           <span className="text-2xl font-bold text-orange-600">{profile.points}</span>
-          <span className="text-sm text-orange-700">امتیاز شما</span>
+          <span className="text-sm text-orange-700 dark:text-orange-300">امتیاز شما</span>
         </div>
-        <div className="bg-blue-50 p-4 rounded-2xl flex flex-col items-center justify-center border border-blue-100">
+        <div className="bg-blue-50 dark:bg-blue-500/10 p-4 rounded-2xl flex flex-col items-center justify-center border border-blue-100 dark:border-blue-500/20">
           <UserIcon className="w-8 h-8 text-blue-500 mb-2" />
           <span className="text-sm font-bold text-blue-600">{ROLE_LABELS[profile.role]}</span>
-          <span className="text-sm text-blue-700">سطح کاربری</span>
+          <span className="text-sm text-blue-700 dark:text-blue-300">سطح کاربری</span>
         </div>
       </div>
 
@@ -160,6 +161,8 @@ export function ProfileScreen({ profile, onProfileChange, onNavigate, onHistoryC
           <SettingRow icon={Settings} title="ویرایش علایق من" hint="تغییر تگ‌های مورد علاقه" onClick={() => onNavigate('onboarding')} />
         </div>
       </div>
+
+      <AccountSettings />
 
       {editing && <ProfileEditModal profile={profile} onClose={() => setEditing(false)} onSave={saveProfile} />}
     </div>

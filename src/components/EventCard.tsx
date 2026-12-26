@@ -1,13 +1,11 @@
 import type { ReactNode } from 'react';
 import { Calendar, MapPin } from 'lucide-react';
 import type { Event } from '../types';
+import { Avatar } from './Avatar';
 import { eventTimeLabel } from '../lib/format';
 import { getEventBackgroundIcon } from '../lib/icons';
 
 const FADE = 'linear-gradient(to bottom, black 50%, transparent 100%)';
-
-export const organizerAvatar = (event: Event) =>
-  `https://api.dicebear.com/7.x/notionists/svg?seed=${event.organizerId || event.title}&backgroundColor=transparent`;
 
 const STYLES = {
   plain: 'bg-white dark:bg-surface border-gray-300 dark:border-white/20',
@@ -47,7 +45,7 @@ export function EventCard({ event, state = 'plain', onOpen, aside, distance, sho
       <div className="p-4 relative z-10">
         <div className="flex justify-between items-start mb-3">
           <div className="flex gap-3 min-w-0">
-            <img src={organizerAvatar(event)} alt="" className="w-10 h-10 rounded-full border border-gray-200 dark:border-white/10 shrink-0 bg-gray-100 dark:bg-surface-2/50" />
+            <Avatar id={event.organizerId} name={event.organizer?.name} />
             <div className="min-w-0">
               <h3 className="font-bold text-lg mb-1 text-olive dark:text-gray-100">
                 {/* A real button, so the card also opens from the keyboard. */}

@@ -4,7 +4,8 @@ import multer from 'multer';
 
 /** An error whose message is safe to show to the client. */
 export class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  /** `code` lets the app tell errors apart that share a status. */
+  constructor(public status: number, message: string, public code?: string) {
     super(message);
   }
 }
@@ -20,7 +21,7 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   if (res.headersSent) return next(err);
 
   if (err instanceof HttpError) {
-    return res.status(err.status).json({ error: err.message });
+    return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
   if (err instanceof ZodError) {
     // Our own messages are Persian; zod's defaults are not meant for users.

@@ -7,6 +7,7 @@ import { EventCard, EventTags } from '../components/EventCard';
 import { PriceWidget } from '../components/PriceWidget';
 import { fetchList } from '../lib/apiClient';
 import { distanceLabel } from '../lib/format';
+import { placeTypeLabel } from '../lib/placeTypes';
 import { matchesFilters, matchesText, type DateFilter, type PriceFilter } from '../lib/filters';
 
 interface DiscoverScreenProps {
@@ -67,20 +68,38 @@ export function DiscoverScreen(props: DiscoverScreenProps) {
     if (searching && places.length === 0) fetchList<Place>('/api/places').then(setPlaces).catch(console.error);
   }, [searching, places.length]);
 
+  // The list on this screen holds only some of the events, so the server searches them all.
+  const query = searchQuery.trim();
+  const [found, setFound] = useState<{ query: string; events: Event[]; failed?: boolean } | null>(null);
+  useEffect(() => {
+    if (!query) return setFound(null);
+    let stale = false;
+    const timer = setTimeout(() => {
+      fetchList<Event>(`/api/events/search?q=${encodeURIComponent(query)}`)
+        .then((list) => !stale && setFound({ query, events: list }))
+        .catch(() => !stale && setFound({ query, events: [], failed: true }));
+    }, 300);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [query]);
+  const busy = searching ? found?.query !== query : loading;
+  const problem = searching ? !busy && !!found?.failed : failed;
+
   const categories = useMemo(() => [...new Set(events.flatMap((e) => e.tags || []))].filter(Boolean), [events]);
   // The chips are hidden while searching, so they must not filter the results either.
   // A chosen category can also disappear when the events are reloaded.
   const activeCategory = searching || !categories.includes(category) ? 'all' : category;
-  const visible = events.filter((e) =>
-    matchesText(searchQuery, e.title, e.description, ...(e.tags || [])) &&
+  const visible = (searching ? found?.events ?? [] : events).filter((e) =>
     (activeCategory === 'all' || e.tags?.includes(activeCategory)) &&
     (!searching || matchesFilters(e, price, date)));
 
   const showEvents = !searching || searchType !== 'places';
   const foundPlaces = searching && searchType !== 'events'
-    ? places.filter((p) => matchesText(searchQuery, p.name, p.type, p.description, p.address))
+    ? places.filter((p) => matchesText(searchQuery, p.name, placeTypeLabel(p.type), p.description, p.address))
     : [];
-  const nothingFound = !loading && !failed && (!showEvents || visible.length === 0) && foundPlaces.length === 0;
+  const nothingFound = !busy && !problem && (!showEvents || visible.length === 0) && foundPlaces.length === 0;
 
   return (
     <div className="space-y-6">
@@ -150,7 +169,7 @@ export function DiscoverScreen(props: DiscoverScreenProps) {
         )}
       </div>
 
-      {failed && !loading && (
+      {problem && !busy && (
         <div className="py-12 flex flex-col items-center gap-4 text-center">
           <p className="text-gray-600 dark:text-gray-400">دریافت رویدادها ناموفق بود.</p>
           <button onClick={props.onRefresh} className="px-5 py-2 bg-teal-600 dark:bg-accent text-white dark:text-black hover:bg-teal-700 dark:hover:bg-accent-hover rounded-xl font-bold text-sm">تلاش دوباره</button>
@@ -172,7 +191,7 @@ export function DiscoverScreen(props: DiscoverScreenProps) {
               <Store className="w-6 h-6 shrink-0 text-teal-600 dark:text-accent" />
               <span className="min-w-0">
                 <span className="block font-bold text-gray-900 dark:text-gray-100">{place.name}</span>
-                <span className="block text-xs text-gray-600 dark:text-gray-400 truncate">{place.type} • {place.address}</span>
+                <span className="block text-xs text-gray-600 dark:text-gray-400 truncate">{[placeTypeLabel(place.type), place.address].filter(Boolean).join(' • ')}</span>
               </span>
             </button>
           ))}
@@ -181,7 +200,7 @@ export function DiscoverScreen(props: DiscoverScreenProps) {
 
       {showEvents && (
         <div className="columns-1 sm:columns-2 lg:columns-3 gap-4 md:gap-6 space-y-4 md:space-y-6">
-          {loading && events.length === 0 && Array.from({ length: 6 }, (_, i) => (
+          {busy && visible.length === 0 && Array.from({ length: 6 }, (_, i) => (
             <div key={i} className="break-inside-avoid rounded-2xl border border-gray-200 dark:border-white/10 bg-white/90 dark:bg-surface overflow-hidden animate-pulse">
               <div className="w-full h-40 bg-teal-100 dark:bg-white/10" />
               <div className="p-4 space-y-3">

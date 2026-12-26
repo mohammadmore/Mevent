@@ -24,7 +24,7 @@ export default function GamificationPanel({ userPoints }: { userPoints: number }
 
   const copyInviteLink = () => {
     navigator.clipboard.writeText(inviteLink)
-      .then(() => showToast('لینک دعوت کپی شد! با ثبت‌نام هر دوست ۵۰ امتیاز بگیرید.', 'success'))
+      .then(() => showToast('لینک دعوت کپی شد! با ثبت‌نام هر دوست با حساب گوگل ۵۰ امتیاز بگیرید.', 'success'))
       .catch(() => showToast('کپی لینک انجام نشد. می‌توانید آن را انتخاب و کپی کنید.', 'error'));
   };
 
@@ -51,7 +51,7 @@ export default function GamificationPanel({ userPoints }: { userPoints: number }
               دعوت از دوستان، دریافت امتیاز!
             </h3>
             <p className="text-gray-200 text-sm leading-relaxed mb-4">
-              با دعوت هر یک از دوستانتان به میونت، ۵۰ امتیاز دریافت کنید. با امتیاز بیشتر سطح شما و جایگاهتان در لیدربرد بالاتر می‌رود.
+              با هر دوستی که از لینک شما و با حساب گوگل ثبت‌نام کند، ۵۰ امتیاز می‌گیرید. با امتیاز بیشتر سطح شما و جایگاهتان در لیدربرد بالاتر می‌رود.
             </p>
             <div className="flex items-center gap-2 bg-black/20 p-2 rounded-xl border border-gray-200 dark:border-white/10 backdrop-blur-sm max-w-sm mx-auto md:mx-0">
               <span className="flex-1 text-left text-sm text-gray-200 font-mono select-all overflow-hidden whitespace-nowrap">{inviteLink}</span>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CreditCard, Users, X } from 'lucide-react';
 import type { Event } from '../types';
 import { apiFetch, errorMessage, showToast } from '../lib/apiClient';
@@ -13,6 +13,11 @@ interface PaymentModalProps {
 export function PaymentModal({ event, onClose, onPurchased }: PaymentModalProps) {
   const [plusOne, setPlusOne] = useState(false);
   const [paying, setPaying] = useState(false);
+  // The server refuses sales while no payment method is set up; say so before the button is pressed.
+  const [disabled, setDisabled] = useState(false);
+  useEffect(() => {
+    apiFetch('/api/settings').then((res) => res.json()).then((body) => setDisabled(body.data?.payments_enabled === false)).catch(console.error);
+  }, []);
   // For display. The server calculates the amount it charges.
   const total = event.cost + (plusOne ? Math.round(event.cost * 0.9) : 0);
 
@@ -72,9 +77,10 @@ export function PaymentModal({ event, onClose, onPurchased }: PaymentModalProps)
           </div>
         </div>
 
+        {disabled && <p role="status" className="mb-4 p-3 rounded-xl text-sm bg-amber-500/15 text-amber-900 dark:text-amber-200">پرداخت آنلاین هنوز راه‌اندازی نشده و خرید بلیت فعلا ممکن نیست.</p>}
         <button
           onClick={pay}
-          disabled={paying}
+          disabled={paying || disabled}
           className="w-full py-4 bg-teal-600 dark:bg-accent text-white dark:text-black hover:bg-teal-700 dark:hover:bg-accent-hover font-bold rounded-xl shadow-lg transition-all disabled:opacity-70 flex items-center justify-center gap-2"
         >
           <CreditCard className="w-5 h-5" />

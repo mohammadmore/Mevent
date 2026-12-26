@@ -15,7 +15,9 @@ import { VibeDetail } from './components/VibeDetail';
 import { apiFetch, fetchList, showToast } from './lib/apiClient';
 import { useAuth } from './lib/AuthContext';
 import { externalUrl } from './lib/format';
+import { useDismiss } from './lib/useDismiss';
 import { useMyEvents } from './lib/useMyEvents';
+import { useNotifications } from './lib/useNotifications';
 import { DiscoverScreen } from './screens/DiscoverScreen';
 import { LoginScreen } from './screens/LoginScreen';
 import { NotificationsScreen, upcomingReminders } from './screens/NotificationsScreen';
@@ -70,7 +72,7 @@ function useTheme() {
 }
 
 export default function App() {
-  const { user, dbUserId, loading: authLoading, syncFailed, retrySync, logout } = useAuth();
+  const { signedIn, dbUserId, loading: authLoading, syncFailed, retrySync, logout } = useAuth();
   const [isDark, toggleTheme] = useTheme();
   const [profile, setProfile] = useState<User | null>(null);
   const [profileFailed, setProfileFailed] = useState(false);
@@ -92,7 +94,7 @@ export default function App() {
   }, [loadProfile]);
 
   if (authLoading) return <Shell><Spinner /></Shell>;
-  if (!user) return <Shell><LoginScreen /></Shell>;
+  if (!signedIn) return <Shell><LoginScreen /></Shell>;
   if (syncFailed) return <Shell><Retry onRetry={retrySync} onLogout={logout} /></Shell>;
   // While switching accounts, the old profile must not be shown for the new user.
   if (!dbUserId || !profile || Number(profile.id) !== dbUserId) {
@@ -137,6 +139,8 @@ function Main({ userId, profile, setProfile, reloadProfile, isDark, toggleTheme 
   const mine = useMyEvents(userId);
   const { recordView } = mine;
   const reminders = upcomingReminders(mine.going);
+  const notices = useNotifications();
+  const hasNews = notices.unread > 0 || reminders.length > 0;
 
   const loadEvents = useCallback(async () => {
     setEventsLoading(true);
@@ -161,18 +165,22 @@ function Main({ userId, profile, setProfile, reloadProfile, isDark, toggleTheme 
     setSelectedEvent(event);
   };
 
+  const openEventById = async (id: number) => {
+    try {
+      const res = await apiFetch(`/api/events/${id}`);
+      if (!res.ok) return showToast('این رویداد پیدا نشد یا دیگر در دسترس نیست.', 'error');
+      openEvent((await res.json()).data);
+    } catch {
+      showToast('خطا در ارتباط با سرور', 'error');
+    }
+  };
+
   // A shared link looks like /?event=12.
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('event');
-    if (!id || !/^\d+$/.test(id)) return;
-    window.history.replaceState(null, '', window.location.pathname);
-    apiFetch(`/api/events/${id}`)
-      .then(async (res) => {
-        if (!res.ok) return showToast('رویداد این لینک پیدا نشد.', 'error');
-        recordView(Number(id));
-        setSelectedEvent((await res.json()).data);
-      })
-      .catch(() => showToast('خطا در ارتباط با سرور', 'error'));
+    // An invitation (?ref=) has been read by now too.
+    if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
+    if (id && /^\d+$/.test(id)) void openEventById(Number(id));
     // Only the address the page was opened with matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -183,7 +191,20 @@ function Main({ userId, profile, setProfile, reloadProfile, isDark, toggleTheme 
     setActiveTab(tab);
     if (tab === 'saved') mine.refresh();
     if (tab === 'profile') void reloadProfile();
+    if (tab === 'notifications') void notices.refresh();
   };
+
+  // "Back" and Escape close whatever was opened last. From another tab, "Back" returns to the first one.
+  useDismiss(() => goTo('discover'), activeTab !== 'discover' && activeTab !== 'onboarding', { escape: false });
+  useDismiss(() => setShowFinder(false), showFinder);
+  useDismiss(() => setSelectedPlace(null), !!selectedPlace);
+  useDismiss(() => setSelectedVibe(null), !!selectedVibe);
+  useDismiss(() => setSelectedChain(null), !!selectedChain);
+  useDismiss(() => setSelectedFlow(null), !!selectedFlow);
+  useDismiss(() => setSelectedEvent(null), !!selectedEvent);
+  useDismiss(() => setSelectedOrganizerId(null), !!selectedOrganizerId);
+  useDismiss(() => setPaymentEvent(null), !!paymentEvent);
+  useDismiss(() => setShowTripPlanner(false), showTripPlanner);
 
   const buy = (event: Event) => {
     if (event.ticketUrl) window.open(externalUrl(event.ticketUrl), '_blank', 'noopener,noreferrer');
@@ -214,7 +235,7 @@ function Main({ userId, profile, setProfile, reloadProfile, isDark, toggleTheme 
   if (activeTab === 'onboarding') {
     return (
       <div className="h-full max-w-2xl mx-auto w-full">
-        <Onboarding userId={userId} onComplete={async () => {
+        <Onboarding userId={userId} onSkip={() => setActiveTab('discover')} onComplete={async () => {
           await reloadProfile();
           setActiveTab('discover');
           void loadEvents();
@@ -261,8 +282,8 @@ function Main({ userId, profile, setProfile, reloadProfile, isDark, toggleTheme 
             >
               <Search className="w-5 h-5" />
             </button>
-            <button aria-label={reminders.length ? `اعلانات، ${reminders.length} مورد` : 'اعلانات'} onClick={() => goTo('notifications')} className={`${iconButton} relative ${activeTab === 'notifications' ? active : idle}`}>
-              {reminders.length > 0 && <span className="absolute top-2.5 right-2.5 w-2 h-2 bg-red-500 rounded-full border border-white" />}
+            <button aria-label={notices.unread ? `اعلانات، ${notices.unread} مورد تازه` : 'اعلانات'} onClick={() => goTo('notifications')} className={`${iconButton} relative ${activeTab === 'notifications' ? active : idle}`}>
+              {hasNews && <span className="absolute top-2.5 right-2.5 w-2 h-2 bg-red-500 rounded-full border border-white" />}
               <Bell className="w-5 h-5" />
             </button>
           </div>
@@ -315,13 +336,13 @@ function Main({ userId, profile, setProfile, reloadProfile, isDark, toggleTheme 
             />
           )}
           {activeTab === 'saved' && (
-            <SavedScreen tickets={mine.tickets} going={mine.going} saved={mine.saved} onOpen={openEvent} onDiscover={() => goTo('discover')} />
+            <SavedScreen tickets={mine.tickets} going={mine.going} saved={mine.saved} onOpen={openEvent} onCancelTicket={mine.cancelTicket} onDiscover={() => goTo('discover')} />
           )}
           {activeTab === 'profile' && (
             <ProfileScreen profile={profile} onProfileChange={setProfile} onNavigate={goTo} onHistoryCleared={mine.refresh} />
           )}
-          {activeTab === 'hubs' && <HubsPanel events={events} onNavigateToEvent={openEvent} />}
-          {activeTab === 'notifications' && <NotificationsScreen reminders={reminders} onOpen={openEvent} />}
+          {activeTab === 'hubs' && <HubsPanel userId={userId} isAdmin={profile.role === 'ADMIN'} onNavigateToEvent={openEvent} />}
+          {activeTab === 'notifications' && <NotificationsScreen reminders={reminders} notices={notices.items} onRead={notices.markRead} onOpen={openEvent} onOpenId={openEventById} />}
           {activeTab === 'admin' && profile.role === 'ADMIN' && <div className={panel('max-w-5xl')}><AdminPanel /></div>}
           {activeTab === 'organizer' && profile.role !== 'USER' && <div className={panel('max-w-5xl')}><OrganizerPanel userId={userId} /></div>}
           {activeTab === 'create' && profile.role !== 'USER' && (

@@ -1,3 +1,4 @@
+import { PLACE_TYPES } from '../lib/placeTypes';
 import { apiFetch, errorMessage, showToast, uploadImage } from '../lib/apiClient';
 import React, { useState, useRef } from 'react';
 import { DAYS_OF_WEEK, parseHolidays, parseSchedule } from '../lib/schedule';
@@ -46,22 +47,6 @@ const TYPE_FEATURES: Record<string, string[]> = {
   ART_GALLERY: ['quietZone', 'photogenic', 'coffee', 'cardPayment', 'outdoor'],
   OTHER: FEATURE_LIST.map(f => f.id),
 };
-
-const BUSINESS_TYPES = [
-  { value: 'CAFE', label: 'کافه' },
-  { value: 'RESTAURANT', label: 'رستوران' },
-  { value: 'BOOKSTORE', label: 'کتاب‌فروشی' },
-  { value: 'CONCEPT_STORE', label: 'کانسپت استور' },
-  { value: 'CINEMA', label: 'سینما' },
-  { value: 'THEATER', label: 'تئاتر' },
-  { value: 'MUSEUM', label: 'موزه' },
-  { value: 'ESCAPE_ROOM', label: 'اتاق فرار' },
-  { value: 'BOARD_GAME_CAFE', label: 'کافه بازی (بردگیم)' },
-  { value: 'COWORKING', label: 'فضای کار اشتراکی' },
-  { value: 'PARK', label: 'پارک و فضای سبز' },
-  { value: 'ART_GALLERY', label: 'گالری هنری' },
-  { value: 'OTHER', label: 'سایر' },
-];
 
 export default function PlaceForm({ onSuccess, initialData }: any) {
   const [loading, setLoading] = useState(false);
@@ -281,7 +266,7 @@ export default function PlaceForm({ onSuccess, initialData }: any) {
             value={formData.type || ''} 
             onChange={e => setFormData({...formData, type: e.target.value})}
           >
-            {BUSINESS_TYPES.map(bt => (
+            {PLACE_TYPES.map(bt => (
               <option key={bt.value} value={bt.value} className="text-gray-900 bg-white dark:bg-gray-800 dark:text-white">{bt.label}</option>
             ))}
           </select>

@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Event } from '../types';
 import { apiFetch, errorMessage, fetchList, showToast } from './apiClient';
 
+export type TicketStatus = 'PENDING' | 'PAID' | 'CANCELLED' | 'REFUND_PENDING' | 'REFUNDED';
+
 export interface TicketRow {
-  tickets: { id: number; paymentId: string | null };
+  tickets: { id: number; paymentId: string | null; amount: number; paymentStatus: TicketStatus; checkedInAt: string | null };
   events: Event;
 }
 
@@ -58,10 +60,21 @@ export function useMyEvents(userId: number | null) {
     }
   };
 
+  const cancelTicket = async (ticketId: number) => {
+    try {
+      const res = await apiFetch(`/api/tickets/${ticketId}/cancel`, { method: 'POST' });
+      if (!res.ok) return showToast(await errorMessage(res, 'بلیت پس داده نشد.'), 'error');
+      showToast((await res.json()).message, 'success');
+      refresh();
+    } catch {
+      showToast('خطا در ارتباط با سرور', 'error');
+    }
+  };
+
   const recordView = (eventId: number) => {
     // A lost view count is not worth telling the user about.
     send(eventId, 'VIEW').catch(console.error);
   };
 
-  return { saved, going, tickets, refresh, toggle, recordView };
+  return { saved, going, tickets, refresh, toggle, cancelTicket, recordView };
 }

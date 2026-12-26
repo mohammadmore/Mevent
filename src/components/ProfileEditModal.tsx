@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Image as ImageIcon } from 'lucide-react';
 import { User } from '../types';
+import { useDismiss } from '../lib/useDismiss';
 
 interface ProfileEditModalProps {
   profile: User;
@@ -11,6 +12,7 @@ interface ProfileEditModalProps {
 export function ProfileEditModal({ profile, onClose, onSave }: ProfileEditModalProps) {
   const [formData, setFormData] = useState({
     name: profile.name || '',
+    city: profile.city || 'تهران',
     bio: profile.bio || '',
     coverImage: profile.coverImage || '',
     organizerType: profile.organizerType || 'INDIVIDUAL',
@@ -19,6 +21,7 @@ export function ProfileEditModal({ profile, onClose, onSave }: ProfileEditModalP
     telegram: profile.telegram || '',
     twitter: profile.twitter || '',
   });
+  useDismiss(onClose);
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -52,6 +55,18 @@ export function ProfileEditModal({ profile, onClose, onSave }: ProfileEditModalP
               />
             </div>
             
+            <div>
+              <label htmlFor="profile-city" className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1.5">شهر</label>
+              <input
+                id="profile-city"
+                type="text"
+                required
+                value={formData.city}
+                onChange={e => setFormData({ ...formData, city: e.target.value })}
+                className="w-full bg-gray-50 dark:bg-surface-2 border border-gray-200 dark:border-white/10 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-teal-600 dark:focus:border-accent transition-colors dark:text-white"
+              />
+            </div>
+
             {profile.role === 'ORGANIZER' && (
               <div>
                 <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1.5">نوع فعالیت</label>
@@ -82,7 +97,7 @@ export function ProfileEditModal({ profile, onClose, onSave }: ProfileEditModalP
               <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1.5">کاور پروفایل (URL)</label>
               <div className="relative">
                 <input
-                  type="url"
+                  type="text"
                   placeholder="https://example.com/cover.jpg"
                   value={formData.coverImage}
                   onChange={e => setFormData({ ...formData, coverImage: e.target.value })}
@@ -97,7 +112,7 @@ export function ProfileEditModal({ profile, onClose, onSave }: ProfileEditModalP
               <div>
                 <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1.5">وب‌سایت</label>
                 <input
-                  type="url"
+                  type="text"
                   value={formData.website}
                   onChange={e => setFormData({ ...formData, website: e.target.value })}
                   className="w-full bg-gray-50 dark:bg-surface-2 border border-gray-200 dark:border-white/10 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-teal-600 dark:focus:border-accent transition-colors dark:text-white"

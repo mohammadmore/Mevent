@@ -31,10 +31,10 @@ export default function DiscoveryHeader({ onFlowSelect, onVibeSelect, onChainSel
             {flows.map(flow => (
               <div key={flow.id} className="min-w-[280px] h-40 rounded-2xl relative overflow-hidden snap-center cursor-pointer group" onClick={() => onFlowSelect && onFlowSelect(flow)}>
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent z-10"></div>
-                <img src={flow.coverImage || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?q=80&w=1000'} alt={flow.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                {flow.coverImage ? <img src={flow.coverImage} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" /> : <div className="w-full h-full bg-gradient-to-br from-teal-600 to-indigo-800" />}
                 <div className="absolute bottom-4 right-4 z-20">
                   <h3 className="text-white font-bold text-lg">{flow.title}</h3>
-                  <p className="text-gray-600 dark:text-gray-300 text-sm mt-1">{flow.description}</p>
+                  <p className="text-gray-200 text-sm mt-1 line-clamp-2">{flow.description}</p>
                 </div>
               </div>
             ))}
@@ -74,7 +74,7 @@ export default function DiscoveryHeader({ onFlowSelect, onVibeSelect, onChainSel
             {chains.map(chain => (
               <div key={chain.id} className="min-w-[250px] bg-white dark:bg-surface border border-gray-200 dark:border-white/10 rounded-2xl p-4 snap-center cursor-pointer flex items-center gap-4 hover:border-orange-500 transition-colors" onClick={() => onChainSelect && onChainSelect(chain)}>
                 <div className="w-16 h-16 rounded-xl bg-gray-100 dark:bg-white/5 overflow-hidden shrink-0">
-                  <img src={chain.coverImage || 'https://images.unsplash.com/photo-1492684223066-81342ee5ff30?q=80&w=300'} alt={chain.name} className="w-full h-full object-cover" />
+                  {chain.coverImage ? <img src={chain.coverImage} alt="" className="w-full h-full object-cover" /> : <div className="w-full h-full bg-gradient-to-br from-orange-500 to-rose-700" />}
                 </div>
                 <div>
                   <h3 className="font-bold text-gray-800 dark:text-gray-100">{chain.name}</h3>

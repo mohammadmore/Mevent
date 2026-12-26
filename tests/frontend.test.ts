@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { attendeesCsv } from '../src/lib/attendees.ts';
 import { matchesFilters, matchesText } from '../src/lib/filters.ts';
-import { eventTimeLabel, externalUrl, fuzzyTimeLabel, persianDateParts } from '../src/lib/format.ts';
+import { eventTimeLabel, externalUrl, formatEventDate, fromTehranClock, fuzzyTimeLabel, persianDateParts, toTehranClock } from '../src/lib/format.ts';
 import { formatWorkingHours, isOpenAt } from '../src/lib/schedule.ts';
 
 // 2026-12-26 is a Saturday.
@@ -43,7 +43,22 @@ describe('dates and links', () => {
   });
 });
 
+describe('Tehran time', () => {
+  it('is shown and entered wherever the reader is', () => {
+    expect(persianDateParts('2026-12-31T20:00:00Z')).toEqual({ datePart: 'پنجشنبه ۱۰ دی ۱۴۰۵', timePart: '۲۳:۳۰' });
+    const moment = new Date('2026-12-31T20:15:00Z');
+    expect(toTehranClock(moment).getHours()).toBe(23);
+    expect(fromTehranClock(toTehranClock(moment))).toEqual(moment);
+  });
+  it('shows no hour when only the day is known', () => {
+    expect(formatEventDate('2026-12-31T00:00:00+03:30')).toBe('پنجشنبه ۱۰ دی ۱۴۰۵');
+  });
+});
+
 describe('filters', () => {
+  // The same clock, but in Tehran and not in the zone of the machine that runs the test.
+  const at = (day: number, hour: number) => new Date(`2026-12-${day}T${hour}:00:00+03:30`);
+
   it('matches Arabic and Persian letters', () => expect(matchesText('كافي', 'کافی‌شاپ')).toBe(true));
   it('counts Thursday and Friday as the weekend', () => {
     const weekend = (day: number, now: Date) => matchesFilters({ cost: 0, startTime: at(day, 18) }, 'all', 'weekend', now);
@@ -55,7 +70,7 @@ describe('filters', () => {
 
 describe('attendee export', () => {
   it('escapes quotes and disarms formulas', () => {
-    const csv = attendeesCsv([{ userId: 1, name: '=HYPERLINK("x")', code: 'ABC', amount: 0, createdAt: null }]);
+    const csv = attendeesCsv([{ userId: 1, name: '=HYPERLINK("x")', code: 'ABC', amount: 0, createdAt: null, checkedInAt: null, ticketId: 1 }]);
     expect(csv.startsWith('\uFEFF')).toBe(true);
     expect(csv).toContain(`"'=HYPERLINK(""x"")","ABC","0",""`);
   });

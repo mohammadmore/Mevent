@@ -1,13 +1,14 @@
 import { apiFetch, errorMessage, showToast } from '../lib/apiClient';
-import { useState, useEffect } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { Check, Sparkles } from 'lucide-react';
 
-const PREDEFINED_TAGS = [
+// Used when the admin's own categories cannot be loaded.
+const FALLBACK_TAGS = [
   '#فرهنگی', '#تکنولوژی', '#هنری', '#ورزشی', '#موسیقی',
   '#کارگاه', '#طبیعت‌گردی', '#تجاری', '#بازی', '#کتاب'
 ];
 
-export default function Onboarding({ userId, onComplete }: { userId: number, onComplete: () => void }) {
+export default function Onboarding({ userId, onComplete, onSkip }: { userId: number, onComplete: () => void, onSkip: () => void }) {
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -22,6 +23,20 @@ export default function Onboarding({ userId, onComplete }: { userId: number, onC
       })
       .catch(console.error);
   }, [userId]);
+
+  // Events are tagged with the admin's categories, so those are what can match.
+  const [categories, setCategories] = useState<string[]>([]);
+  useEffect(() => {
+    apiFetch('/api/settings').then(res => res.json()).then(body => setCategories(body.data?.event_categories ?? [])).catch(console.error);
+  }, []);
+  const tags = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const tag of [...categories, ...FALLBACK_TAGS, ...selectedTags]) {
+      const bare = tag.replace(/^#/, '');
+      if (!seen.has(bare)) seen.set(bare, tag);
+    }
+    return [...seen.values()];
+  }, [categories, selectedTags]);
 
   const toggleTag = (tag: string) => {
     if (selectedTags.includes(tag)) {
@@ -60,7 +75,7 @@ export default function Onboarding({ userId, onComplete }: { userId: number, onC
         </p>
 
         <div className="flex flex-wrap gap-3 justify-center">
-          {PREDEFINED_TAGS.map(tag => {
+          {tags.map(tag => {
             const isSelected = selectedTags.includes(tag);
             return (
               <button
@@ -90,6 +105,7 @@ export default function Onboarding({ userId, onComplete }: { userId: number, onC
         >
           {loading ? 'در حال ذخیره...' : 'ذخیره و شروع کشف رویدادها'}
         </button>
+        <button onClick={onSkip} className="w-full mt-3 py-2 text-sm text-gray-600 dark:text-gray-400 hover:underline">فعلا نه، بعدا انتخاب می‌کنم</button>
       </div>
     </div>
   );

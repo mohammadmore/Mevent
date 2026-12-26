@@ -1,10 +1,11 @@
 import { apiFetch, errorMessage, fetchList, showToast, uploadImage } from '../lib/apiClient';
 import React, { useState, useEffect } from 'react';
-import { Users, PlusCircle, ArrowRight, Activity, Calendar } from 'lucide-react';
+import { Edit, Trash2, Users, PlusCircle, ArrowRight, Activity, Calendar } from 'lucide-react';
 import { getEventBackgroundIcon } from '../lib/icons';
+import { useDismiss } from '../lib/useDismiss';
 import type { Event } from '../types';
 
-export const HubsPanel = ({ events, onNavigateToEvent }: { events: Event[]; onNavigateToEvent: (event: Event) => void }) => {
+export const HubsPanel = ({ userId, isAdmin, onNavigateToEvent }: { userId: number; isAdmin: boolean; onNavigateToEvent: (event: Event) => void }) => {
   const [hubs, setHubs] = useState<any[]>([]);
   const [view, setView] = useState<'list' | 'create' | 'detail'>('list');
   const [selectedHub, setSelectedHub] = useState<any>(null);
@@ -12,7 +13,9 @@ export const HubsPanel = ({ events, onNavigateToEvent }: { events: Event[]; onNa
   // Create Hub state
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [type, setType] = useState('عمومی');
+  /** The community being edited; null while making a new one. */
+  const [editing, setEditing] = useState<any>(null);
+  const [hubEvents, setHubEvents] = useState<Event[]>([]);
   const [imageUrl, setImageUrl] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -34,6 +37,40 @@ export const HubsPanel = ({ events, onNavigateToEvent }: { events: Event[]; onNa
   useEffect(() => {
     fetchHubs();
   }, []);
+
+  useDismiss(() => setView(view === 'create' && editing ? 'detail' : 'list'), view !== 'list');
+
+  const hubId = selectedHub?.id;
+  useEffect(() => {
+    setHubEvents([]);
+    if (!hubId) return;
+    let stale = false;
+    fetchList<Event>(`/api/hubs/${hubId}/events`).then((list) => !stale && setHubEvents(list)).catch(console.error);
+    return () => {
+      stale = true;
+    };
+  }, [hubId]);
+
+  const openForm = (hub: any) => {
+    setEditing(hub);
+    setName(hub?.name ?? '');
+    setDescription(hub?.description ?? '');
+    setImageUrl(hub?.imageUrl ?? '');
+    setView('create');
+  };
+
+  const deleteHub = async (hub: any) => {
+    if (!confirm(`جامعه «${hub.name}» حذف شود؟ رویدادهای آن باقی می‌مانند.`)) return;
+    try {
+      const res = await apiFetch(`/api/hubs/${hub.id}`, { method: 'DELETE' });
+      if (!res.ok) return showToast(await errorMessage(res, 'جامعه حذف نشد.'), 'error');
+      setSelectedHub(null);
+      setView('list');
+      await fetchHubs();
+    } catch {
+      showToast('خطا در ارتباط با سرور', 'error');
+    }
+  };
 
   const fetchHubs = async () => {
     try {
@@ -64,19 +101,18 @@ export const HubsPanel = ({ events, onNavigateToEvent }: { events: Event[]; onNa
     
     setIsSubmitting(true);
     try {
-      const res = await apiFetch('/api/hubs', {
-        method: 'POST',
+      const res = await apiFetch(editing ? `/api/hubs/${editing.id}` : '/api/hubs', {
+        method: editing ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, description, type, imageUrl })
+        body: JSON.stringify({ name, description, imageUrl: imageUrl || null })
       });
       if (res.ok) {
+        const { data } = await res.json();
         await fetchHubs();
-        setView('list');
-        setName('');
-        setDescription('');
-        setImageUrl('');
+        if (editing) setSelectedHub({ ...editing, ...data });
+        setView(editing ? 'detail' : 'list');
       } else {
-        showToast(await errorMessage(res, 'خطا در ایجاد جامعه'), 'error');
+        showToast(await errorMessage(res, 'خطا در ذخیره جامعه'), 'error');
       }
     } catch (error) {
       console.error(error);
@@ -90,7 +126,7 @@ export const HubsPanel = ({ events, onNavigateToEvent }: { events: Event[]; onNa
     return (
       <div className="h-full bg-white/90 dark:bg-surface rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-white/10 max-w-2xl mx-auto w-full overflow-y-auto pb-24 md:pb-6 relative animate-in fade-in slide-in-from-bottom-4">
         <button aria-label="بازگشت" 
-          onClick={() => setView('list')}
+          onClick={() => setView(editing ? 'detail' : 'list')}
           className="absolute top-6 left-6 p-2 rounded-full hover:bg-white/5 transition-colors"
         >
           <ArrowRight className="w-5 h-5 text-gray-700 dark:text-gray-300" />
@@ -100,7 +136,7 @@ export const HubsPanel = ({ events, onNavigateToEvent }: { events: Event[]; onNa
             <PlusCircle className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-2xl font-bold text-olive dark:text-gray-100">ایجاد جامعه جدید</h2>
+            <h2 className="text-2xl font-bold text-olive dark:text-gray-100">{editing ? 'ویرایش جامعه' : 'ایجاد جامعه جدید'}</h2>
             <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">جامعه خود را بسازید و افراد هم‌فکر را دور هم جمع کنید.</p>
           </div>
         </div>
@@ -148,28 +184,13 @@ export const HubsPanel = ({ events, onNavigateToEvent }: { events: Event[]; onNa
               </div>
             </div>
           </div>
-          <div>
-            <label className="block text-sm font-semibold text-gray-900 dark:text-gray-100 mb-2">نوع جامعه</label>
-            <div className="grid grid-cols-2 gap-4">
-              {['عمومی', 'خصوصی'].map(t => (
-                <button
-                  type="button"
-                  key={t}
-                  onClick={() => setType(t)}
-                  className={`p-4 rounded-xl border text-sm font-medium transition-all ${type === t ? 'border-teal-600 dark:border-accent bg-teal-600/10 dark:bg-accent/10 text-teal-600 dark:text-accent' : 'border-gray-300 dark:border-white/20 bg-white/90 dark:bg-surface text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-surface-2'}`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-          </div>
           <div className="pt-4">
             <button 
               type="submit" 
               disabled={isSubmitting}
               className="w-full bg-teal-600 dark:bg-accent text-white dark:text-black font-bold py-3.5 rounded-xl hover:bg-teal-700 dark:hover:bg-accent-hover transition-colors shadow-lg shadow-teal-600/20 dark:shadow-accent/20 disabled:opacity-50"
             >
-              {isSubmitting ? 'در حال ایجاد...' : 'ایجاد جامعه'}
+              {isSubmitting ? 'در حال ذخیره...' : editing ? 'ثبت تغییرات' : 'ایجاد جامعه'}
             </button>
           </div>
         </form>
@@ -178,8 +199,7 @@ export const HubsPanel = ({ events, onNavigateToEvent }: { events: Event[]; onNa
   }
 
   if (view === 'detail' && selectedHub) {
-    const hubEvents = (events || []).filter((e: any) => e.hubId === selectedHub.id || e.hubIds?.includes(selectedHub.id));
-    
+    const canManage = selectedHub.ownerId === userId || isAdmin;
     return (
       <div className="h-full bg-white/90 dark:bg-surface rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-white/10 max-w-5xl mx-auto w-full overflow-y-auto pb-24 md:pb-6 relative animate-in fade-in slide-in-from-bottom-4">
         <button aria-label="بازگشت" 
@@ -200,9 +220,6 @@ export const HubsPanel = ({ events, onNavigateToEvent }: { events: Event[]; onNa
           <div className="flex-1">
             <div className="flex items-center gap-3 mb-2">
               <h2 className="text-3xl font-bold text-olive dark:text-gray-100">{selectedHub.name}</h2>
-              <span className="text-xs font-semibold text-teal-600 dark:text-accent bg-teal-600/10 dark:bg-accent/10 px-2.5 py-1 rounded-full border border-teal-600/20 dark:border-accent/20">
-                {selectedHub.type}
-              </span>
             </div>
             <p className="text-gray-500 dark:text-gray-400 leading-relaxed mb-4">{selectedHub.description || 'بدون توضیحات'}</p>
             <div className="flex items-center gap-6 text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -224,6 +241,12 @@ export const HubsPanel = ({ events, onNavigateToEvent }: { events: Event[]; onNa
           >
             {selectedHub.isFollowing ? 'لغو دنبال کردن' : 'دنبال کردن'}
           </button>
+          {canManage && (
+            <div className="flex gap-2">
+              <button aria-label="ویرایش جامعه" onClick={() => openForm(selectedHub)} className="p-3 rounded-xl border border-gray-300 dark:border-white/20"><Edit className="w-5 h-5" /></button>
+              <button aria-label="حذف جامعه" onClick={() => deleteHub(selectedHub)} className="p-3 rounded-xl border border-red-500/40 text-red-600 dark:text-red-400"><Trash2 className="w-5 h-5" /></button>
+            </div>
+          )}
         </div>
 
         <div>
@@ -275,7 +298,7 @@ export const HubsPanel = ({ events, onNavigateToEvent }: { events: Event[]; onNa
           <p className="text-sm text-gray-600 dark:text-gray-400">جوامع مورد علاقه خود را پیدا کنید یا بسازید.</p>
         </div>
         <button 
-          onClick={() => setView('create')} 
+          onClick={() => openForm(null)} 
           className="bg-teal-600 dark:bg-accent text-white dark:text-black px-5 py-2.5 rounded-xl font-bold hover:bg-teal-700 dark:hover:bg-accent-hover shadow-md shadow-teal-600/20 dark:shadow-accent/20 transition-colors flex items-center gap-2"
         >
           <PlusCircle className="w-5 h-5" />
@@ -301,9 +324,6 @@ export const HubsPanel = ({ events, onNavigateToEvent }: { events: Event[]; onNa
               <h3 className="font-bold text-gray-900 dark:text-gray-100 text-lg mb-2">{hub.name}</h3>
               <p className="text-sm text-gray-500 dark:text-gray-400 mb-4 line-clamp-2">{hub.description || 'بدون توضیحات'}</p>
               <div className="flex items-center justify-center gap-3 w-full border-t border-white/5 pt-4 mt-auto">
-                <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-surface-2 px-2.5 py-1 rounded-full border border-gray-200 dark:border-white/10">
-                  {hub.type}
-                </span>
                 <span className="text-xs font-semibold text-teal-600 dark:text-accent bg-teal-600/10 dark:bg-accent/10 px-2.5 py-1 rounded-full border border-teal-600/20 dark:border-accent/20">
                   {hub.followersCount} دنبال‌کننده
                 </span>
@@ -319,7 +339,7 @@ export const HubsPanel = ({ events, onNavigateToEvent }: { events: Event[]; onNa
           <p className="text-center text-gray-900 dark:text-gray-100 font-bold text-xl mb-3">هنوز جامعه‌ای وجود ندارد</p>
           <p className="text-center text-gray-500 dark:text-gray-400 mb-8 max-w-sm leading-relaxed">اولین نفری باشید که جامعه خود را می‌سازد و افراد هم‌فکر را دور هم جمع می‌کند.</p>
           <button 
-            onClick={() => setView('create')}
+            onClick={() => openForm(null)}
             className="bg-teal-600 dark:bg-accent text-white dark:text-black px-8 py-3 rounded-xl font-bold hover:bg-teal-700 dark:hover:bg-accent-hover shadow-lg transition-colors flex items-center gap-2"
           >
             <PlusCircle className="w-5 h-5" />

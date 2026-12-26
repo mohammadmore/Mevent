@@ -1,5 +1,5 @@
 import { fetchList } from '../lib/apiClient';
-import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import MarkerClusterGroup from 'react-leaflet-cluster';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
@@ -9,6 +9,25 @@ import { Circle, Polygon } from 'react-leaflet';
 import { PriceWidget } from './PriceWidget';
 
 import '../lib/leafletIcons';
+import { placeTypeLabel } from '../lib/placeTypes';
+
+// Drawn here, so the map needs no image from another site.
+const placeIcon = L.divIcon({
+  className: '',
+  html: '<svg width="28" height="40" viewBox="0 0 28 40"><path d="M14 0C6 0 0 6 0 14c0 10 14 26 14 26s14-16 14-26C28 6 22 0 14 0z" fill="#d97706" stroke="#fff" stroke-width="1.5"/><circle cx="14" cy="14" r="5.5" fill="#fff"/></svg>',
+  iconSize: [28, 40],
+  iconAnchor: [14, 40],
+  popupAnchor: [0, -36],
+});
+
+/** The map only reads its centre once, and the location can arrive later. */
+function Recenter({ lat, lng }: { lat: number; lng: number }) {
+  const map = useMap();
+  useEffect(() => {
+    map.setView([lat, lng]);
+  }, [map, lat, lng]);
+  return null;
+}
 
 interface MapProps {
   events: Event[];
@@ -39,6 +58,7 @@ export default function MapComponent({ events, userLocation, onEventSelect, onPl
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
         />
+        {userLocation && <Recenter lat={userLocation.lat} lng={userLocation.lng} />}
         <MarkerClusterGroup chunkedLoading>
         {(events || []).map((event) => {
           if (event.location && event.location.lat && event.location.lng) {
@@ -46,9 +66,9 @@ export default function MapComponent({ events, userLocation, onEventSelect, onPl
               <Marker key={event.id} position={[event.location.lat, event.location.lng]}>
                 <Popup>
                   <div className="text-right" dir="rtl">
-                    <h3 className="font-bold text-gray-900 dark:text-gray-100 text-sm mb-1">{event.title}</h3>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">{event.location.address}</p>
-                    <div className="text-xs font-semibold text-teal-600 dark:text-accent mt-2">
+                    <h3 className="font-bold text-gray-900 text-sm mb-1">{event.title}</h3>
+                    <p className="text-xs text-gray-500 leading-relaxed">{event.location.address}</p>
+                    <div className="text-xs font-semibold text-teal-600 mt-2">
                       <PriceWidget cost={event.cost} currency={event.currency} />
                     </div>
                     {onEventSelect && <button className="mt-2 text-xs bg-teal-600 text-white px-2 py-1 rounded w-full" onClick={() => onEventSelect(event)}>جزئیات</button>}
@@ -63,21 +83,12 @@ export default function MapComponent({ events, userLocation, onEventSelect, onPl
         
         {places.map(place => {
           if (place.lat && place.lng) {
-            // Custom icon for places could be added here
-            const placeIcon = new L.Icon({
-              iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-gold.png',
-              shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
-              iconSize: [25, 41],
-              iconAnchor: [12, 41],
-              popupAnchor: [1, -34],
-              shadowSize: [41, 41]
-            });
             return (
               <Marker key={`place-${place.id}`} position={[place.lat, place.lng]} icon={placeIcon}>
                 <Popup>
                   <div className="text-right" dir="rtl">
-                    <h3 className="font-bold text-gray-800 dark:text-gray-300 text-sm mb-1">پاتوق: {place.name}</h3>
-                    <p className="text-xs text-gray-600 dark:text-gray-300">{place.type}</p>
+                    <h3 className="font-bold text-gray-800 text-sm mb-1">پاتوق: {place.name}</h3>
+                    <p className="text-xs text-gray-600">{placeTypeLabel(place.type)}</p>
                     <p className="text-xs text-gray-500 leading-relaxed">{place.address}</p>
                     {onPlaceSelect && <button className="mt-2 text-xs bg-teal-600 text-white px-2 py-1 rounded w-full" onClick={() => onPlaceSelect(place)}>جزئیات</button>}
                   </div>
@@ -95,7 +106,7 @@ export default function MapComponent({ events, userLocation, onEventSelect, onPl
                 <Popup>
                   <div className="text-right" dir="rtl">
                     <h3 className="font-bold text-indigo-600 text-sm mb-1">{vibe.title}</h3>
-                    <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed">{vibe.description}</p>
+                    <p className="text-xs text-gray-600 leading-relaxed">{vibe.description}</p>
                     {onVibeSelect && <button className="mt-2 text-xs bg-indigo-600 text-white px-2 py-1 rounded w-full" onClick={() => onVibeSelect(vibe)}>جزئیات</button>}
                   </div>
                 </Popup>
@@ -107,7 +118,7 @@ export default function MapComponent({ events, userLocation, onEventSelect, onPl
                 <Popup>
                   <div className="text-right" dir="rtl">
                     <h3 className="font-bold text-indigo-600 text-sm mb-1">{vibe.title}</h3>
-                    <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed">{vibe.description}</p>
+                    <p className="text-xs text-gray-600 leading-relaxed">{vibe.description}</p>
                     {onVibeSelect && <button className="mt-2 text-xs bg-indigo-600 text-white px-2 py-1 rounded w-full" onClick={() => onVibeSelect(vibe)}>جزئیات</button>}
                   </div>
                 </Popup>

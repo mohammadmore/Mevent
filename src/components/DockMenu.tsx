@@ -1,10 +1,7 @@
-import React, { useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Compass, Users, User, PlusCircle } from 'lucide-react';
 
 export default function DockMenu({ activeTab, onSelect, canCreate }: { activeTab: string; onSelect: (tab: string) => void; canCreate: boolean }) {
-  const containerRef = useRef<HTMLDivElement>(null);
-
   const navItems = [
     { id: 'discover', icon: <Compass className="w-6 h-6" />, label: 'کشف' },
     { id: 'hubs', icon: <Users className="w-6 h-6" />, label: 'جوامع' },
@@ -24,33 +21,9 @@ export default function DockMenu({ activeTab, onSelect, canCreate }: { activeTab
     navItems.splice(middleIndex, 0, createItem);
   }
 
-  const handlePointerEvent = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.type === 'pointermove' && e.buttons !== 1) return;
-    
-    if (containerRef.current) {
-      // Find the button elements within our container
-      const buttons = Array.from(containerRef.current.querySelectorAll<HTMLElement>('button[data-id]'));
-      
-      for (const button of buttons) {
-        const rect = (button as HTMLElement).getBoundingClientRect();
-        // Check if the pointer is within the horizontal bounds of this button
-        if (e.clientX >= rect.left && e.clientX <= rect.right) {
-          const tabId = (button as HTMLElement).getAttribute('data-id');
-          if (tabId && tabId !== activeTab) {
-            onSelect(tabId);
-          }
-          break;
-        }
-      }
-    }
-  };
-
   return (
     <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center w-full max-w-lg px-4 pointer-events-none">
       <div 
-        ref={containerRef}
-        onPointerDown={handlePointerEvent}
-        onPointerMove={handlePointerEvent}
         className="bg-white/90 dark:bg-surface/80 backdrop-blur-2xl border border-gray-200 dark:border-white/10 rounded-[2.5rem] px-2 flex items-center justify-center gap-1 shadow-[0_10px_40px_rgba(0,0,0,0.1)] dark:shadow-[0_10px_40px_rgba(0,0,0,0.5)] relative pointer-events-auto mx-auto w-max touch-none select-none"
       >
         {navItems.map((item) => {
@@ -60,11 +33,10 @@ export default function DockMenu({ activeTab, onSelect, canCreate }: { activeTab
               key={item.id}
               aria-label={item.label}
               aria-current={isActive ? 'page' : undefined}
-              data-id={item.id}
               onClick={() => {
                 onSelect(item.id);
               }}
-              className="relative w-16 h-16 flex items-center justify-center group touch-none"
+              className="relative w-16 h-16 flex items-center justify-center group"
             >
               <div className="absolute w-full h-full flex items-center justify-center -top-8 pointer-events-none">
                 {isActive && (

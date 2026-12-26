@@ -2,6 +2,9 @@ import { apiFetch, showToast } from '../lib/apiClient';
 import { fieldLabels } from '../lib/eventFields';
 import { eventTimeLabel, externalUrl, persianDateParts } from '../lib/format';
 import { formatWorkingHours, isOpenAt } from '../lib/schedule';
+import { placeTypeLabel } from '../lib/placeTypes';
+import { useDismiss } from '../lib/useDismiss';
+import { Avatar } from './Avatar';
 import React, { useState } from 'react';
 import { Event } from '../types';
 import { ArrowRight, MapPin, Map, Calendar, Clock, DollarSign, Share2, Heart, Tag, Ticket, ExternalLink, CheckCircle, X, Info, Sparkles } from 'lucide-react';
@@ -58,6 +61,9 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
   const [activeModalImage, setActiveModalImage] = useState<string | null>(null);
   const [similarEvents, setSimilarEvents] = useState<Event[]>([]);
   const [nearbyPlaces, setNearbyPlaces] = useState<any[]>([]);
+
+  useDismiss(() => setIsMapModalOpen(false), isMapModalOpen);
+  useDismiss(() => setIsImageModalOpen(false), isImageModalOpen);
 
   const containerRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -122,6 +128,10 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
   };
 
   const date = persianDateParts(event.startTime);
+  const isPast = !!event.startTime && new Date(event.endTime ?? new Date(event.startTime).getTime() + 6 * HALF_HOUR) < new Date();
+  const closed = event.status === 'CANCELLED' ? 'این رویداد لغو شده است.'
+    : event.status === 'DRAFT' ? 'این رویداد فعلا منتشر نشده است.'
+      : isPast ? 'این رویداد برگزار شده است.' : null;
   const isCinema = event.tags?.includes('سینما');
 
   return (
@@ -211,7 +221,7 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
             className="flex items-center gap-3 cursor-pointer hover:bg-gray-50 dark:hover:bg-white/5 p-2 rounded-xl transition-colors"
             onClick={() => onOrganizerClick && onOrganizerClick(event.organizerId)}
           >
-            <img loading="lazy" src={`https://api.dicebear.com/7.x/notionists/svg?seed=${event.organizerId || event.title}&backgroundColor=transparent`} alt="" className="w-12 h-12 rounded-full border border-gray-200 dark:border-white/10 shrink-0 bg-gray-100 dark:bg-surface-2/50" />
+            <Avatar id={event.organizerId} name={event.organizer?.name} className="w-12 h-12" />
             <div className="flex flex-col">
               <span className="text-xs text-gray-600 dark:text-gray-400">برگزارکننده اصلی</span>
               <span className="font-bold text-gray-900 dark:text-gray-100 text-sm">{event.organizer?.name || 'برگزارکننده'}</span>
@@ -224,7 +234,7 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
               className="flex items-center gap-3 cursor-pointer hover:bg-gray-50 dark:hover:bg-white/5 p-2 rounded-xl transition-colors"
               onClick={() => onOrganizerClick && onOrganizerClick(coId)}
             >
-              <img loading="lazy" src={`https://api.dicebear.com/7.x/notionists/svg?seed=${coId}&backgroundColor=transparent`} alt="" className="w-10 h-10 rounded-full border border-gray-200 dark:border-white/10 shrink-0 bg-gray-100 dark:bg-surface-2/50" />
+              <Avatar id={coId} className="w-10 h-10" />
               <div className="flex flex-col">
                 <span className="text-xs text-gray-600 dark:text-gray-400">همکار</span>
               </div>
@@ -238,6 +248,9 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
           </div>
         )}
         <h1 className="text-2xl sm:text-3xl font-bold text-olive dark:text-gray-100 mb-6 leading-tight">{event.title}</h1>
+        {closed && (
+          <p role="status" className="mb-6 p-4 rounded-2xl font-bold text-sm bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300">{closed}</p>
+        )}
 
         <div className="space-y-5 mb-8">
           {!isCinema && <div className="flex items-start gap-4 p-4 rounded-2xl bg-gray-100 dark:bg-surface-2 border border-gray-200 dark:border-white/10">
@@ -246,7 +259,7 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
             </div>
             <div>
               <h3 className="font-bold text-olive dark:text-gray-100 mb-1">تاریخ و زمان</h3>
-              {date ? <><p className="text-sm text-gray-700 dark:text-gray-300 font-medium">{date.datePart}</p><p className="text-xs text-gray-600 dark:text-gray-400 mt-1">ساعت {date.timePart}</p></> : <p className="text-sm text-gray-700 dark:text-gray-300 font-medium">{eventTimeLabel(event)}</p>}
+              {date ? <><p className="text-sm text-gray-700 dark:text-gray-300 font-medium">{date.datePart}</p>{date.timePart && <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">ساعت {date.timePart}</p>}</> : <p className="text-sm text-gray-700 dark:text-gray-300 font-medium">{eventTimeLabel(event)}</p>}
             </div>
           </div>}
           {!isCinema && <div className="flex items-start gap-4 p-4 rounded-2xl bg-gray-100 dark:bg-surface-2 border border-gray-200 dark:border-white/10">
@@ -386,7 +399,7 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
                   </div>
                   <div className="p-4">
                     <h4 className="font-bold text-gray-800 dark:text-gray-100 mb-1">{place.name}</h4>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-2 truncate">{place.type} • {place.address}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-2 truncate">{[placeTypeLabel(place.type), place.address].filter(Boolean).join(' • ')}</p>
                     <div className="flex items-center justify-between text-xs text-gray-600 dark:text-gray-300">
                       <div className="flex items-center gap-1">
                         <Clock className="w-3.5 h-3.5" />
@@ -514,7 +527,8 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
         )}
       </div>
 
-      {/* Fixed Bottom Bar for Action */}
+      {/* Undoing a registration stays possible after the event has closed. */}
+      {(!closed || (isRsvp && event.cost === 0 && !isPast)) && (
       <div className="sticky bottom-0 w-full p-4 bg-white dark:bg-surface border-t border-gray-200 dark:border-white/10 shadow-[0_-4px_20px_rgba(0,0,0,0.05)] z-50 mt-auto">
         <div className="max-w-md mx-auto w-full">
         <button 
@@ -526,6 +540,7 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
         </button>
         </div>
       </div>
+      )}
 
       {isMapModalOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setIsMapModalOpen(false)}>

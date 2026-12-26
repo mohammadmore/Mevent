@@ -1,5 +1,7 @@
 import { apiFetch, errorMessage, showToast, uploadImage } from '../lib/apiClient';
 import { motion } from 'motion/react';
+import { fromTehranClock, toTehranClock } from '../lib/format';
+import { useDismiss } from '../lib/useDismiss';
 import { useState, useRef, FormEvent, useEffect, useMemo } from 'react';
 import { MapPin, Clock, CreditCard, FileText, Type, Image as ImageIcon, Upload, FileSpreadsheet, Info, Ticket, Trash2 } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
@@ -19,6 +21,8 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
   const [importMode, setImportMode] = useState<'single' | 'batch'>('single');
   const [isForeignCurrency, setIsForeignCurrency] = useState(initialData?.currency && initialData.currency !== 'IRT' ? true : false);
   const [loading, setLoading] = useState(false);
+  const canBeDraft = !initialData || initialData.status === 'DRAFT';
+  const [asDraft, setAsDraft] = useState(initialData?.status === 'DRAFT');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [galleryFiles, setGalleryFiles] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -55,7 +59,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
       .then(data => {
         const cats = data.data?.event_categories;
         if (typeof cats === 'string') {
-          setCategories(cats.split(',').map(c => c.trim()).filter(Boolean));
+          setCategories(cats.split(/[،,]/).map(c => c.trim()).filter(Boolean));
         } else if (Array.isArray(cats)) {
           setCategories(cats);
         } else {
@@ -115,6 +119,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
   const capacity = basicField('capacity', 'ظرفیت (نفر)');
 
   const [showAdvancedDetailsModal, setShowAdvancedDetailsModal] = useState(false);
+  useDismiss(() => setShowAdvancedDetailsModal(false), showAdvancedDetailsModal);
 
   const initialFuzzyTimeParsed = useMemo(() => {
     try {
@@ -133,6 +138,12 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
   const [fuzzyYear, setFuzzyYear] = useState<string>(initialFuzzyTimeParsed?.year?.toString() || '');
   const [fuzzyValue, setFuzzyValue] = useState<string>(initialFuzzyTimeParsed?.value?.toString() || '');
 
+  // The value of a season means nothing for a month, and the other way round.
+  const changeFuzzyType = (type: typeof fuzzyType) => {
+    if (type !== fuzzyType) setFuzzyValue('');
+    setFuzzyType(type);
+  };
+
   useEffect(() => {
     if (fuzzyType === 'none') {
       setFormData(prev => ({ ...prev, fuzzyTime: '' }));
@@ -143,15 +154,17 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
         let label = fuzzyYear;
         if (fuzzyType === 'season' && fuzzyValue) {
           const seasons = ['بهار', 'تابستان', 'پاییز', 'زمستان'];
-          label = `${seasons[parseInt(fuzzyValue) - 1]} ${fuzzyYear}`;
+          label = `${seasons[parseInt(fuzzyValue) - 1] ?? ''} ${fuzzyYear}`.trim();
         } else if (fuzzyType === 'month' && fuzzyValue) {
           const months = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
-          label = `${months[parseInt(fuzzyValue) - 1]} ${fuzzyYear}`;
+          label = `${months[parseInt(fuzzyValue) - 1] ?? ''} ${fuzzyYear}`.trim();
         }
         setFormData(prev => ({ 
           ...prev, 
           fuzzyTime: JSON.stringify({ type: fuzzyType, year: parseInt(fuzzyYear), value: parseInt(fuzzyValue) || null, label }) 
         }));
+      } else {
+        setFormData(prev => ({ ...prev, fuzzyTime: '' }));
       }
     }
   }, [fuzzyType, fuzzyYear, fuzzyValue]);
@@ -191,11 +204,13 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
       const rows = await readSheet(excelFile);
       // The first row holds the column names.
       const toDate = (value: unknown) => {
-        // Excel cells have no time zone and are read as UTC. The organizer meant local time.
-        const parsed = value instanceof Date
+        // Excel cells have no time zone and are read as UTC. The organizer meant Tehran time.
+        const local = value instanceof Date
           ? new Date(value.getTime() + value.getTimezoneOffset() * 60_000)
           : new Date(String(value ?? ''));
-        return isNaN(parsed.getTime()) ? null : parsed.toISOString();
+        if (isNaN(local.getTime())) return null;
+        const hasZone = typeof value === 'string' && /(Z|[+-]\d\d:?\d\d)$/.test(value.trim());
+        return (hasZone ? local : fromTehranClock(local)).toISOString();
       };
       const parsedRows = rows.slice(1).map((row) => ({
         title: row[0]?.toString() ?? '',
@@ -239,6 +254,8 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...formData,
+          // Publishing, hiding and cancelling an event that is out happens in the organizer's panel.
+          ...(canBeDraft ? { status: asDraft ? 'DRAFT' : 'PUBLISHED' } : {}),
           startTime: formData.startTime || null,
           endTime: formData.endTime || null,
           cost: Number(formData.cost),
@@ -517,13 +534,13 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                    calendar={persian}
                    locale={persian_fa}
                    calendarPosition="bottom-right"
-                   value={formData.startTime ? new Date(formData.startTime) : null}
+                   value={formData.startTime ? toTehranClock(new Date(formData.startTime)) : null}
                    disabled={fuzzyType !== 'none'}
                    plugins={[
                      <TimePicker position="bottom" />
                    ]}
                    onChange={(dateObject: any) => {
-                     const startTime = dateObject ? dateObject.toDate().toISOString() : '';
+                     const startTime = dateObject ? fromTehranClock(dateObject.toDate()).toISOString() : '';
                      // ISO strings in UTC sort by time. An end before the new start is no longer valid.
                      const endTime = formData.endTime && formData.endTime < startTime ? '' : formData.endTime;
                      setFormData({ ...formData, startTime, endTime });
@@ -550,13 +567,13 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                    calendar={persian}
                    locale={persian_fa}
                    calendarPosition="bottom-right"
-                   value={formData.endTime ? new Date(formData.endTime) : null}
+                   value={formData.endTime ? toTehranClock(new Date(formData.endTime)) : null}
                    disabled={fuzzyType !== 'none'}
                    plugins={[
                      <TimePicker position="bottom" />
                    ]}
                    onChange={(dateObject: any) => {
-                     setFormData({ ...formData, endTime: dateObject ? dateObject.toDate().toISOString() : '' });
+                     setFormData({ ...formData, endTime: dateObject ? fromTehranClock(dateObject.toDate()).toISOString() : '' });
                    }}
                    render={(value, openCalendar) => (
                      <input
@@ -582,10 +599,10 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                  checked={fuzzyType !== 'none'}
                  onChange={(e) => {
                    if (e.target.checked) {
-                     setFuzzyType('year');
+                     changeFuzzyType('year');
                      setFormData({...formData, startTime: '', endTime: ''});
                    } else {
-                     setFuzzyType('none');
+                     changeFuzzyType('none');
                    }
                  }}
                />
@@ -600,9 +617,9 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                </p>
                
                <div className="flex gap-2 mb-3 overflow-x-auto pb-1">
-                 <button type="button" onClick={() => setFuzzyType('year')} className={`whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${fuzzyType === 'year' ? 'bg-teal-600 text-white dark:bg-accent dark:text-black' : 'bg-white dark:bg-black/20 border border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300'}`}>سال</button>
-                 <button type="button" onClick={() => setFuzzyType('season')} className={`whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${fuzzyType === 'season' ? 'bg-teal-600 text-white dark:bg-accent dark:text-black' : 'bg-white dark:bg-black/20 border border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300'}`}>فصل</button>
-                 <button type="button" onClick={() => setFuzzyType('month')} className={`whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${fuzzyType === 'month' ? 'bg-teal-600 text-white dark:bg-accent dark:text-black' : 'bg-white dark:bg-black/20 border border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300'}`}>ماه</button>
+                 <button type="button" onClick={() => changeFuzzyType('year')} className={`whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${fuzzyType === 'year' ? 'bg-teal-600 text-white dark:bg-accent dark:text-black' : 'bg-white dark:bg-black/20 border border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300'}`}>سال</button>
+                 <button type="button" onClick={() => changeFuzzyType('season')} className={`whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${fuzzyType === 'season' ? 'bg-teal-600 text-white dark:bg-accent dark:text-black' : 'bg-white dark:bg-black/20 border border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300'}`}>فصل</button>
+                 <button type="button" onClick={() => changeFuzzyType('month')} className={`whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${fuzzyType === 'month' ? 'bg-teal-600 text-white dark:bg-accent dark:text-black' : 'bg-white dark:bg-black/20 border border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300'}`}>ماه</button>
                </div>
 
                <div className="flex gap-3">
@@ -1124,6 +1141,12 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
         </div>
       )}
 
+      {canBeDraft && (
+        <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+          <input type="checkbox" className="w-4 h-4" checked={asDraft} onChange={(e) => setAsDraft(e.target.checked)} />
+          به‌صورت پیش‌نویس بماند (فقط شما می‌بینید)
+        </label>
+      )}
       <div className="pt-4 flex gap-3">
         <button
           type="submit"
