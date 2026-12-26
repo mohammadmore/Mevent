@@ -65,7 +65,7 @@ const cinemaAdvancedFieldsConfig = [
   { name: 'festivals', label: 'حضور در جشنواره‌ها', options: ["فجر", "کن", "ونیز", "برلین", "سایر"] },
 ];
 
-export default function EventForm({ onSuccess, initialData, isAdmin = false }: { onSuccess: () => void, initialData?: any, isAdmin?: boolean }) {
+export default function EventForm({ onSuccess, initialData, isAdmin = false, coOrganizer = false }: { onSuccess: () => void, initialData?: any, isAdmin?: boolean, /** Editing someone else's event as part of its team: price and team stay with the organizer. */ coOrganizer?: boolean }) {
   const { dbUserId } = useAuth();
   const { profile } = useAppData();
   const { addToast } = useToast();
@@ -378,10 +378,12 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
         addToast(initialData ? 'رویداد با موفقیت ویرایش شد' : 'رویداد با موفقیت ایجاد شد', 'success');
         setTimeout(() => onSuccess(), 1000);
       } else {
-        addToast('خطا در ثبت رویداد', 'error');
+        const data = await res.json().catch(() => null);
+        addToast(data?.error || 'خطا در ثبت رویداد', 'error');
       }
     } catch (err) {
       console.error(err);
+      addToast('ارتباط با سرور برقرار نشد.', 'error');
     } finally {
       setLoading(false);
     }
@@ -831,6 +833,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
       </div>
       <p className="text-xs text-gray-500 mt-1 mb-4">اگر این موارد را خالی بگذارید، شبکه‌های اجتماعی برگزارکننده در صفحه رویداد نمایش داده می‌شود.</p>
 
+      {!coOrganizer && (<>
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">برگزارکننده اصلی (اجباری)</label>
         <div className="relative mb-3">
@@ -865,6 +868,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
           </select>
         </div>
       </div>
+      </>)}
       
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">اکیپ (اختیاری - چند مورد با نگه داشتن Ctrl)</label>
@@ -1058,7 +1062,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
         <p className="text-xs text-gray-500 mt-2">این آیکون به صورت واترمارک محو در پس‌زمینه کارت رویداد نمایش داده می‌شود.</p>
       </div>
 
-      {mainBranch !== 'cinema' && (<>
+      {mainBranch !== 'cinema' && !coOrganizer && (<>
 <div>
         <div className="flex justify-between items-center mb-1">
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">هزینه رویداد (۰ برای رایگان)</label>

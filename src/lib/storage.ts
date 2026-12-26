@@ -216,6 +216,15 @@ export async function sendPrivateFile(name: string, res: Response): Promise<void
   }
 }
 
+/** Removes a private file from wherever it is kept. */
+export async function deletePrivateFile(name: string): Promise<void> {
+  if (!PRIVATE_NAME.test(name)) return;
+  const key = keyOf(name, true);
+  await fs.promises.rm(path.join(UPLOAD_DIR, key), { force: true });
+  await fs.promises.rm(path.join(PENDING_DIR, encodeURIComponent(key)), { force: true });
+  if (storageMode === 's3') await (await remote()).delete(key);
+}
+
 // ---------------- system objects (database backups) ----------------
 // Kept under backups/ in the object storage; never served to browsers except through the admin route.
 

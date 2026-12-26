@@ -4,10 +4,13 @@ import ScrollRow from './ScrollRow';
 import React, { useState, useEffect } from 'react';
 import {
   Shield, Users, Calendar, Activity, DollarSign, Edit, X, Settings, MapPin, Film, Wind,
-  Cpu, Database, RefreshCw, Trash2, Play, CheckCircle, AlertTriangle, Zap, Server, Inbox
+  Cpu, Database, RefreshCw, ScrollText, Trash2, Play, CheckCircle, AlertTriangle, Zap, Server, Inbox
 } from 'lucide-react';
 import ModerationCenter from './ModerationCenter';
 import { SiteInfoForm } from './admin/SiteInfoForm';
+import { SignupMethodsForm } from './admin/SignupMethodsForm';
+import { AdminUsers } from './admin/AdminUsers';
+import { AuditLog } from './admin/AuditLog';
 import { SmsOutboxCard } from './admin/SmsOutboxCard';
 import { ErrorsCard, BackupsCard, SupportAdmin } from './admin/OpsCards';
 import { showToast } from '../lib/apiClient';
@@ -27,12 +30,10 @@ const toPersianDigits = (num: number | string) => num.toString().replace(/\d/g, 
 
 export default function AdminPanel() {
   const [stats, setStats] = useState<any>(null);
-  const [users, setUsers] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [updating, setUpdating] = useState<number | null>(null);
   const [editingEvent, setEditingEvent] = useState<any>(null);
-  const [activeTab, setActiveTab] = useState<'moderation' | 'users' | 'events' | 'settings' | 'metrics' | 'places' | 'chains' | 'vibes' | 'flows' | 'support'>('moderation');
+  const [activeTab, setActiveTab] = useState<'moderation' | 'users' | 'events' | 'settings' | 'metrics' | 'places' | 'chains' | 'vibes' | 'flows' | 'support' | 'audit'>('moderation');
   const [crawlerUrl, setCrawlerUrl] = useState('https://calendar.iranfair.com/fa');
   const [places, setPlaces] = useState<any[]>([]);
   const [chains, setChains] = useState<any[]>([]);
@@ -72,9 +73,8 @@ export default function AdminPanel() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [statsRes, usersRes, eventsRes, settingsRes, placesRes, chainsRes, vibesRes, flowsRes] = await Promise.all([
+      const [statsRes, eventsRes, settingsRes, placesRes, chainsRes, vibesRes, flowsRes] = await Promise.all([
         fetch('/api/admin/stats'),
-        fetch('/api/admin/users'),
         fetch('/api/admin/events'),
         fetch('/api/admin/settings'),
         fetch('/api/admin/places'),
@@ -86,10 +86,6 @@ export default function AdminPanel() {
       if (statsRes.ok) {
         const statsData = await statsRes.json();
         setStats(statsData.data);
-      }
-      if (usersRes.ok) {
-        const usersData = await usersRes.json();
-        setUsers(usersData.data);
       }
       if (eventsRes.ok) {
         const eventsData = await eventsRes.json();
@@ -243,28 +239,6 @@ export default function AdminPanel() {
     }, 1500);
   };
 
-  const changeRole = async (userId: number, newRole: string) => {
-    setUpdating(userId);
-    try {
-      const res = await fetch(`/api/admin/users/${userId}/role`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: newRole })
-      });
-      if (res.ok) {
-        setUsers(users.map(u => u.id === userId ? { ...u, role: newRole } : u));
-        showToast('نقش کاربر تغییر کرد.', 'success');
-      } else {
-        showToast('خطا در تغییر نقش کاربر', 'error');
-      }
-    } catch (err) {
-      console.error(err);
-      showToast('خطا در ارسال درخواست', 'error');
-    } finally {
-      setUpdating(null);
-    }
-  };
-
   const updateSettings = async () => {
     try {
       setActionLoading(true);
@@ -396,7 +370,7 @@ export default function AdminPanel() {
           }`}
         >
           <Users className="w-4 h-4" />
-          مدیریت کاربران ({toPersianDigits(users.length)})
+          مدیریت کاربران ({toPersianDigits(stats?.totalUsers ?? 0)})
         </Choice>
 
         <Choice
@@ -489,6 +463,17 @@ export default function AdminPanel() {
         >
           <Settings className="w-4 h-4" />
           تنظیمات
+        </Choice>
+        <Choice
+          selected={activeTab === 'audit'}
+          pill="top-auto h-0.5 rounded-t-full bg-teal-600 dark:bg-[#A78BFA]"
+          onClick={() => setActiveTab('audit')}
+          className={`px-4 py-2.5 text-sm font-bold flex items-center gap-2 whitespace-nowrap shrink-0 ${
+            activeTab === 'audit' ? 'text-teal-600 dark:text-[#C4B5FD]' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-300'
+          }`}
+        >
+          <ScrollText className="w-4 h-4" />
+          گزارش کار مدیران
         </Choice>
       </ScrollRow></SlideGroup>
 
@@ -642,50 +627,9 @@ export default function AdminPanel() {
             </div>
           </div>
         ) : activeTab === 'users' ? (
-          <div className="glass border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden shadow-sm" dir="rtl">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-right">
-                <thead className="glass-soft text-gray-700 dark:text-gray-300 font-medium border-b border-gray-300 dark:border-white/20">
-                  <tr>
-                    <th className="px-4 py-3">شناسه</th>
-                    <th className="px-4 py-3">نام</th>
-                    <th className="px-4 py-3">ایمیل/شماره</th>
-                    <th className="px-4 py-3">نقش فعلی</th>
-                    <th className="px-4 py-3">عملیات (تغییر نقش)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {users.map(u => (
-                    <tr key={pNum(u.id)} className="hover:bg-gray-100/50 dark:hover:bg-white/5">
-                      <td className="px-4 py-3 text-gray-400 font-mono">{pNum(u.id)}</td>
-                      <td className="px-4 py-3 font-bold text-gray-900 dark:text-gray-100">{u.name}</td>
-                      <td className="px-4 py-3 text-gray-700 dark:text-gray-300" dir="ltr">{u.email || u.phone || '-'}</td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2 py-1 rounded-md text-xs font-bold ${
-                          u.role === 'ADMIN' ? 'bg-red-100 text-red-700' :
-                          u.role === 'ORGANIZER' ? 'bg-teal-600/20 dark:bg-[#8B5CF6]/20 text-teal-600 dark:text-[#C4B5FD]' : 'bg-white/5 text-gray-700 dark:text-gray-300'
-                        }`}>
-                          {u.role === 'ADMIN' ? 'مدیر' : u.role === 'ORGANIZER' ? 'برگزارکننده' : 'کاربر'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <select
-                          disabled={updating === u.id}
-                          value={u.role}
-                          onChange={(e) => changeRole(u.id, e.target.value)}
-                          className="glass border border-gray-300 dark:border-white/20 text-gray-700 text-xs rounded-lg focus:ring-teal-600 dark:ring-[#A78BFA] focus:border-teal-600 dark:border-[#A78BFA] block p-1.5"
-                        >
-                          <option value="USER">کاربر عادی</option>
-                          <option value="ORGANIZER">برگزارکننده</option>
-                          <option value="ADMIN">مدیر سیستم</option>
-                        </select>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <AdminUsers />
+        ) : activeTab === 'audit' ? (
+          <AuditLog />
         ) : activeTab === 'settings' ? (
           <div className="glass border border-gray-300 dark:border-white/20 rounded-xl p-6 shadow-sm space-y-6 text-right" dir="rtl">
             <div>
@@ -695,6 +639,7 @@ export default function AdminPanel() {
               </h3>
 
               <SiteInfoForm />
+              <SignupMethodsForm />
 
 
               

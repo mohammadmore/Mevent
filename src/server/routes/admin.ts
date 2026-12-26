@@ -1,10 +1,14 @@
 import { Express } from 'express';
-import { eq, desc, sql, and, gte, lt, inArray } from 'drizzle-orm';
+import { eq, desc, sql, and, gte, ilike, lt, inArray, or } from 'drizzle-orm';
 import { retrySms } from '../../lib/smsOutbox.ts';
-import { maskMobile } from '../../lib/phone.ts';
+import { maskMobile, toLatinDigits } from '../../lib/phone.ts';
+import { SIGNUP_SETTING, cleanSignupMethods } from '../signup.ts';
+import { renewRecoveryCode } from '../credentials.ts';
+import { destroyAllSessions } from '../session.ts';
+import { notDeleted } from '../accounts.ts';
 import { db } from '../../db/index.ts';
-import { users, events, tickets, orders, settings, places, chains, vibes, flows, smsMessages } from '../../db/schema.ts';
-import { createEvent } from '../../db/events.ts';
+import { users, events, tickets, orders, settings, places, chains, vibes, flows, smsMessages, credentials, auditLog } from '../../db/schema.ts';
+import { createEvent, textSearchCondition } from '../../db/events.ts';
 import { AuthRequest, requireAdmin } from '../../middleware/auth.ts';
 import { asyncRoute, limiters, metrics, createJob, saveJob, getJob } from '../infra.ts';
 import { extractEvents } from '../eventExtractor.ts';
@@ -91,7 +95,7 @@ export function registerAdminRoutes(app: Express) {
   app.get('/api/admin/stats', requireAdmin, asyncRoute(async (req, res) => {
     const cached = await getFromCache('admin_stats');
     if (cached) return res.json({ data: cached });
-    const [u] = await db.select({ count: sql<number>`count(*)::int` }).from(users);
+    const [u] = await db.select({ count: sql<number>`count(*)::int` }).from(users).where(notDeleted());
     const [e] = await db.select({ count: sql<number>`count(*)::int` }).from(events);
     const [t] = await db.select({ count: sql<number>`count(*)::int` }).from(tickets).where(sql`${tickets.status} IN ('ACTIVE', 'USED')`);
     // Revenue from tickets that are still valid (cancelled/refunded ones are excluded).
@@ -117,9 +121,14 @@ export function registerAdminRoutes(app: Express) {
   }));
 
   app.put('/api/admin/settings', requireAdmin, asyncRoute(async (req, res) => {
-    const { key, value } = req.body;
+    const { key } = req.body;
+    let { value } = req.body;
     if (typeof key !== 'string' || !/^[a-z0-9_]{1,64}$/i.test(key) || value === undefined || key === 'site_info') {
       return res.status(400).json({ error: 'کلید یا مقدار تنظیمات نامعتبر است' });
+    }
+    if (key === SIGNUP_SETTING) {
+      value = cleanSignupMethods(value);
+      if (!value) return res.status(400).json({ error: 'دست‌کم یک روش ثبت‌نام قابل استفاده باید روشن بماند (شماره موبایل بدون سرویس پیامک کار نمی‌کند).' });
     }
     await db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
     res.json({ success: true, message: 'تنظیمات با موفقیت به روز شد.' });
@@ -157,15 +166,69 @@ export function registerAdminRoutes(app: Express) {
     res.json({ data: rows.map(r => ({ ...r.event, organizerName: r.organizerName })) });
   }));
 
+  // Search by name, contact details, sign-in name or id, 50 per page.
   app.get('/api/admin/users', requireAdmin, asyncRoute(async (req, res) => {
-    res.json({ data: await db.select().from(users).orderBy(desc(users.createdAt)).limit(200) });
+    const pageSize = 50;
+    const page = Math.min(100_000, Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1));
+    const q = typeof req.query.q === 'string' ? toLatinDigits(req.query.q).trim().slice(0, 100) : '';
+    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    // 0912... is stored as +98912...
+    const phoneLike = /^0\d+$/.test(q) ? `%${q.slice(1)}%` : like;
+    const where = and(notDeleted(), q ? or(
+      textSearchCondition(q, [users.name]), ilike(users.email, like), ilike(users.phone, phoneLike), ilike(credentials.identifier, like),
+      /^\d{1,9}$/.test(q) ? eq(users.id, Number(q)) : undefined,
+    ) : undefined);
+    const rows = await db.select({
+      id: users.id, name: users.name, email: users.email, phone: users.phone, role: users.role, city: users.city,
+      kycStatus: users.kycStatus, blockedAt: users.blockedAt, createdAt: users.createdAt,
+      signInMethod: credentials.method, signInName: credentials.identifier,
+    }).from(users).leftJoin(credentials, eq(credentials.userId, users.id)).where(where)
+      .orderBy(desc(users.id)).limit(pageSize).offset((page - 1) * pageSize);
+    const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(users)
+      .leftJoin(credentials, eq(credentials.userId, users.id)).where(where);
+    res.json({ data: rows, total: Number(total), page, pageSize });
   }));
 
-  app.put('/api/admin/users/:id/role', requireAdmin, asyncRoute(async (req, res) => {
+  // Blocking signs the person out everywhere and refuses every later sign-in.
+  app.put('/api/admin/users/:id/block', requireAdmin, asyncRoute(async (req: AuthRequest, res) => {
+    const userId = parseInt(req.params.id, 10);
+    const blocked = req.body?.blocked;
+    if (typeof blocked !== 'boolean') return res.status(400).json({ error: 'درخواست نامعتبر است' });
+    if (userId === req.dbUser!.id) return res.status(400).json({ error: 'نمی‌توانید حساب خودتان را مسدود کنید.' });
+    const [user] = await db.update(users).set({ blockedAt: blocked ? new Date() : null })
+      .where(and(eq(users.id, userId), notDeleted())).returning({ id: users.id });
+    if (!user) return res.status(404).json({ error: 'کاربر یافت نشد' });
+    if (blocked) await destroyAllSessions(userId);
+    invalidateCachePattern('leaderboard');
+    res.json({ success: true, message: blocked ? 'حساب مسدود شد.' : 'مسدودی حساب برداشته شد.' });
+  }));
+
+  // For someone who lost both the password and the recovery code. The new code is shown once.
+  app.post('/api/admin/users/:id/recovery-code', requireAdmin, asyncRoute(async (req, res) => {
+    const recoveryCode = await renewRecoveryCode(parseInt(req.params.id, 10));
+    if (!recoveryCode) return res.status(404).json({ error: 'این حساب با رمز عبور وارد نمی‌شود و کد بازیابی ندارد.' });
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ data: { recoveryCode } });
+  }));
+
+  app.get('/api/admin/audit', requireAdmin, asyncRoute(async (req, res) => {
+    const before = parseInt(String(req.query.before || ''), 10);
+    const rows = await db.select({
+      id: auditLog.id, action: auditLog.action, target: auditLog.target, details: auditLog.details, createdAt: auditLog.createdAt, actorName: users.name,
+    }).from(auditLog).leftJoin(users, eq(auditLog.actorId, users.id))
+      .where(Number.isInteger(before) ? lt(auditLog.id, before) : undefined).orderBy(desc(auditLog.id)).limit(101);
+    res.json({ data: rows.slice(0, 100), hasMore: rows.length > 100 });
+  }));
+
+  app.put('/api/admin/users/:id/role', requireAdmin, asyncRoute(async (req: AuthRequest, res) => {
     const userId = parseInt(req.params.id, 10);
     const { role } = req.body;
     if (!['USER', 'ORGANIZER', 'ADMIN'].includes(role)) return res.status(400).json({ error: 'نقش وارد شده نامعتبر است' });
-    await db.update(users).set({ role, organizerStatus: role === 'USER' ? 'NONE' : 'APPROVED' }).where(eq(users.id, userId));
+    // An admin cannot lock themselves out by a slip of the hand; another admin can do it.
+    if (userId === req.dbUser!.id) return res.status(400).json({ error: 'نقش خودتان را نمی‌توانید تغییر دهید.' });
+    const [user] = await db.update(users).set({ role, organizerStatus: role === 'USER' ? 'NONE' : 'APPROVED' })
+      .where(and(eq(users.id, userId), notDeleted())).returning({ id: users.id });
+    if (!user) return res.status(404).json({ error: 'کاربر یافت نشد' });
     res.json({ success: true, message: 'نقش کاربر با موفقیت تغییر کرد.' });
   }));
 

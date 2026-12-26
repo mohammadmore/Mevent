@@ -6,7 +6,7 @@ import { Sun, Moon, MapPin, Search, Plane, Bell, WifiOff } from 'lucide-react';
 import DockMenu from './components/DockMenu';
 import { AnimatePresence, motion } from 'motion/react';
 import { CheckoutModal } from './components/CheckoutModal';
-import { PhoneLogin } from './components/PhoneLogin';
+import { LoginScreen } from './screens/LoginScreen';
 import { useAuth, rememberInviteCode } from './lib/AuthContext';
 import { AppDataProvider, useAppData, RETURN_TO_KEY } from './lib/appData';
 import { navigate, useLocation, matchPath, goBack } from './lib/router';
@@ -83,30 +83,6 @@ function useOnline() {
   return online;
 }
 
-function LoginScreen() {
-  const { config } = useAuth();
-  return (
-    <div className="flex flex-col items-center justify-center min-h-full text-center space-y-5 py-6">
-      <div>
-        <h1 className="mb-2"><Brand size="lg" /></h1>
-        <p className="text-gray-600 dark:text-gray-400 leading-relaxed">هر وقت حوصله‌ت سر رفت، یه برنامه‌ی خوب و یه همراه پیدا کن</p>
-      </div>
-
-      {config?.phone !== false && <PhoneLogin />}
-
-      {config && !config.phone && (
-        <p className="text-sm text-red-600">ورود به حساب موقتاً در دسترس نیست.</p>
-      )}
-      <p className="text-xs text-gray-500 max-w-sm leading-relaxed">
-        ورود یا ثبت‌نام به معنای پذیرش{' '}
-        <a href={withBase('/terms')} onClick={(e) => { e.preventDefault(); navigate('/terms'); }} className="text-teal-600 dark:text-[#C4B5FD] font-bold inline-block py-2.5">قوانین</a> و{' '}
-        <a href={withBase('/privacy')} onClick={(e) => { e.preventDefault(); navigate('/privacy'); }} className="text-teal-600 dark:text-[#C4B5FD] font-bold inline-block py-2.5">حریم خصوصی</a> می‌ونت است.
-      </p>
-      <button onClick={() => navigate('/')} className="text-sm text-gray-500 hover:underline px-4 py-2.5">فعلاً برنامه‌ها رو ببینم</button>
-    </div>
-  );
-}
-
 function Shell() {
   const { user, dbUserId, loading } = useAuth();
   const { profile, profileLoaded, unreadCount, requireLogin } = useAppData();
@@ -159,7 +135,7 @@ function Shell() {
   useEffect(() => {
     if (!invite || loading) return;
     rememberInviteCode(invite.code);
-    if (!dbUserId) showToast('به می‌ونت خوش آمدید! با ورود، ۵۰ امتیاز هدیه می‌گیرید.', 'success');
+    if (!dbUserId) showToast('به می‌ونت خوش آمدید! با تأیید شماره موبایل، ۵۰ امتیاز هدیه می‌گیرید.', 'success');
     // Already a member: a friend's link makes you friends.
     else api<{ message: string }>('/api/friends/by-code', { body: { code: invite.code }, silent: true })
       .then(r => showToast(r.message, 'success')).catch(() => {});
@@ -219,6 +195,7 @@ function Shell() {
   const isAdmin = profile?.role === 'ADMIN';
   const isOrganizer = profile?.role === 'ORGANIZER' || isAdmin;
   const bare = screenPath === '/login' || screenPath === '/onboarding';
+  const noAccess = <p className="text-center text-gray-500 py-10">این بخش با حساب شما در دسترس نیست.</p>;
   const card = 'glass rounded-2xl p-6 shadow-sm border mx-auto w-full';
 
   const screen = (() => {
@@ -255,9 +232,9 @@ function Shell() {
           ? <div className={`${card} max-w-2xl`}><CreatePanel onSuccess={() => navigate('/organizer')} /></div>
           : <p className="text-center text-gray-500 py-10">برای ایجاد رویداد به حساب برگزارکننده نیاز دارید. از صفحه پروفایل درخواست دهید.</p>;
       case screenPath === '/organizer':
-        return isOrganizer ? <div className={`${card} max-w-5xl`}><OrganizerPanel userId={dbUserId} /></div> : <Spinner />;
+        return isOrganizer ? <div className={`${card} max-w-5xl`}><OrganizerPanel userId={dbUserId} /></div> : profile ? noAccess : <Spinner />;
       case screenPath === '/admin':
-        return isAdmin ? <div className={`${card} max-w-5xl`}><AdminPanel /></div> : <Spinner />;
+        return isAdmin ? <div className={`${card} max-w-5xl`}><AdminPanel /></div> : profile ? noAccess : <Spinner />;
       case screenPath === '/':
         return (
           <DiscoverScreen

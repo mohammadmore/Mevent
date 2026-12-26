@@ -1,13 +1,17 @@
 import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react';
 import { clearCachedUserData } from './pwa';
 import { api, showToast } from './apiClient';
+import type { SignupMethod } from './identifiers';
 
-// Sign-in is a phone number plus an SMS code. The server sets an httpOnly session cookie that
+// Sign-in is an SMS code or a password. The server sets an httpOnly session cookie that
 // the browser sends with every request; nothing here talks to an outside identity service.
 
-export interface AuthConfig { phone: boolean; codeLength: number; resendSeconds: number }
+export interface AuthConfig { phone: boolean; signupMethods: SignupMethod[]; codeLength: number; resendSeconds: number }
 
-interface SignedInUser { provider: 'phone' }
+interface SignedInUser { id: number }
+
+export interface PasswordForm { identifier: string; password: string; method?: SignupMethod; name?: string; recoveryCode?: string }
+export interface SignInResult { data: any; created: boolean; recoveryCode?: string }
 
 interface AuthContextType {
   user: SignedInUser | null;
@@ -16,6 +20,9 @@ interface AuthContextType {
   config: AuthConfig | null;
   requestCode: (phone: string) => Promise<{ phone: string; resendIn: number; devCode?: string }>;
   verifyCode: (phone: string, code: string) => Promise<{ created: boolean }>;
+  /** Signs in, signs up or resets a password on the server; call enter() with the answer to open the app. */
+  passwordAuth: (action: 'login' | 'register' | 'reset', form: PasswordForm) => Promise<SignInResult>;
+  enter: (result: SignInResult) => void;
   logout: () => Promise<void>;
 }
 
@@ -26,6 +33,8 @@ const AuthContext = createContext<AuthContextType>({
   config: null,
   requestCode: async () => { throw new Error('not ready'); },
   verifyCode: async () => { throw new Error('not ready'); },
+  passwordAuth: async () => { throw new Error('not ready'); },
+  enter: () => {},
   logout: async () => {},
 });
 export const useAuth = () => useContext(AuthContext);
@@ -66,7 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       const [cfg, me] = await Promise.all([
-        api<{ data: AuthConfig }>('/api/auth/config', { silent: true }).then(d => d.data).catch(() => ({ phone: true, codeLength: 6, resendSeconds: 60 })),
+        api<{ data: AuthConfig }>('/api/auth/config', { silent: true }).then(d => d.data).catch(() => ({ phone: true, signupMethods: ['phone'] as SignupMethod[], codeLength: 6, resendSeconds: 60 })),
         api<{ data: any; via: string | null }>('/api/auth/me', { silent: true })
           .catch((err) => ({ data: null, via: null, unreachable: err?.status === 0 })),
       ]);
@@ -75,10 +84,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // No connection: carry on as the person who was signed in here last time.
       const offlineUser = (me as any).unreachable ? lastUser() : null;
       if (offlineUser) {
-        setUser({ provider: 'phone' });
+        setUser({ id: offlineUser.id });
         setDbUserId(offlineUser.id);
       } else if (me.data) {
-        setUser({ provider: 'phone' });
+        setUser({ id: me.data.id });
         setDbUserId(me.data.id);
         rememberUser({ id: me.data.id });
       } else {
@@ -93,15 +102,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return api<any>('/api/auth/otp/request', { body: { phone } });
   }, []);
 
-  const verifyCode = useCallback(async (phone: string, code: string) => {
-    const inviteCode = peekInviteCode();
-    const res = await api<any>('/api/auth/otp/verify', { body: { phone, code, inviteCode } });
-    if (inviteCode) forgetInviteCode();
-    if (res.created && res.data.referredById) showToast('به می‌ونت خوش آمدید! امتیاز هدیه دعوت به حساب شما اضافه شد.', 'success');
-    setUser({ provider: 'phone' });
+  const enter = useCallback((res: SignInResult) => {
+    setUser({ id: res.data.id });
     setDbUserId(res.data.id);
     rememberUser({ id: res.data.id });
+  }, []);
+
+  const verifyCode = useCallback(async (phone: string, code: string) => {
+    const res = await api<any>('/api/auth/otp/verify', { body: { phone, code, inviteCode: peekInviteCode() }, silent: true });
+    forgetInviteCode();
+    if (res.created && res.data.points > 0) showToast('به می‌ونت خوش آمدید! امتیاز هدیه دعوت به حساب شما اضافه شد.', 'success');
+    enter(res);
     return { created: Boolean(res.created) };
+  }, [enter]);
+
+  const passwordAuth = useCallback(async (action: 'login' | 'register' | 'reset', form: PasswordForm) => {
+    const res = await api<SignInResult>(`/api/auth/${action}`, { body: { ...form, inviteCode: action === 'register' ? peekInviteCode() : undefined }, silent: true });
+    forgetInviteCode();
+    return res;
   }, []);
 
   const logout = useCallback(async () => {
@@ -113,7 +131,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, dbUserId, loading, config, requestCode, verifyCode, logout }}>
+    <AuthContext.Provider value={{ user, dbUserId, loading, config, requestCode, verifyCode, passwordAuth, enter, logout }}>
       {children}
     </AuthContext.Provider>
   );

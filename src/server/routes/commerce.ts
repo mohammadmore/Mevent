@@ -12,6 +12,8 @@ import { notify } from '../../lib/notifications.ts';
 import { gatewayMode, gatewayAvailable, requestPayment, verifyPayment, toRial } from '../../lib/payments.ts';
 import { seatsTaken } from '../seats.ts';
 import { eventUrl } from '../helpers.ts';
+import { canRunEvent } from '../eventAccess.ts';
+import { audit } from '../audit.ts';
 import { checkCoupon, redeemCoupon, releaseCoupon } from '../coupons.ts';
 import { invalidateEventCaches } from './content.ts';
 import { convertWaitlist, nudgeWaitlist } from '../waitlist.ts';
@@ -270,7 +272,25 @@ export function registerCommerceRoutes(app: Express) {
       nudgeWaitlist(order.eventId);
       return res.redirect(withBase(`/tickets?payment=failed&order=${order.id}`));
     }
-    await db.transaction(tx => completeOrder(tx, order.id, verification.refId));
+    // The order may have been released while the gateway was asked (its hold ran out, or the event was
+    // cancelled): its seats can already be sold, so the money goes back instead.
+    const issued = await db.transaction(async (tx) => {
+      const [now] = await tx.select({ status: orders.status }).from(orders).where(eq(orders.id, order.id)).for('update');
+      if (now.status === 'PENDING' || now.status === 'PAID') { await completeOrder(tx, order.id, verification.refId); return true; }
+      if (now.status !== 'REFUND_REQUESTED') {
+        await tx.update(orders).set({ status: 'REFUND_REQUESTED', refId: verification.refId, paidAt: new Date() }).where(eq(orders.id, order.id));
+        await tx.insert(refunds).values({ orderId: order.id, userId: order.userId, eventId: order.eventId, amount: order.amount, reason: 'LATE_PAYMENT' });
+      }
+      return false;
+    });
+    if (!issued) {
+      notify(order.userId, {
+        type: 'TICKET', title: 'پرداخت شما بازگردانده می‌شود',
+        body: `پرداخت «${event?.title || 'رویداد'}» پس از آزاد شدن بلیت انجام شد؛ بلیتی صادر نشد و مبلغ آن در صف بازپرداخت است.`,
+        url: '/tickets', dedupeKey: `late-payment:${order.id}`,
+      }).catch(() => {});
+      return res.redirect(withBase(`/tickets?payment=failed&order=${order.id}`));
+    }
     notifyOrderPaid(order, event?.title || 'رویداد').catch(() => {});
     invalidateCachePattern('admin_stats');
     res.redirect(withBase(`/tickets?payment=success&order=${order.id}`));
@@ -355,7 +375,7 @@ export function registerCommerceRoutes(app: Express) {
     const code = String(req.body?.code || '').trim().toUpperCase().replace(/^MEVENT:/, '');
     const [event] = await db.select().from(events).where(eq(events.id, eventId));
     if (!event) return res.status(404).json({ error: 'رویداد یافت نشد' });
-    if (event.organizerId !== req.dbUser!.id && !isAdmin(req)) return res.status(403).json({ error: 'شما دسترسی لازم برای این کار را ندارید.' });
+    if (!canRunEvent(req, event)) return res.status(403).json({ error: 'شما دسترسی لازم برای این کار را ندارید.' });
     if (!code) return res.status(400).json({ error: 'کد بلیت را وارد کنید' });
 
     const result = await db.transaction(async (tx) => {
@@ -378,7 +398,7 @@ export function registerCommerceRoutes(app: Express) {
     const eventId = parseInt(req.params.id, 10);
     const [event] = await db.select().from(events).where(eq(events.id, eventId));
     if (!event) return res.status(404).json({ error: 'رویداد یافت نشد' });
-    if (event.organizerId !== req.dbUser!.id && !isAdmin(req)) return res.status(403).json({ error: 'شما دسترسی لازم برای این کار را ندارید.' });
+    if (!canRunEvent(req, event)) return res.status(403).json({ error: 'شما دسترسی لازم برای این کار را ندارید.' });
     const rows = await db.select({ id: tickets.id, code: tickets.code, status: tickets.status, label: tickets.holderLabel, usedAt: tickets.usedAt, holder: users.name })
       .from(tickets).innerJoin(users, eq(tickets.userId, users.id))
       .where(and(eq(tickets.eventId, eventId), inArray(tickets.status, ['ACTIVE', 'USED', 'CANCELLED'])));
@@ -398,7 +418,7 @@ export function registerCommerceRoutes(app: Express) {
     const eventId = parseInt(req.params.id, 10);
     const [event] = await db.select().from(events).where(eq(events.id, eventId));
     if (!event) return res.status(404).json({ error: 'رویداد یافت نشد' });
-    if (event.organizerId !== req.dbUser!.id && !isAdmin(req)) return res.status(403).json({ error: 'شما دسترسی لازم برای این کار را ندارید.' });
+    if (!canRunEvent(req, event)) return res.status(403).json({ error: 'شما دسترسی لازم برای این کار را ندارید.' });
     const scans = (Array.isArray(req.body?.scans) ? req.body.scans : []).slice(0, 2000);
     const results: { code: string; result: 'OK' | 'ALREADY' | 'DUPLICATE' | 'INVALID'; usedAt?: Date | null }[] = [];
     for (const scan of scans) {
@@ -426,7 +446,7 @@ export function registerCommerceRoutes(app: Express) {
     const eventId = parseInt(req.params.id, 10);
     const [event] = await db.select().from(events).where(eq(events.id, eventId));
     if (!event) return res.status(404).json({ error: 'رویداد یافت نشد' });
-    if (event.organizerId !== req.dbUser!.id && !isAdmin(req)) return res.status(403).json({ error: 'شما دسترسی لازم برای این کار را ندارید.' });
+    if (!canRunEvent(req, event)) return res.status(403).json({ error: 'شما دسترسی لازم برای این کار را ندارید.' });
     const ticketHolders = await db.select({ name: users.name, status: tickets.status, label: tickets.holderLabel })
       .from(tickets).innerJoin(users, eq(tickets.userId, users.id))
       .where(and(eq(tickets.eventId, eventId), inArray(tickets.status, ['ACTIVE', 'USED'])));
@@ -519,6 +539,7 @@ export function registerCommerceRoutes(app: Express) {
         sms: { kind: 'EVENT_CANCELLED', params: { title: event.title } },
       }).catch(() => {});
     }
+    if (event.organizerId !== req.dbUser!.id) audit(req, 'event.cancel', String(event.id), { title: event.title, reason });
     invalidateCachePattern('admin_stats');
     invalidateEventCaches();
     nudgeWaitlist(event.id); // closes the waiting list

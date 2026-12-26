@@ -1,5 +1,5 @@
 import { Express } from 'express';
-import { eq, desc, and, inArray } from 'drizzle-orm';
+import { eq, desc, and, inArray, isNull } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { users, interactions } from '../../db/schema.ts';
 import { getSavedEvents, getRsvpEvents } from '../../db/events.ts';
@@ -9,13 +9,13 @@ import { PUBLIC_USER_FIELDS, toPublicUser, parseJsonArray, formatEvents } from '
 import { getFromCache, setToCache, invalidateCachePattern } from '../../lib/sharedStore.ts';
 import { changePoints, getPointHistory, levelFor, POINT_VALUE_TOMAN, MAX_POINTS_SHARE } from '../../lib/points.ts';
 import { notify } from '../../lib/notifications.ts';
-import { createUserWithInvite, newInviteCode, selfView } from '../accounts.ts';
+import { createUserWithInvite, newInviteCode, notDeleted, selfView } from '../accounts.ts';
 
 export function registerUserRoutes(app: Express) {
   app.get('/api/users/leaderboard', asyncRoute(async (req, res) => {
     const cached = await getFromCache('leaderboard');
     if (cached) return res.json({ data: cached });
-    const leaderboard = (await db.select(PUBLIC_USER_FIELDS).from(users).orderBy(desc(users.points)).limit(10))
+    const leaderboard = (await db.select(PUBLIC_USER_FIELDS).from(users).where(and(notDeleted(), isNull(users.blockedAt))).orderBy(desc(users.points)).limit(10))
       .map(u => ({ ...u, level: levelFor(u.points) }));
     await setToCache('leaderboard', leaderboard, 10000);
     res.json({ data: leaderboard });

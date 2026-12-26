@@ -39,6 +39,8 @@ export const users = pgTable('users', {
   smsReminders: boolean('sms_reminders').default(true).notNull(),
   /** Friends can see which events this person is going to. */
   shareAttendance: boolean('share_attendance').default(true).notNull(),
+  /** Set by an admin; a blocked account has no sessions and cannot sign in. */
+  blockedAt: timestamp('blocked_at'),
   createdAt: timestamp('created_at').defaultNow(),
 });
 
@@ -590,3 +592,33 @@ export const companionMessages = pgTable('companion_messages', {
   body: text('body').notNull(),
   createdAt: timestamp('created_at').defaultNow(),
 }, (t) => [index('idx_companion_messages_request').on(t.requestId, t.id)]);
+
+// Accounts that sign in with a password. Phone accounts have no row here (they use SMS codes).
+// method: email | username. The identifier is stored in its normalised form.
+export const credentials = pgTable('credentials', {
+  userId: integer('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  method: text('method').notNull(),
+  identifier: text('identifier').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  recoveryHash: text('recovery_hash').notNull(),
+  failedAttempts: integer('failed_attempts').default(0).notNull(),
+  lockedUntil: timestamp('locked_until'),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+// One row per phone number (keyed hash) that already earned an invite reward, so that deleting an
+// account or moving a number to another account cannot earn it again.
+export const inviteRewards = pgTable('invite_rewards', {
+  key: text('key').primaryKey(),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+// What admins changed, and when.
+export const auditLog = pgTable('audit_log', {
+  id: serial('id').primaryKey(),
+  actorId: integer('actor_id').references(() => users.id, { onDelete: 'set null' }),
+  action: text('action').notNull(),
+  target: text('target'),
+  details: jsonb('details'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (t) => [index('idx_audit_created').on(t.createdAt)]);

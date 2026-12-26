@@ -9,7 +9,7 @@ import { pNum } from '../lib/format';
 
 // Sign-in with an Iranian mobile number and a one-time SMS code.
 
-export function PhoneLogin() {
+export function PhoneLogin({ signUp = true }: { /** Whether a new number may open an account. */ signUp?: boolean }) {
   const { requestCode, verifyCode, config } = useAuth();
   const { setProfile } = useAppData();
   const codeLength = config?.codeLength ?? 6;
@@ -114,7 +114,7 @@ export function PhoneLogin() {
     return (
       <form onSubmit={submitPhone} className="w-full max-w-sm mx-auto space-y-3 text-right">
         <label className="block text-sm font-bold text-gray-700 dark:text-gray-300" htmlFor="phone">
-          <Smartphone className="inline w-4 h-4 ml-1" /> ورود یا ثبت‌نام با شماره موبایل
+          <Smartphone className="inline w-4 h-4 ml-1" /> {signUp ? 'ورود یا ثبت‌نام با شماره موبایل' : 'ورود با شماره موبایل'}
         </label>
         <input
           id="phone"
@@ -133,7 +133,7 @@ export function PhoneLogin() {
         <button type="submit" disabled={busy || !phoneInput.trim()} className="w-full bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white py-3.5 rounded-xl font-bold disabled:opacity-50">
           {busy ? 'در حال ارسال...' : 'دریافت کد تأیید'}
         </button>
-        <p className="text-xs text-gray-500 leading-relaxed">کد ورود با پیامک ارسال می‌شود. اگر حساب نداشته باشید، با همین شماره ساخته می‌شود.</p>
+        <p className="text-xs text-gray-500 leading-relaxed">کد ورود با پیامک ارسال می‌شود. {signUp && 'اگر حساب نداشته باشید، با همین شماره ساخته می‌شود.'}</p>
       </form>
     );
   }

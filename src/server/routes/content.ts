@@ -11,6 +11,9 @@ import {
   buildPlacePayload, buildEventPayload, buildVibePayload, buildFlowPayload, saveChain, eventUrl
 } from '../helpers.ts';
 import { saveUpload } from '../../lib/storage.ts';
+import { stripImageMetadata } from '../../lib/imageMetadata.ts';
+import { canRunEvent, checkTeam, ownsEvent } from '../eventAccess.ts';
+import { audit } from '../audit.ts';
 import { invalidateCachePattern } from '../../lib/sharedStore.ts';
 import { notify } from '../../lib/notifications.ts';
 import { assertCanSellPaid } from './kyc.ts';
@@ -73,8 +76,11 @@ export function registerContentRoutes(app: Express) {
         return res.status(400).json({ error: 'فایلی آپلود نشده یا فرمت آن مجاز نیست (فقط JPG، PNG، WEBP و GIF)' });
       }
       try {
+        // Phone photos carry the place and time they were taken; none of that is published.
+        const clean = stripImageMetadata(req.file.buffer, req.file.mimetype);
+        if (!clean) return res.status(400).json({ error: 'این فایل تصویر سالمی نیست.' });
         const name = crypto.randomUUID() + ALLOWED_IMAGE_TYPES[req.file.mimetype];
-        await saveUpload(name, req.file.buffer, req.file.mimetype);
+        await saveUpload(name, clean, req.file.mimetype);
         res.json({ url: `/uploads/${name}` });
       } catch (e) {
         console.error('upload failed:', e);
@@ -96,26 +102,43 @@ export function registerContentRoutes(app: Express) {
       const requested = parseInt(req.body.organizerId, 10);
       if (Number.isInteger(requested)) organizerId = requested;
     }
+    const team = await checkTeam(payload.coOrganizerIds || [], organizerId, []);
+    if (!team) return res.status(400).json({ error: NOT_ORGANIZER });
     const newEvent = await createEvent({
-      city: 'تهران', currency: 'IRT', capacity: 100, cost: 0, tags: [], coOrganizerIds: [], hubIds: [],
+      city: 'تهران', currency: 'IRT', capacity: 100, cost: 0, tags: [], hubIds: [],
       galleryUrls: [], advancedDetails: {}, bgIcon: '',
       ...payload,
+      coOrganizerIds: team,
       organizerId,
       source: 'UGC',
     });
+    welcomeTeam(newEvent.id, newEvent.title, team);
     invalidateEventCaches();
     res.status(201).json({ data: newEvent, message: 'رویداد با موفقیت ثبت شد.' });
   }));
 
-  // Only the event's organizer (or an admin) may change or delete it.
-  async function loadOwnedEvent(req: AuthRequest, res: Response) {
+  const NOT_ORGANIZER = 'همکار رویداد باید حساب برگزارکننده داشته باشد.';
+
+  /** Tells new co-organizers which event they can now run. */
+  function welcomeTeam(eventId: number, title: string, ids: number[]) {
+    for (const id of ids) {
+      notify(id, {
+        type: 'EVENT_CHANGE', title: 'همکار یک رویداد شدید',
+        body: `«${title}» به پنل برگزارکننده شما اضافه شد: ویرایش اطلاعات، آمار، فهرست شرکت‌کنندگان و ثبت ورود.`,
+        url: '/organizer', dedupeKey: `event-team:${eventId}:${id}`,
+      }).catch(() => {});
+    }
+  }
+
+  /** Editing is open to the team; everything else about an event is for its organizer (or an admin). */
+  async function loadEvent(req: AuthRequest, res: Response, allowed: typeof canRunEvent) {
     const eventId = parseInt(req.params.id, 10);
     const [event] = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
     if (!event) {
       res.status(404).json({ error: 'رویداد مورد نظر یافت نشد.' });
       return null;
     }
-    if (event.organizerId !== req.dbUser!.id && !isAdmin(req)) {
+    if (!allowed(req, event)) {
       res.status(403).json({ error: 'شما اجازه ویرایش این رویداد را ندارید.' });
       return null;
     }
@@ -123,7 +146,7 @@ export function registerContentRoutes(app: Express) {
   }
 
   app.put('/api/events/:id', limiters.contentWrite, requireAuth, asyncRoute(async (req: AuthRequest, res) => {
-    const event = await loadOwnedEvent(req, res);
+    const event = await loadEvent(req, res, canRunEvent);
     if (!event) return;
     // An event hidden by moderation stays hidden until an admin restores it.
     if (event.status === 'HIDDEN' && !isAdmin(req) && req.body.status !== undefined) delete req.body.status;
@@ -133,6 +156,23 @@ export function registerContentRoutes(app: Express) {
       delete req.body.status;
     }
     const updatedData = buildEventPayload(req.body, true);
+    let newTeam: number[] = [];
+    if (updatedData.coOrganizerIds !== undefined) {
+      const before = Array.isArray(event.coOrganizerIds) ? event.coOrganizerIds as number[] : [];
+      const team = await checkTeam(updatedData.coOrganizerIds, event.organizerId, before);
+      if (!team) return res.status(400).json({ error: NOT_ORGANIZER });
+      updatedData.coOrganizerIds = team;
+      newTeam = team.filter(id => !before.includes(id));
+      if (!newTeam.length && team.length === before.length) delete updatedData.coOrganizerIds;
+    }
+    if (!ownsEvent(req, event)) {
+      // The edit form sends every field; only a real change to these is refused.
+      const reserved = ['cost', 'currency', 'ticketUrl', 'status'] as const;
+      for (const key of reserved) if (updatedData[key] === event[key]) delete updatedData[key];
+      if ([...reserved, 'coOrganizerIds'].some(key => updatedData[key] !== undefined)) {
+        return res.status(403).json({ error: 'قیمت، وضعیت انتشار و همکاران را فقط برگزارکننده اصلی تغییر می‌دهد.' });
+      }
+    }
     // Moving an event that people already signed up for goes through "change time", which notifies
     // them and lets ticket holders cancel with a full refund.
     if (updatedData.startTime !== undefined && event.startTime && new Date(updatedData.startTime).getTime() !== event.startTime.getTime()) {
@@ -153,6 +193,7 @@ export function registerContentRoutes(app: Express) {
     }
     if (Object.keys(updatedData).length > 0) {
       await db.update(events).set(updatedData).where(eq(events.id, event.id));
+      welcomeTeam(event.id, updatedData.title || event.title, newTeam);
       // More seats (or publishing again) may let people from the waiting list in.
       if (updatedData.capacity !== undefined || updatedData.status !== undefined) nudgeWaitlist(event.id);
     }
@@ -161,7 +202,7 @@ export function registerContentRoutes(app: Express) {
   }));
 
   app.delete('/api/events/:id', limiters.contentWrite, requireAuth, asyncRoute(async (req: AuthRequest, res) => {
-    const event = await loadOwnedEvent(req, res);
+    const event = await loadEvent(req, res, ownsEvent);
     if (!event) return;
     // Paid tickets must be refunded/cancelled first; deleting would erase the purchase records.
     const [{ active }] = await db.select({ active: sql<number>`count(*)::int` }).from(tickets)
@@ -169,12 +210,19 @@ export function registerContentRoutes(app: Express) {
     if (Number(active) > 0) {
       return res.status(409).json({ error: 'این رویداد بلیت فروخته‌شده دارد. ابتدا رویداد را به پیش‌نویس تغییر دهید یا بلیت‌ها را لغو کنید.' });
     }
+    // Neither may an event that was ever paid for: refunds and payment records belong to its orders.
+    const [{ paid }] = await db.select({ paid: sql<number>`count(*)::int` }).from(orders)
+      .where(and(eq(orders.eventId, event.id), sql`${orders.amount} > 0 AND ${orders.paidAt} IS NOT NULL`));
+    if (Number(paid) > 0) {
+      return res.status(409).json({ error: 'این رویداد سابقه پرداخت دارد و برای حفظ سوابق مالی حذف نمی‌شود؛ آن را پیش‌نویس یا لغو کنید.' });
+    }
     await db.transaction(async (tx) => {
       await tx.delete(interactions).where(eq(interactions.eventId, event.id));
       await tx.delete(tickets).where(eq(tickets.eventId, event.id));
       await tx.delete(orders).where(eq(orders.eventId, event.id));
       await tx.delete(events).where(eq(events.id, event.id));
     });
+    if (event.organizerId !== req.dbUser!.id) audit(req, 'event.delete', String(event.id), { title: event.title });
     invalidateEventCaches();
     res.json({ success: true, message: 'رویداد با موفقیت حذف شد.' });
   }));

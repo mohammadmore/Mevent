@@ -1,4 +1,4 @@
-import { Express } from 'express';
+import { Express, Request, Response } from 'express';
 import crypto from 'crypto';
 import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
@@ -8,7 +8,9 @@ import { asyncRoute, createRateLimiter } from '../infra.ts';
 import { normalizeIranMobile, maskMobile, toLatinDigits } from '../../lib/phone.ts';
 import { sendVerificationCode, smsProvider, SmsError } from '../../lib/sms.ts';
 import { createSession, destroySession, destroyAllSessions } from '../session.ts';
-import { createUserWithInvite, selfView } from '../accounts.ts';
+import { announceInviteReward, createUserWithInvite, grantInviteReward, selfView } from '../accounts.ts';
+import { OTP_SECRET, phoneLoginEnabled, signupMethods } from '../signup.ts';
+import { signInMethod } from '../credentials.ts';
 
 // Phone number + SMS code sign-in.
 //
@@ -22,10 +24,17 @@ const RESEND_COOLDOWN_MS = 60_000;
 const MAX_CODES_PER_HOUR = 5;
 const MAX_ATTEMPTS = 5;
 
-const OTP_SECRET = process.env.OTP_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'dev-only-otp-secret');
-if (!OTP_SECRET) console.warn('OTP_SECRET is not set: phone login is disabled.');
+/** Identifies a phone number for the invite reward without storing the number itself. */
+const rewardKey = (phone: string) => crypto.createHmac('sha256', OTP_SECRET).update(`invite:${phone}`).digest('hex');
 
-export const phoneLoginEnabled = Boolean(smsProvider && OTP_SECRET);
+/** Opens a session, unless an admin blocked the account. Sends the refusal itself. */
+export async function signIn(req: Request, res: Response, user: typeof users.$inferSelect): Promise<string | null> {
+  if (user.blockedAt) {
+    res.status(403).json({ error: 'این حساب مسدود شده است. برای پیگیری با پشتیبانی تماس بگیرید.', code: 'BLOCKED' });
+    return null;
+  }
+  return createSession(req, res, user.id);
+}
 
 const otpRequestLimiter = createRateLimiter('otp-request', 10, 10 * 60_000);
 const otpVerifyLimiter = createRateLimiter('otp-verify', 30, 10 * 60_000);
@@ -78,19 +87,26 @@ export async function pruneOtpCodes() {
 }
 
 export function registerAuthRoutes(app: Express) {
-  app.get('/api/auth/config', (req, res) => {
+  app.get('/api/auth/config', asyncRoute(async (req, res) => {
     res.json({
       data: {
         phone: phoneLoginEnabled,
+        // Ways to make a new account; people who already have one can always sign in.
+        signupMethods: await signupMethods(),
         codeLength: CODE_LENGTH,
         resendSeconds: RESEND_COOLDOWN_MS / 1000,
       }
     });
-  });
+  }));
 
-  app.get('/api/auth/me', (req: AuthRequest, res) => {
-    res.json({ data: req.dbUser ? selfView(req.dbUser) : null, via: req.sessionId ? 'session' : null });
-  });
+  app.get('/api/auth/me', asyncRoute(async (req: AuthRequest, res) => {
+    res.json({
+      data: req.dbUser ? selfView(req.dbUser) : null,
+      via: req.sessionId ? 'session' : null,
+      // How a password account signs in; null for one that only uses SMS codes.
+      signIn: req.dbUser ? await signInMethod(req.dbUser.id) : null,
+    });
+  }));
 
   app.post('/api/auth/otp/request', otpRequestLimiter, asyncRoute(async (req: AuthRequest, res) => {
     if (!phoneLoginEnabled) return res.status(503).json({ error: 'ورود با شماره موبایل در حال حاضر فعال نیست.' });
@@ -156,11 +172,15 @@ export function registerAuthRoutes(app: Express) {
     let [user] = await db.select().from(users).where(eq(users.phone, phone));
     let created = false;
     if (!user) {
+      // Said only after the code proved the number is theirs, so nobody can look up who has an account.
+      if (!(await signupMethods()).includes('phone')) {
+        return res.status(403).json({ error: 'با این شماره حسابی وجود ندارد و ثبت‌نام با شماره موبایل بسته است. از روش دیگری ثبت‌نام کنید.', code: 'SIGNUP_CLOSED' });
+      }
       const name = typeof req.body?.name === 'string' && req.body.name.trim() ? req.body.name.trim() : `کاربر ${maskMobile(phone)}`;
-      ({ user, created } = await createUserWithInvite({ uid: `phone:${phone}`, phone, name }, req.body?.inviteCode, 'phone'));
+      ({ user, created } = await createUserWithInvite({ uid: `phone:${phone}`, phone, name }, req.body?.inviteCode, { conflictTarget: 'phone', rewardKey: rewardKey(phone) }));
     }
 
-    await createSession(req, res, user.id);
+    if (!(await signIn(req, res, user))) return;
     res.json({ data: selfView(user), created });
   }));
 
@@ -176,7 +196,14 @@ export function registerAuthRoutes(app: Express) {
     if (owner && owner.id !== req.dbUser!.id) {
       return res.status(409).json({ error: 'این شماره به حساب دیگری متصل است. برای ادغام حساب‌ها با پشتیبانی تماس بگیرید.' });
     }
-    const [user] = await db.update(users).set({ phone }).where(eq(users.id, req.dbUser!.id)).returning();
+    // An invited account made without a phone number earns its invite reward now.
+    const { user, inviter } = await db.transaction(async (tx) => {
+      const [linked] = await tx.update(users).set({ phone }).where(eq(users.id, req.dbUser!.id)).returning();
+      const inviter = await grantInviteReward(tx, linked, rewardKey(phone));
+      const [user] = await tx.select().from(users).where(eq(users.id, linked.id));
+      return { user, inviter };
+    });
+    if (inviter) announceInviteReward(inviter, user.name);
     res.json({ data: selfView(user), message: 'شماره موبایل به حساب شما متصل شد.' });
   }));
 
@@ -196,9 +223,10 @@ export function registerAuthRoutes(app: Express) {
       let created = false;
       if (!user) {
         const name = typeof req.body?.name === 'string' && req.body.name.trim() ? req.body.name.trim() : email.split('@')[0];
-        ({ user, created } = await createUserWithInvite({ uid: `test:${email}`, email, name }, typeof req.body?.inviteCode === 'string' ? req.body.inviteCode : null));
+        ({ user, created } = await createUserWithInvite({ uid: `test:${email}`, email, name }, req.body?.inviteCode, { rewardKey: `test:${email}` }));
       }
-      const token = await createSession(req, res, user.id);
+      const token = await signIn(req, res, user);
+      if (!token) return;
       res.json({ data: selfView(user), created, token });
     }));
     // The signed-in test account, in the shape the old sign-up call answered with.

@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { users } from '../db/schema.ts';
 import { userFromSession } from '../server/session.ts';
 
-// Everyone signs in with a phone number and an SMS code; the server keeps the session (an
+// People sign in with an SMS code or with a password; the server keeps the session (an
 // httpOnly cookie, see session.ts). Nothing here depends on an outside identity service.
 
 export type DbUser = typeof users.$inferSelect;

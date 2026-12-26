@@ -1,9 +1,10 @@
 import { Express } from 'express';
-import { eq, and, sql, desc } from 'drizzle-orm';
+import { eq, and, sql, desc, isNull } from 'drizzle-orm';
+import { canRunEvent } from '../eventAccess.ts';
 import { db } from '../../db/index.ts';
 import { users, events, interactions, tickets, places, vibes, chains, flows } from '../../db/schema.ts';
 import {
-  queryEvents, getSimilarEvents, getPlacesNear, getEventsNearPlace, searchPlaces, getOrganizerEvents, upcomingCondition
+  queryEvents, getSimilarEvents, getPlacesNear, getEventsNearPlace, searchPlaces, getOrganizerEvents, getCoOrganizedEvents, upcomingCondition
 } from '../../db/events.ts';
 import { AuthRequest, requireAuth, isAdmin } from '../../middleware/auth.ts';
 import { asyncRoute, parsePaging } from '../infra.ts';
@@ -100,7 +101,7 @@ export function registerDiscoveryRoutes(app: Express) {
     const eventId = parseInt(req.params.id, 10);
     if (!Number.isInteger(eventId)) return res.status(404).json({ error: 'رویداد مورد نظر یافت نشد.' });
     const [event] = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
-    const canSeeHidden = event && (req.dbUser?.id === event.organizerId || isAdmin(req));
+    const canSeeHidden = event && canRunEvent(req, event);
     // Cancelled events stay viewable so ticket holders can see what happened.
     if (!event || (event.status !== 'PUBLISHED' && event.status !== 'CANCELLED' && !canSeeHidden)) {
       return res.status(404).json({ error: 'رویداد مورد نظر یافت نشد.' });
@@ -199,7 +200,7 @@ export function registerDiscoveryRoutes(app: Express) {
   }));
 
   app.get('/api/organizers', asyncRoute(async (req, res) => {
-    res.json({ data: await db.select(PUBLIC_USER_FIELDS).from(users).where(eq(users.role, 'ORGANIZER')) });
+    res.json({ data: await db.select(PUBLIC_USER_FIELDS).from(users).where(and(eq(users.role, 'ORGANIZER'), isNull(users.blockedAt))) });
   }));
 
   app.get('/api/organizer/events', asyncRoute(async (req: AuthRequest, res) => {
@@ -207,14 +208,17 @@ export function registerDiscoveryRoutes(app: Express) {
     if (!userId) return res.status(400).json({ error: 'شناسه برگزارکننده الزامی است' });
     // Drafts and pending items are visible to the organizer and admins only.
     const canSeeDrafts = req.dbUser?.id === userId || isAdmin(req);
-    res.json({ data: await formatEvents(await getOrganizerEvents(userId, !canSeeDrafts)) });
+    const rows = await getOrganizerEvents(userId, !canSeeDrafts);
+    // The organizer panel also lists the events its owner helps to run (?team=1).
+    if (req.query.team === '1' && req.dbUser?.id === userId && req.dbUser.role !== 'USER') rows.push(...await getCoOrganizedEvents(userId));
+    res.json({ data: await formatEvents(rows) });
   }));
 
   app.get('/api/organizer/events/:id/stats', requireAuth, asyncRoute(async (req: AuthRequest, res) => {
     const eventId = parseInt(req.params.id, 10);
     const [event] = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
     if (!event) return res.status(404).json({ error: 'رویداد مورد نظر یافت نشد.' });
-    if (event.organizerId !== req.dbUser!.id && !isAdmin(req)) {
+    if (!canRunEvent(req, event)) {
       return res.status(403).json({ error: 'شما دسترسی لازم برای این کار را ندارید.' });
     }
     const counts = await db.select({ type: interactions.type, count: sql<number>`count(*)::int` })

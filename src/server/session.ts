@@ -5,7 +5,7 @@ import { and, eq, gt, lt, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { sessions, users } from '../db/schema.ts';
 
-// Server-side sessions for phone login. The cookie carries a random 256-bit token; the
+// Server-side sessions, shared by every sign-in method. The cookie carries a random 256-bit token; the
 // database stores only its SHA-256, so neither a DB leak nor log access exposes live sessions.
 
 export const SESSION_COOKIE = 'mevent_session';
@@ -60,7 +60,7 @@ export async function userFromSession(req: Request, res: Response) {
     .innerJoin(users, eq(sessions.userId, users.id))
     .where(and(eq(sessions.tokenHash, hashToken(token)), gt(sessions.expiresAt, new Date())))
     .limit(1);
-  if (!row) {
+  if (!row || row.user.blockedAt) {
     res.clearCookie(SESSION_COOKIE, { path: BASE_PATH || '/' });
     return null;
   }

@@ -9,6 +9,7 @@ import { asyncRoute, limiters } from '../infra.ts';
 import { notify } from '../../lib/notifications.ts';
 import { savePrivateFile, sendPrivateFile, PRIVATE_NAME } from '../../lib/storage.ts';
 import { isValidNationalId, isValidCompanyId, isValidSheba, normalizeDigits } from '../../lib/iranIds.ts';
+import { stripImageMetadata } from '../../lib/imageMetadata.ts';
 import { jalaliToGregorian } from '../eventExtractor.ts';
 import { maskMobile } from '../../lib/phone.ts';
 
@@ -107,8 +108,10 @@ export function registerKycRoutes(app: Express) {
       const file = (req as any).file as Express.Multer.File | undefined;
       if (!file || !looksLike(file.buffer, file.mimetype)) return res.status(400).json({ error: 'فقط تصویر (JPG، PNG، WEBP) یا PDF قابل قبول است.' });
       try {
+        const clean = file.mimetype === 'application/pdf' ? file.buffer : stripImageMetadata(file.buffer, file.mimetype);
+        if (!clean) return res.status(400).json({ error: 'این تصویر خراب است؛ تصویر دیگری انتخاب کنید.' });
         const name = `${req.dbUser!.id}-${crypto.randomUUID()}${DOC_TYPES[file.mimetype]}`;
-        await savePrivateFile(name, file.buffer, file.mimetype);
+        await savePrivateFile(name, clean, file.mimetype);
         res.status(201).json({ data: { name } });
       } catch (e) {
         console.error('kyc upload failed:', e);

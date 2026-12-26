@@ -9,6 +9,7 @@ import { confirmDialog, promptDialog } from '../lib/dialog';
 import { navigate } from '../lib/router';
 import { pNum } from '../lib/format';
 import { normalizeIranMobile, maskMobile } from '../lib/phone';
+import { AccountSettings } from '../components/AccountSettings';
 import { SiteFooter } from '../components/SiteFooter';
 
 export function ProfileScreen() {
@@ -79,7 +80,7 @@ export function ProfileScreen() {
   };
 
   const signOutOthers = async () => {
-    const ok = await confirmDialog({ title: 'خروج از دستگاه‌های دیگر', message: 'همه دستگاه‌هایی که با شماره شما وارد شده‌اند (به‌جز همین دستگاه) خارج می‌شوند.', confirmText: 'خروج از بقیه' });
+    const ok = await confirmDialog({ title: 'خروج از دستگاه‌های دیگر', message: 'همه دستگاه‌هایی که با حساب شما وارد شده‌اند (به‌جز همین دستگاه) خارج می‌شوند.', confirmText: 'خروج از بقیه' });
     if (!ok) return;
     try {
       const res = await api<any>('/api/auth/logout-all', { body: {} });
@@ -178,7 +179,7 @@ export function ProfileScreen() {
           {!profile.phone && (
             <button onClick={linkPhone} className="w-full flex items-center gap-3 p-4 rounded-xl border border-teal-600/30 bg-teal-600/5 hover:border-teal-600/60 text-right">
               <Smartphone className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" />
-              <span><span className="block font-bold text-gray-900 dark:text-gray-100">اتصال شماره موبایل</span><span className="text-xs text-gray-500">برای ورود با پیامک به این حساب</span></span>
+              <span><span className="block font-bold text-gray-900 dark:text-gray-100">اتصال شماره موبایل</span><span className="text-xs text-gray-500">برای ورود با پیامک، دریافت بلیت با پیامک و پیدا کردن همراه</span></span>
             </button>
           )}
           {profile.phone && (
@@ -188,12 +189,10 @@ export function ProfileScreen() {
               <input type="checkbox" className="w-6 h-6 shrink-0 accent-teal-600 dark:accent-[#A78BFA]" checked={(profile as any).smsReminders !== false} onChange={(e) => setSmsReminders(e.target.checked)} aria-label="پیامک یادآوری رویدادها" />
             </label>
           )}
-          {profile.phone && (
-            <button onClick={signOutOthers} className="w-full flex items-center gap-3 p-4 rounded-xl border border-gray-200 dark:border-white/10 hover:border-teal-600/50 text-right">
-              <MonitorSmartphone className="w-5 h-5 text-gray-500" />
-              <span><span className="block font-bold text-gray-900 dark:text-gray-100">خروج از دستگاه‌های دیگر</span><span className="text-xs text-gray-500">اگر روی دستگاه دیگری وارد شده‌اید و به آن دسترسی ندارید</span></span>
-            </button>
-          )}
+          <button onClick={signOutOthers} className="w-full flex items-center gap-3 p-4 rounded-xl border border-gray-200 dark:border-white/10 hover:border-teal-600/50 text-right">
+            <MonitorSmartphone className="w-5 h-5 text-gray-500" />
+            <span><span className="block font-bold text-gray-900 dark:text-gray-100">خروج از دستگاه‌های دیگر</span><span className="text-xs text-gray-500">اگر روی دستگاه دیگری وارد شده‌اید و به آن دسترسی ندارید</span></span>
+          </button>
           <button onClick={() => navigate('/support')} className="w-full flex items-center gap-3 p-4 rounded-xl border border-gray-200 dark:border-white/10 hover:border-teal-600/50 text-right">
             <LifeBuoy className="w-5 h-5 text-gray-500" />
             <span><span className="block font-bold text-gray-900 dark:text-gray-100">پشتیبانی</span><span className="text-xs text-gray-500">مشکل در خرید، بلیت یا حساب؟ درخواست ثبت کنید</span></span>
@@ -208,6 +207,8 @@ export function ProfileScreen() {
           </button>
         </div>
       </div>
+
+      <AccountSettings />
 
       <SiteFooter />
 

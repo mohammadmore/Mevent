@@ -220,6 +220,14 @@ export async function getOrganizerEvents(organizerId: number, publishedOnly = fa
   return await db.select().from(events).where(condition);
 }
 
+/** Events someone else owns and this person helps to run. */
+export async function getCoOrganizedEvents(userId: number) {
+  return db.select().from(events).where(and(
+    ne(events.organizerId, userId),
+    sql`jsonb_typeof(${events.coOrganizerIds}) = 'array' AND ${events.coOrganizerIds} @> ${JSON.stringify([userId])}::jsonb`,
+  ));
+}
+
 export async function getEventsByIds(ids: number[]) {
   if (ids.length === 0) return [];
   return db.select().from(events).where(inArray(events.id, ids));

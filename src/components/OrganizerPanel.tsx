@@ -35,6 +35,9 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
     fetchEvents();
   }, [userId]);
 
+  /** A co-organizer edits, sees the numbers and checks people in; the rest is for the organizer. */
+  const owns = (event: Event) => event.organizerId === userId;
+
   const toggleStatus = async (id: number, status: string) => {
     try {
       await api(`/api/events/${id}`, { method: 'PUT', body: { status } });
@@ -58,7 +61,7 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
   const fetchEvents = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/organizer/events?userId=${userId}`);
+      const res = await fetch(`/api/organizer/events?userId=${userId}&team=1`);
       if (res.ok) {
         const data = await res.json();
         setEvents(data.data);
@@ -174,6 +177,7 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
           <h3 className="font-bold text-lg mb-4 text-[#4C1D95] dark:text-gray-100">ویرایش رویداد: {editingEvent.title}</h3>
           <EventForm 
             initialData={editingEvent} 
+            coOrganizer={!owns(editingEvent)}
             onSuccess={() => {
               setEditingEvent(null);
               fetchEvents();
@@ -201,7 +205,8 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
                   <h4 className="font-bold text-gray-900 dark:text-gray-100 text-sm mb-1">{event.title}</h4>
                   <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 mb-3">
                     <Calendar className="w-3.5 h-3.5 text-gray-600 dark:text-gray-400" />
-                    {new Date(event.startTime).toLocaleDateString('fa-IR')}
+                    {event.startTime ? new Date(event.startTime).toLocaleDateString('fa-IR') : 'زمان نامشخص'}
+                    {!owns(event) && <span className="mr-auto px-2 py-0.5 rounded-full bg-teal-600/10 text-teal-700 dark:bg-[#8B5CF6]/15 dark:text-[#C4B5FD] font-bold">همکار</span>}
                   </div>
                   <div className="flex items-center justify-between text-xs border-t border-gray-200 dark:border-white/10/60 pt-3">
                     <div className="flex items-center gap-2 text-gray-700 dark:text-gray-300">
@@ -214,7 +219,7 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
                       >
                         <Edit className="w-4 h-4" />
                       </button>
-                      <button 
+                      {owns(event) && <><button 
                         onClick={(e) => { e.stopPropagation(); toggleStatus(event.id, event.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED'); }}
                         aria-label={event.status === 'PUBLISHED' ? 'منتشر شده؛ برای پیش‌نویس کردن بزنید' : 'پیش‌نویس؛ برای انتشار بزنید'} className={`p-2.5 rounded-lg ${event.status === 'PUBLISHED' ? 'bg-green-500/20 text-green-600' : 'glass-soft text-gray-700 dark:text-gray-300'}`} title="تغییر وضعیت (انتشار/پیش‌نویس)"
                       >
@@ -225,7 +230,7 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
                         aria-label="حذف" className="p-2.5 rounded-lg bg-red-50 dark:bg-red-500/10 text-red-600 hover:bg-red-100" title="حذف"
                       >
                         <Trash2 className="w-4 h-4" />
-                      </button>
+                      </button></>}
                     </div>
                   </div>
                   </div>
@@ -242,7 +247,7 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
                   <BarChart3 className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" />
                   آمار رویداد
                 </h3>
-                {events.find(e => e.id === selectedEventId) && (
+                {events.some(e => e.id === selectedEventId && owns(e)) && (
                   <div className="mb-6">
                     <EventChangeActions event={events.find(e => e.id === selectedEventId)!} onChanged={() => { fetchEvents(); fetchStats(selectedEventId); }} />
                   </div>
@@ -336,7 +341,7 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
         </div>
       )}
 
-      {!createMode && !editingEvent && <CouponManager events={events} isAdmin={profile?.role === 'ADMIN'} />}
+      {!createMode && !editingEvent && <CouponManager events={events.filter(owns)} isAdmin={profile?.role === 'ADMIN'} />}
     </div>
   );
 }

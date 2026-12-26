@@ -366,6 +366,29 @@ async function initDatabaseSchemaAndIndexes() {
       key TEXT PRIMARY KEY,
       count INTEGER NOT NULL,
       reset_at TIMESTAMP NOT NULL
+    );`,
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_at TIMESTAMP;",
+    `CREATE TABLE IF NOT EXISTS credentials (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      method TEXT NOT NULL,
+      identifier TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      recovery_hash TEXT NOT NULL,
+      failed_attempts INTEGER NOT NULL DEFAULT 0,
+      locked_until TIMESTAMP,
+      created_at TIMESTAMP DEFAULT now()
+    );`,
+    `CREATE TABLE IF NOT EXISTS invite_rewards (
+      key TEXT PRIMARY KEY,
+      created_at TIMESTAMP DEFAULT now()
+    );`,
+    `CREATE TABLE IF NOT EXISTS audit_log (
+      id SERIAL PRIMARY KEY,
+      actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      action TEXT NOT NULL,
+      target TEXT,
+      details JSONB,
+      created_at TIMESTAMP NOT NULL DEFAULT now()
     );`
   ];
 
@@ -419,6 +442,7 @@ async function initDatabaseSchemaAndIndexes() {
     'CREATE UNIQUE INDEX IF NOT EXISTS uq_companion_posts ON companion_posts (event_id, user_id);',
     'CREATE UNIQUE INDEX IF NOT EXISTS uq_companion_requests ON companion_requests (post_id, from_user_id);',
     'CREATE INDEX IF NOT EXISTS idx_companion_messages_request ON companion_messages (request_id, id);',
+    'CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log (created_at);',
     // One account per phone number.
     'CREATE UNIQUE INDEX IF NOT EXISTS uq_users_phone ON users (phone) WHERE phone IS NOT NULL;',
   ];
