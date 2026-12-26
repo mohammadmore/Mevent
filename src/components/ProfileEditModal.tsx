@@ -1,7 +1,10 @@
+import { Overlay } from './Overlay';
 import React, { useState } from 'react';
-import { X, Image as ImageIcon } from 'lucide-react';
+import { X } from 'lucide-react';
 import { User } from '../types';
-import { CITIES } from '../screens/DiscoverScreen';
+import { useCities } from '../lib/cities';
+import { useEscape } from '../lib/useEscape';
+import { ImageInput } from './ImageInput';
 
 interface ProfileEditModalProps {
   profile: User;
@@ -12,7 +15,7 @@ interface ProfileEditModalProps {
 export function ProfileEditModal({ profile, onClose, onSave }: ProfileEditModalProps) {
   const [formData, setFormData] = useState({
     name: profile.name || '',
-    city: profile.city || 'تهران',
+    city: profile.city || '',
     bio: profile.bio || '',
     coverImage: profile.coverImage || '',
     organizerType: profile.organizerType || 'INDIVIDUAL',
@@ -20,6 +23,8 @@ export function ProfileEditModal({ profile, onClose, onSave }: ProfileEditModalP
     instagram: profile.instagram || '',
   });
   const [loading, setLoading] = useState(false);
+  const cities = useCities();
+  useEscape(true, onClose);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,17 +32,17 @@ export function ProfileEditModal({ profile, onClose, onSave }: ProfileEditModalP
     try {
       await onSave(formData);
       onClose();
-    } finally {
+    } catch { /* toast shown; what was typed stays */ } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[200] flex items-center justify-center p-4 animate-in fade-in" dir="rtl">
+    <Overlay className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[200] flex items-center justify-center p-4 animate-in fade-in" dir="rtl">
       <div className="glass-strong rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
         <div className="flex items-center justify-between p-4 border-b sticky top-0 glass-strong z-10">
           <h2 className="font-bold text-lg text-gray-900 dark:text-white">ویرایش پروفایل عمومی</h2>
-          <button onClick={onClose} className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 transition-colors">
+          <button onClick={onClose} aria-label="بستن" className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 transition-colors">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -57,13 +62,15 @@ export function ProfileEditModal({ profile, onClose, onSave }: ProfileEditModalP
             
             <div>
               <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1.5">شهر شما</label>
-              <select
+              <input
+                type="text"
+                list="profile-cities"
+                maxLength={50}
                 value={formData.city}
                 onChange={e => setFormData({ ...formData, city: e.target.value })}
                 className="w-full glass-soft border border-gray-200 dark:border-white/10 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-teal-600 dark:focus:border-[#A78BFA] transition-colors dark:text-white"
-              >
-                {[...new Set([formData.city, ...CITIES])].map(c => <option key={c} value={c}>{c}</option>)}
-              </select>
+              />
+              <datalist id="profile-cities">{cities.map(c => <option key={c} value={c} />)}</datalist>
               <p className="text-xs text-gray-500 mt-1">رویدادهای این شهر به‌صورت پیش‌فرض در صفحه کشف نمایش داده می‌شوند.</p>
             </div>
 
@@ -94,25 +101,17 @@ export function ProfileEditModal({ profile, onClose, onSave }: ProfileEditModalP
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1.5">کاور پروفایل (URL)</label>
-              <div className="relative">
-                <input
-                  type="url"
-                  placeholder="https://example.com/cover.jpg"
-                  value={formData.coverImage}
-                  onChange={e => setFormData({ ...formData, coverImage: e.target.value })}
-                  className="w-full glass-soft border border-gray-200 dark:border-white/10 rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:border-teal-600 dark:focus:border-[#A78BFA] transition-colors dark:text-white"
-                  dir="ltr"
-                />
-                <ImageIcon className="absolute left-3 top-3 w-5 h-5 text-gray-400" />
-              </div>
+              <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1.5">تصویر کاور پروفایل</label>
+              <ImageInput label="تصویر کاور پروفایل" value={formData.coverImage} onChange={(coverImage) => setFormData(prev => ({ ...prev, coverImage }))} />
             </div>
 
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1.5">وب‌سایت</label>
                 <input
-                  type="url"
+                  type="text"
+                  inputMode="url"
+                  placeholder="example.com"
                   value={formData.website}
                   onChange={e => setFormData({ ...formData, website: e.target.value })}
                   className="w-full glass-soft border border-gray-200 dark:border-white/10 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-teal-600 dark:focus:border-[#A78BFA] transition-colors dark:text-white"
@@ -144,6 +143,6 @@ export function ProfileEditModal({ profile, onClose, onSave }: ProfileEditModalP
           </button>
         </div>
       </div>
-    </div>
+    </Overlay>
   );
 }

@@ -1,5 +1,5 @@
 import { Express } from 'express';
-import { eq, desc, sql, and, gte, ilike, lt, inArray, or } from 'drizzle-orm';
+import { eq, desc, sql, and, gte, ilike, isNull, isNotNull, lt, inArray, or } from 'drizzle-orm';
 import { retrySms } from '../../lib/smsOutbox.ts';
 import { maskMobile, toLatinDigits } from '../../lib/phone.ts';
 import { SIGNUP_SETTING, cleanSignupMethods } from '../signup.ts';
@@ -8,13 +8,16 @@ import { destroyAllSessions } from '../session.ts';
 import { notDeleted } from '../accounts.ts';
 import { db } from '../../db/index.ts';
 import { users, events, tickets, orders, settings, places, chains, vibes, flows, smsMessages, credentials, auditLog } from '../../db/schema.ts';
-import { createEvent, textSearchCondition } from '../../db/events.ts';
+import { createEvent, textSearchCondition, upcomingCondition } from '../../db/events.ts';
 import { AuthRequest, requireAdmin } from '../../middleware/auth.ts';
 import { asyncRoute, limiters, metrics, createJob, saveJob, getJob } from '../infra.ts';
 import { extractEvents } from '../eventExtractor.ts';
 import { cleanSiteInfo, saveSiteInfo } from '../siteInfo.ts';
 import { dependencySnapshot, probeAll } from '../../lib/dependencies.ts';
-import { normalizePlace, normalizeTaggedItem, normalizeVibe, normalizeFlow, crawledEventToRow } from '../helpers.ts';
+import { normalizePlace, normalizeTaggedItem, normalizeVibe, normalizeFlow, crawledEventToRow, textField, UNKNOWN_CITY } from '../helpers.ts';
+import { knownCities } from './planner.ts';
+import { MAJOR_CITIES } from '../queryParser.ts';
+import { attendeeIds } from '../seats.ts';
 import { getFromCache, setToCache, invalidateCachePattern, clearCache, listCacheKeys, countCacheKeys, cacheStats } from '../../lib/sharedStore.ts';
 import { safeFetchText } from '../../lib/safeFetch.ts';
 import { notify } from '../../lib/notifications.ts';
@@ -24,19 +27,22 @@ import { invalidateEventCaches } from './content.ts';
 
 /**
  * Fetches a page or calendar feed (through the SSRF guard), extracts its events in-process and
- * stores the new ones. An event with the same title on the same day is not added twice.
+ * stores the new ones as drafts. An event with the same title on the same day is not added twice.
  */
-async function crawl(targetUrl: string, organizerId: number, onProgress?: (p: number) => Promise<void>) {
+async function crawl(targetUrl: string, organizerId: number, city: string | null, onProgress?: (p: number) => Promise<void>) {
   const body = await safeFetchText(targetUrl);
   await onProgress?.(50);
   const found = extractEvents(body);
   await onProgress?.(70);
   const created = [];
+  const cities = [...new Set([...MAJOR_CITIES, ...await knownCities()])].filter(c => c !== UNKNOWN_CITY);
   for (const item of found) {
-    const row = crawledEventToRow(item, targetUrl, organizerId);
-    const dayStart = new Date(row.startTime.getTime() - 12 * 3600_000), dayEnd = new Date(row.startTime.getTime() + 12 * 3600_000);
-    const [dup] = await db.select({ id: events.id }).from(events)
-      .where(and(eq(events.title, row.title), gte(events.startTime, dayStart), lt(events.startTime, dayEnd))).limit(1);
+    const row = crawledEventToRow(item, targetUrl, organizerId, cities);
+    if (row.city === UNKNOWN_CITY && city) row.city = city;
+    const sameDay = row.startTime
+      ? and(gte(events.startTime, new Date(row.startTime.getTime() - 12 * 3600_000)), lt(events.startTime, new Date(row.startTime.getTime() + 12 * 3600_000)))
+      : and(isNull(events.startTime), eq(events.source, 'CRAWLER'));
+    const [dup] = await db.select({ id: events.id }).from(events).where(and(eq(events.title, row.title), sameDay)).limit(1);
     if (dup) continue;
     created.push(await createEvent(row));
   }
@@ -46,7 +52,16 @@ async function crawl(targetUrl: string, organizerId: number, onProgress?: (p: nu
 
 function crawlMessage(found: number, added: number) {
   if (!found) return 'در این صفحه رویدادی با تاریخ مشخص پیدا نشد.';
-  return `${found} رویداد پیدا شد؛ ${added} رویداد جدید ثبت شد${found > added ? ` و ${found - added} مورد تکراری بود` : ''}.`;
+  const n = (x: number) => x.toLocaleString('fa-IR');
+  return `${n(found)} رویداد پیدا شد؛ ${n(added)} رویداد جدید به صورت پیش‌نویس ثبت شد${found > added ? ` و ${n(found - added)} مورد تکراری بود` : ''}.${added ? ' آن‌ها را در «مدیریت رویدادها» ببینید، کامل و منتشر کنید.' : ''}`;
+}
+
+/** The forms read these settings: a wrong shape would break them for everyone. Null when it is fine. */
+function settingProblem(key: string, value: unknown): string | null {
+  if (JSON.stringify(value).length > 200_000) return 'مقدار تنظیمات بیش از حد بزرگ است.';
+  if (key === 'event_categories' && !(Array.isArray(value) && value.length > 0 && value.every(v => typeof v === 'string' && v.trim()))) return 'فهرست دسته‌بندی‌ها نباید خالی باشد.';
+  if (/_fields(_config)?$/.test(key) && (value === null || typeof value !== 'object')) return 'تنظیمات فیلدها نامعتبر است.';
+  return null;
 }
 
 export function registerAdminRoutes(app: Express) {
@@ -99,8 +114,9 @@ export function registerAdminRoutes(app: Express) {
     const [e] = await db.select({ count: sql<number>`count(*)::int` }).from(events);
     const [t] = await db.select({ count: sql<number>`count(*)::int` }).from(tickets).where(sql`${tickets.status} IN ('ACTIVE', 'USED')`);
     // Revenue from tickets that are still valid (cancelled/refunded ones are excluded).
-    const [r] = await db.select({ revenue: sql<number>`coalesce(sum(${tickets.amount}), 0)::int` }).from(tickets).where(sql`${tickets.status} IN ('ACTIVE', 'USED')`);
-    const [pendingOrganizers] = await db.select({ count: sql<number>`count(*)::int` }).from(users).where(eq(users.organizerStatus, 'PENDING'));
+    const [r] = await db.select({ revenue: sql<number>`coalesce(sum(CASE WHEN ${events.currency} = 'IRR' THEN ${tickets.amount} / 10.0 ELSE ${tickets.amount} END), 0)::float8` })
+      .from(tickets).innerJoin(events, eq(tickets.eventId, events.id)).where(sql`${tickets.status} IN ('ACTIVE', 'USED')`);
+    const [pendingOrganizers] = await db.select({ count: sql<number>`count(*)::int` }).from(users).where(and(eq(users.organizerStatus, 'PENDING'), eq(users.role, 'USER')));
     const statsData = {
       totalUsers: Number(u.count),
       totalEvents: Number(e.count),
@@ -130,6 +146,8 @@ export function registerAdminRoutes(app: Express) {
       value = cleanSignupMethods(value);
       if (!value) return res.status(400).json({ error: 'دست‌کم یک روش ثبت‌نام قابل استفاده باید روشن بماند (شماره موبایل بدون سرویس پیامک کار نمی‌کند).' });
     }
+    const problem = settingProblem(key, value);
+    if (problem) return res.status(400).json({ error: problem });
     await db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
     res.json({ success: true, message: 'تنظیمات با موفقیت به روز شد.' });
   }));
@@ -144,7 +162,7 @@ export function registerAdminRoutes(app: Express) {
   }));
 
   app.post('/api/admin/sms/retry', requireAdmin, asyncRoute(async (req, res) => {
-    const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).filter(Number.isInteger).slice(0, 500);
+    const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).filter((n: number) => Number.isInteger(n) && Math.abs(n) <= 2147483647).slice(0, 500);
     res.json({ data: { retried: await retrySms(ids) } });
   }));
 
@@ -155,15 +173,38 @@ export function registerAdminRoutes(app: Express) {
     res.json({ data: result.value, message: 'اطلاعات سایت ذخیره شد.' });
   }));
 
-  app.get('/api/admin/places', requireAdmin, asyncRoute(async (req, res) => res.json((await db.select().from(places)).map(normalizePlace))));
-  app.get('/api/admin/chains', requireAdmin, asyncRoute(async (req, res) => res.json((await db.select().from(chains)).map(normalizeTaggedItem))));
-  app.get('/api/admin/vibes', requireAdmin, asyncRoute(async (req, res) => res.json((await db.select().from(vibes)).map(normalizeVibe))));
-  app.get('/api/admin/flows', requireAdmin, asyncRoute(async (req, res) => res.json((await db.select().from(flows)).map(normalizeFlow))));
+  app.get('/api/admin/places', requireAdmin, asyncRoute(async (req, res) => res.json((await db.select().from(places).orderBy(desc(places.id))).map(normalizePlace))));
+  app.get('/api/admin/chains', requireAdmin, asyncRoute(async (req, res) => {
+    const [rows, linked] = await Promise.all([
+      db.select().from(chains).orderBy(desc(chains.id)),
+      db.select({ id: events.id, title: events.title, chainId: events.chainId, startTime: events.startTime, fuzzyTime: events.fuzzyTime }).from(events).where(isNotNull(events.chainId)),
+    ]);
+    res.json(rows.map(c => {
+      const own = linked.filter(e => e.chainId === c.id);
+      return { ...normalizeTaggedItem(c), events: own, eventIds: own.map(e => e.id) };
+    }));
+  }));
+  app.get('/api/admin/vibes', requireAdmin, asyncRoute(async (req, res) => res.json((await db.select().from(vibes).orderBy(desc(vibes.id))).map(normalizeVibe))));
+  app.get('/api/admin/flows', requireAdmin, asyncRoute(async (req, res) => res.json((await db.select().from(flows).orderBy(desc(flows.id))).map(normalizeFlow))));
 
+  // Search by title, city, organizer or id, 50 per page.
   app.get('/api/admin/events', requireAdmin, asyncRoute(async (req, res) => {
-    const rows = await db.select({ event: events, organizerName: users.name }).from(events)
-      .leftJoin(users, eq(events.organizerId, users.id)).orderBy(desc(events.createdAt)).limit(200);
-    res.json({ data: rows.map(r => ({ ...r.event, organizerName: r.organizerName })) });
+    const pageSize = 50;
+    const page = Math.min(100_000, Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1));
+    const q = typeof req.query.q === 'string' ? toLatinDigits(req.query.q).trim().slice(0, 100) : '';
+    const status = String(req.query.status || '');
+    const where = and(
+      ['PUBLISHED', 'DRAFT', 'HIDDEN', 'CANCELLED'].includes(status) ? eq(events.status, status) : undefined,
+      req.query.source === 'CRAWLER' ? eq(events.source, 'CRAWLER') : undefined,
+      q ? or(textSearchCondition(q, [events.title, events.city, users.name]), /^\d{1,9}$/.test(q) ? eq(events.id, Number(q)) : undefined) : undefined,
+    );
+    const rows = await db.select({
+      event: events, organizerName: users.name,
+      attendees: sql<number>`(SELECT count(*)::int FROM tickets t WHERE t.event_id = ${events.id} AND t.status IN ('ACTIVE', 'USED'))`,
+    }).from(events).leftJoin(users, eq(events.organizerId, users.id)).where(where)
+      .orderBy(desc(events.id)).limit(pageSize).offset((page - 1) * pageSize);
+    const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(events).leftJoin(users, eq(events.organizerId, users.id)).where(where);
+    res.json({ data: rows.map(r => ({ ...r.event, organizerName: r.organizerName, ticketCount: Number(r.attendees) })), total: Number(total), page, pageSize });
   }));
 
   // Search by name, contact details, sign-in name or id, 50 per page.
@@ -229,14 +270,27 @@ export function registerAdminRoutes(app: Express) {
     const [user] = await db.update(users).set({ role, organizerStatus: role === 'USER' ? 'NONE' : 'APPROVED' })
       .where(and(eq(users.id, userId), notDeleted())).returning({ id: users.id });
     if (!user) return res.status(404).json({ error: 'کاربر یافت نشد' });
-    res.json({ success: true, message: 'نقش کاربر با موفقیت تغییر کرد.' });
+    let note = '';
+    if (role === 'USER') {
+      // Someone who no longer organizes: what nobody has signed up for goes back to draft.
+      const upcoming = await db.select({ id: events.id }).from(events).where(and(eq(events.organizerId, userId), upcomingCondition()));
+      let running = 0;
+      for (const e of upcoming) {
+        if ((await attendeeIds(db, e.id)).length) running++;
+        else await db.update(events).set({ status: 'DRAFT' }).where(eq(events.id, e.id));
+      }
+      if (upcoming.length) invalidateEventCaches();
+      if (upcoming.length > running) note += ` ${(upcoming.length - running).toLocaleString('fa-IR')} رویداد بدون شرکت‌کننده پیش‌نویس شد.`;
+      if (running) note += ` ${running.toLocaleString('fa-IR')} رویداد شرکت‌کننده دارد و منتشر مانده است؛ در صورت نیاز از «مدیریت رویدادها» لغو کنید.`;
+    }
+    res.json({ success: true, message: `نقش کاربر با موفقیت تغییر کرد.${note}` });
   }));
 
   app.get('/api/admin/organizer-requests', requireAdmin, asyncRoute(async (req, res) => {
     const rows = await db.select({
       id: users.id, name: users.name, email: users.email, city: users.city, note: users.organizerRequestNote,
       website: users.website, instagram: users.instagram, createdAt: users.createdAt,
-    }).from(users).where(eq(users.organizerStatus, 'PENDING')).orderBy(desc(users.createdAt));
+    }).from(users).where(and(eq(users.organizerStatus, 'PENDING'), eq(users.role, 'USER'))).orderBy(desc(users.createdAt));
     res.json({ data: rows });
   }));
 
@@ -246,8 +300,8 @@ export function registerAdminRoutes(app: Express) {
     if (!['approve', 'reject'].includes(req.body?.action)) return res.status(400).json({ error: 'اقدام نامعتبر است' });
     const [user] = await db.update(users)
       .set(approve ? { role: 'ORGANIZER', organizerStatus: 'APPROVED' } : { organizerStatus: 'REJECTED' })
-      .where(eq(users.id, userId)).returning();
-    if (!user) return res.status(404).json({ error: 'کاربر یافت نشد' });
+      .where(and(eq(users.id, userId), eq(users.organizerStatus, 'PENDING'), eq(users.role, 'USER'))).returning();
+    if (!user) return res.status(409).json({ error: 'این درخواست قبلاً بررسی شده است.' });
     notify(userId, {
       type: 'ORGANIZER_REQUEST',
       title: approve ? 'حساب برگزارکننده شما فعال شد' : 'درخواست برگزارکننده تأیید نشد',
@@ -261,9 +315,10 @@ export function registerAdminRoutes(app: Express) {
 
   // ---------------- Crawler (admin only, SSRF-guarded) ----------------
   app.post('/api/jobs/crawler', limiters.crawler, requireAdmin, asyncRoute(async (req: AuthRequest, res) => {
-    const job = await createJob('CRAWLER');
-    const targetUrl = req.body?.url || 'https://calendar.iranfair.com/fa';
+    const targetUrl = textField(req.body?.url, 'نشانی', 2000) || 'https://calendar.iranfair.com/fa';
     const organizerId = req.dbUser!.id;
+    const city = textField(req.body?.city, 'شهر', 50);
+    const job = await createJob('CRAWLER');
     res.status(202).json({ message: 'فرآیند خزشگر در پس‌زمینه شروع شد.', jobId: job.id, statusUrl: `/api/jobs/${job.id}` });
 
     (async () => {
@@ -271,7 +326,7 @@ export function registerAdminRoutes(app: Express) {
         job.status = 'RUNNING';
         job.progress = 20;
         await saveJob(job);
-        const { created, found } = await crawl(targetUrl, organizerId, async (p) => { job.progress = p; await saveJob(job); });
+        const { created, found } = await crawl(targetUrl, organizerId, city, async (p) => { job.progress = p; await saveJob(job); });
         job.status = 'COMPLETED';
         job.progress = 100;
         job.result = { message: crawlMessage(found, created.length), eventsCount: created.length, found };
@@ -292,7 +347,7 @@ export function registerAdminRoutes(app: Express) {
 
   app.post('/api/crawler/run', limiters.crawler, requireAdmin, asyncRoute(async (req: AuthRequest, res) => {
     try {
-      const { created, found } = await crawl(req.body?.url || 'https://calendar.iranfair.com/fa', req.dbUser!.id);
+      const { created, found } = await crawl(textField(req.body?.url, 'نشانی', 2000) || 'https://calendar.iranfair.com/fa', req.dbUser!.id, textField(req.body?.city, 'شهر', 50));
       res.json({ message: crawlMessage(found, created.length), data: created, found });
     } catch (err: any) {
       res.status(500).json({ error: err?.message ? `خزشگر با خطا مواجه شد: ${err.message}` : 'خزشگر با خطا مواجه شد' });

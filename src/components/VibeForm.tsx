@@ -3,6 +3,8 @@ import { useAuth } from '../lib/AuthContext';
 import { useToast } from './Toast';
 import { Sparkles, Map, Clock, Plus, Trash2 } from 'lucide-react';
 import LocationPicker from './LocationPicker';
+import { ImageInput } from './ImageInput';
+import { saveContent } from '../lib/saveContent';
 
 const DAYS_OF_WEEK = [
   { value: 6, label: 'شنبه' },
@@ -62,20 +64,9 @@ export default function VibeForm({ onSuccess, initialData, isAdmin }: any) {
           waypoints
         }
       };
-      const res = await fetch(initialData ? `/api/admin/vibes/${initialData.id}` : '/api/vibes', {
-        method: initialData ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) {
-        addToast('حال و هوا با موفقیت ثبت شد', 'success');
-        if (onSuccess) onSuccess();
-      } else {
-        const data = await res.json().catch(() => null);
-        addToast(data?.error || 'خطا در ثبت', 'error');
-      }
-    } catch (err) {
-      addToast('خطا در ثبت', 'error');
+      await saveContent('vibes', payload, { id: initialData?.id, isAdmin });
+      onSuccess?.();
+    } catch { /* toast shown */
     } finally {
       setLoading(false);
     }
@@ -269,7 +260,7 @@ export default function VibeForm({ onSuccess, initialData, isAdmin }: any) {
 
         <div>
           <label className="block text-sm text-gray-400 mb-1">آدرس تصویر کاور</label>
-          <input type="url" value={formData.imageUrl} onChange={e => setFormData({ ...formData, imageUrl: e.target.value })} className="w-full px-3 py-2 border border-gray-200 dark:border-white/10 rounded-xl bg-white/50 dark:bg-black/50 text-gray-800 dark:text-gray-100 text-left" dir="ltr" />
+          <ImageInput label="لینک تصویر" value={formData.imageUrl || ''} onChange={(imageUrl) => setFormData((prev: any) => ({ ...prev, imageUrl }))} />
         </div>
         
         <div className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl glass-soft">

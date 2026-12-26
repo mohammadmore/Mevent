@@ -1,6 +1,9 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
+import { is } from 'drizzle-orm';
+import { PgTable, getTableConfig } from 'drizzle-orm/pg-core';
 import * as schema from './schema';
+import { SEARCH_INDEXES, searchExpression } from './searchText';
 
 const { Pool } = pg;
 
@@ -25,10 +28,10 @@ export const createPool = () => {
     });
 
     // Auto-create columns, tables and indexes on startup. The server awaits `dbReady`
-    // before accepting traffic so no request hits a half-migrated schema.
-    global._dbReady = initDatabaseSchemaAndIndexes().catch(err => {
-      console.warn('Database schema/index initialization warning:', err.message);
-    });
+    // before accepting traffic so no request hits a half-migrated schema; it rejects when the
+    // database cannot be reached or a needed table or column is missing.
+    global._dbReady = initDatabaseSchemaAndIndexes();
+    global._dbReady.catch(() => {}); // whoever awaits dbReady reports it
   }
   return global._postgresPool;
 };
@@ -48,6 +51,18 @@ async function initDatabaseSchemaAndIndexes() {
   }) : global._postgresPool;
 
   if (!adminPool) return;
+
+  // The database may still be starting (server reboot): give it half a minute.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await adminPool.query('SELECT 1');
+      break;
+    } catch (err: any) {
+      if (attempt >= 10) throw new Error(`cannot connect to the database: ${err?.message || err}`);
+      console.warn(`Database is not reachable yet (${err?.message || err}); trying again...`);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+    }
+  }
 
   const alterQueries = [
     "ALTER TABLE events ADD COLUMN IF NOT EXISTS capacity INTEGER DEFAULT 100;",
@@ -389,7 +404,21 @@ async function initDatabaseSchemaAndIndexes() {
       target TEXT,
       details JSONB,
       created_at TIMESTAMP NOT NULL DEFAULT now()
-    );`
+    );`,
+    "ALTER TABLE hubs ADD COLUMN IF NOT EXISTS join_key TEXT;",
+    "UPDATE hubs SET join_key = substr(md5(random()::text || id::text), 1, 16) WHERE join_key IS NULL;",
+    "ALTER TABLE hubs ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'PUBLISHED';",
+    `CREATE TABLE IF NOT EXISTS uploads (
+      name TEXT PRIMARY KEY,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      is_private BOOLEAN NOT NULL DEFAULT false,
+      size INTEGER NOT NULL,
+      checked_at TIMESTAMP,
+      created_at TIMESTAMP NOT NULL DEFAULT now()
+    );`,
+    // Double rows from simultaneous clicks, before the unique index below.
+    `DELETE FROM interactions a USING interactions b
+      WHERE a.user_id = b.user_id AND a.event_id = b.event_id AND a.type = b.type AND a.id > b.id;`,
   ];
 
   for (const q of alterQueries) {
@@ -443,6 +472,16 @@ async function initDatabaseSchemaAndIndexes() {
     'CREATE UNIQUE INDEX IF NOT EXISTS uq_companion_requests ON companion_requests (post_id, from_user_id);',
     'CREATE INDEX IF NOT EXISTS idx_companion_messages_request ON companion_messages (request_id, id);',
     'CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log (created_at);',
+    'CREATE UNIQUE INDEX IF NOT EXISTS uq_interactions ON interactions (user_id, event_id, type);',
+    'CREATE INDEX IF NOT EXISTS idx_orders_user ON orders (user_id);',
+    'CREATE INDEX IF NOT EXISTS idx_orders_event ON orders (event_id);',
+    'CREATE INDEX IF NOT EXISTS idx_tickets_order ON tickets (order_id);',
+    'CREATE INDEX IF NOT EXISTS idx_refunds_user ON refunds (user_id);',
+    'CREATE INDEX IF NOT EXISTS idx_uploads_user ON uploads (user_id, created_at);',
+    'CREATE INDEX IF NOT EXISTS idx_events_organizer ON events (organizer_id);',
+    // One account per identity document while it is being checked or is verified.
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_national_id ON users ((kyc_data->>'nationalId')) WHERE kyc_status IN ('PENDING', 'VERIFIED') AND kyc_type = 'INDIVIDUAL';",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_company_id ON users ((kyc_data->>'companyId')) WHERE kyc_status IN ('PENDING', 'VERIFIED') AND kyc_type = 'COMPANY';",
     // One account per phone number.
     'CREATE UNIQUE INDEX IF NOT EXISTS uq_users_phone ON users (phone) WHERE phone IS NOT NULL;',
   ];
@@ -450,15 +489,46 @@ async function initDatabaseSchemaAndIndexes() {
   for (const query of indexQueries) {
     try {
       await adminPool.query(query);
-    } catch (e) {
-      // Ignore index creation errors if permissions are restricted or table doesn't exist yet
+    } catch (e: any) {
+      if (/already exists/i.test(e?.message || '')) continue;
+      // A missing index makes things slow; a missing unique index also lets duplicates in.
+      console.warn(`${/UNIQUE/.test(query) ? 'IMPORTANT: unique index' : 'Index'} was not created:`, e?.message, '\n', query.slice(0, 120));
     }
   }
+
+  // Text search ("contains") without reading the whole table. Needs the pg_trgm extension, which
+  // some hosts do not allow; search still works without it, only slower.
+  try {
+    await adminPool.query('CREATE EXTENSION IF NOT EXISTS pg_trgm;');
+    for (const [name, table, column] of SEARCH_INDEXES) {
+      await adminPool.query(`CREATE INDEX IF NOT EXISTS ${name} ON ${table} USING gin ((${searchExpression(column)}) gin_trgm_ops);`);
+    }
+  } catch (e: any) {
+    console.log('Search indexes are not available on this database:', e?.message);
+  }
+
+  await assertSchemaComplete(adminPool);
 
   if (adminUser) {
     try {
       await adminPool.end();
     } catch (e) {}
+  }
+}
+
+/** Every table and column the program uses must exist, whoever created them. */
+async function assertSchemaComplete(p: pg.Pool) {
+  const { rows } = await p.query(`SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = ANY (current_schemas(false))`);
+  const existing = new Set(rows.map(r => `${r.table_name}.${r.column_name}`));
+  const missing: string[] = [];
+  for (const value of Object.values(schema)) {
+    if (!is(value, PgTable)) continue;
+    const { name, columns } = getTableConfig(value);
+    for (const c of columns) if (!existing.has(`${name}.${c.name}`)) missing.push(`${name}.${c.name}`);
+  }
+  if (missing.length) {
+    throw new Error(`the database is missing: ${missing.slice(0, 20).join(', ')}${missing.length > 20 ? ` and ${missing.length - 20} more` : ''}. `
+      + 'Load mevent-tables.sql, or let the database user (or SQL_ADMIN_USER) change tables.');
   }
 }
 

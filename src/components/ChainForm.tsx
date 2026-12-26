@@ -4,13 +4,16 @@ import { useAuth } from '../lib/AuthContext';
 import { useToast } from './Toast';
 import { Network, Search, Check } from 'lucide-react';
 import { Event } from '../types';
+import { saveContent } from '../lib/saveContent';
+import { eventTimeLabel } from '../lib/format';
 
 export default function ChainForm({ onSuccess, initialData, isAdmin }: any) {
   const { dbUserId } = useAuth();
   const { addToast } = useToast();
   const [loading, setLoading] = useState(false);
   const [events, setEvents] = useState<Event[]>([]);
-  const [selectedEventIds, setSelectedEventIds] = useState<number[]>([]);
+  const [selectedEventIds, setSelectedEventIds] = useState<number[]>(initialData?.eventIds || []);
+  const [search, setSearch] = useState('');
   
   const [formData, setFormData] = useState(initialData || {
     name: '',
@@ -19,23 +22,25 @@ export default function ChainForm({ onSuccess, initialData, isAdmin }: any) {
     status: 'PUBLISHED'
   });
 
+  // An organizer picks from their own events; an admin from everyone's, found by name.
   useEffect(() => {
-    // Fetch all events by this organizer
-    if (dbUserId) {
-      api(`/api/organizer/events?userId=${dbUserId}`, { silent: true })
-        .then(data => {
-          if (data.data) {
-            setEvents(data.data);
-            // If editing, find which events belong to this chain
-            if (initialData?.id) {
-              const chainEvents = data.data.filter((e: any) => e.chainId === initialData.id);
-              setSelectedEventIds(chainEvents.map((e: any) => e.id));
-            }
-          }
-        })
-        .catch(() => {});
-    }
-  }, [dbUserId, initialData]);
+    if (!dbUserId) return;
+    let stale = false;
+    const load = async () => {
+      if (!isAdmin) return (await api<{ data: Event[] }>(`/api/organizer/events?userId=${dbUserId}`, { silent: true })).data;
+      const found = (await api<{ data: Event[] }>(`/api/admin/events?q=${encodeURIComponent(search)}`, { silent: true })).data;
+      return found;
+    };
+    const timer = setTimeout(() => load().then(list => {
+      if (stale) return;
+      // Chosen events stay in the list while an admin searches for others.
+      setEvents(prev => [...prev.filter(e => selectedEventIds.includes(e.id) && !list.some(x => x.id === e.id)), ...list]);
+    }).catch(() => {}), search ? 300 : 0);
+    return () => { stale = true; clearTimeout(timer); };
+  }, [dbUserId, isAdmin, search]);
+  useEffect(() => {
+    if (isAdmin && initialData?.events) setEvents(prev => [...initialData.events.filter((e: Event) => !prev.some(x => x.id === e.id)), ...prev]);
+  }, [isAdmin, initialData]);
 
   const toggleEvent = (id: number) => {
     if (selectedEventIds.includes(id)) {
@@ -56,21 +61,9 @@ export default function ChainForm({ onSuccess, initialData, isAdmin }: any) {
         eventIds: selectedEventIds, // Backend must handle assigning these events to the chain
       };
 
-      const res = await fetch(initialData ? `/api/admin/chains/${initialData.id}` : '/api/chains', {
-        method: initialData ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      if (res.ok) {
-        addToast('زنجیره با موفقیت ذخیره شد', 'success');
-        if (onSuccess) onSuccess();
-      } else {
-        addToast('خطا در ذخیره زنجیره', 'error');
-      }
-    } catch (err) {
-      addToast('خطا در ارتباط با سرور', 'error');
-    }
+      await saveContent('chains', payload, { id: initialData?.id, isAdmin });
+      onSuccess?.();
+    } catch { /* toast shown */ }
     setLoading(false);
   };
 
@@ -96,15 +89,21 @@ export default function ChainForm({ onSuccess, initialData, isAdmin }: any) {
       
       <div>
         <label className="block text-sm text-gray-600 dark:text-gray-400 mb-2">انتخاب رویدادهای زیرمجموعه</label>
+        {isAdmin && (
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="جستجوی نام رویداد..." aria-label="جستجوی رویداد"
+            className="w-full mb-2 glass-soft border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white" />
+        )}
         <div className="glass-soft border border-gray-200 dark:border-white/10 rounded-xl max-h-64 overflow-y-auto p-2 space-y-2">
           {events.length === 0 ? (
             <p className="text-gray-500 text-center py-4">رویدادی یافت نشد</p>
           ) : (
             events.map(ev => (
-              <div 
+              <button
+                type="button"
                 key={ev.id}
+                aria-pressed={selectedEventIds.includes(ev.id)}
                 onClick={() => toggleEvent(ev.id)}
-                className={`p-3 rounded-lg flex items-center justify-between cursor-pointer border transition-colors ${
+                className={`w-full text-right p-3 rounded-lg flex items-center justify-between cursor-pointer border transition-colors ${
                   selectedEventIds.includes(ev.id) 
                     ? 'border-teal-500 bg-teal-500/10' 
                     : 'border-transparent hover:bg-gray-100 dark:hover:bg-white/5'
@@ -112,10 +111,10 @@ export default function ChainForm({ onSuccess, initialData, isAdmin }: any) {
               >
                 <div>
                   <h4 className="text-gray-900 dark:text-white text-sm font-bold">{ev.title}</h4>
-                  <p className="text-xs text-gray-600 dark:text-gray-400">{ev.fuzzyTime?.startsWith('{') ? JSON.parse(ev.fuzzyTime).label : ev.fuzzyTime}</p>
+                  <p className="text-xs text-gray-600 dark:text-gray-400">{eventTimeLabel(ev)}</p>
                 </div>
                 {selectedEventIds.includes(ev.id) && <Check className="w-4 h-4 text-teal-400" />}
-              </div>
+              </button>
             ))
           )}
         </div>

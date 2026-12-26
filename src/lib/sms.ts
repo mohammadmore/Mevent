@@ -104,13 +104,19 @@ async function withFailover(candidates: RealProvider[], send: (p: RealProvider) 
 /** Where login codes go while SMS_PROVIDER=console in production (outside the public web root). */
 export const LOGIN_CODES_FILE = path.join(process.cwd(), 'login-codes.txt');
 
+/** Keeps only the last lines of that file: old codes are useless, and the numbers in it are personal data. */
+export async function trimLoginCodes(keep = 100) {
+  const lines = (await fs.promises.readFile(LOGIN_CODES_FILE, 'utf-8').catch(() => '')).split('\n').filter(Boolean);
+  if (lines.length > keep * 2) await fs.promises.writeFile(LOGIN_CODES_FILE, lines.slice(-keep).join('\n') + '\n', { mode: 0o600 });
+}
+
 /** Sends a login/verification code through the first provider that works. */
 export async function sendVerificationCode(phone: string, code: string) {
   if (smsProvider === 'console') {
     console.log(`[sms:console] verification code for ${toLocalMobile(phone)}: ${code}`);
     if (process.env.NODE_ENV === 'production') {
       const when = new Date().toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' });
-      await fs.promises.appendFile(LOGIN_CODES_FILE, `${when}  ${toLocalMobile(phone)}  code: ${code}\n`).catch((err) => {
+      await fs.promises.appendFile(LOGIN_CODES_FILE, `${when}  ${toLocalMobile(phone)}  code: ${code}\n`, { mode: 0o600 }).catch((err) => {
         console.error('Could not write login-codes.txt:', err?.message || err);
       });
     }

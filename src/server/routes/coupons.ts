@@ -5,12 +5,19 @@ import { coupons, events } from '../../db/schema.ts';
 import { AuthRequest, requireRole, isAdmin } from '../../middleware/auth.ts';
 import { asyncRoute, limiters } from '../infra.ts';
 import { COUPON_CODE, normalizeCode } from '../coupons.ts';
+import { idField } from '../helpers.ts';
+import { normalizeDigits } from '../../lib/iranIds.ts';
+import { parseTehran } from '../../lib/time.ts';
 
 // Discount code management. Organizers manage codes for their own events; admins can also create
 // site-wide codes (scope "SITE").
 
-const int = (v: unknown) => (v === '' || v === null || v === undefined ? null : Number.isInteger(Number(v)) ? Number(v) : NaN);
-const date = (v: unknown) => (v ? new Date(String(v)) : null);
+const int = (v: unknown) => {
+  if (v === '' || v === null || v === undefined) return null;
+  const n = Number(typeof v === 'string' ? normalizeDigits(v).trim() : v);
+  return Number.isInteger(n) && n <= 2_000_000_000 ? n : NaN;
+};
+const date = (v: unknown) => (v ? parseTehran(v) ?? new Date(NaN) : null);
 
 export function registerCouponRoutes(app: Express) {
   const organizer = requireRole('ORGANIZER', 'ADMIN');
@@ -47,7 +54,7 @@ export function registerCouponRoutes(app: Express) {
       if (!isAdmin(req)) return res.status(403).json({ error: 'کد تخفیف سراسری فقط توسط مدیر ساخته می‌شود.' });
       organizerId = null;
     } else if (b.eventId) {
-      const [event] = await db.select().from(events).where(eq(events.id, Number(b.eventId)));
+      const [event] = await db.select().from(events).where(eq(events.id, idField(b.eventId, 'رویداد')!));
       if (!event || (event.organizerId !== req.dbUser!.id && !isAdmin(req))) return res.status(404).json({ error: 'رویداد یافت نشد.' });
       eventId = event.id;
       organizerId = event.organizerId;

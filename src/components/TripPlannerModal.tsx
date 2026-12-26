@@ -10,6 +10,7 @@ import { useAuth } from '../lib/AuthContext';
 import { useAppData } from '../lib/appData';
 import { api, showToast } from '../lib/apiClient';
 import { confirmDialog } from '../lib/dialog';
+import { useEscape } from '../lib/useEscape';
 import { absoluteUrl } from '../lib/router';
 import { pNum } from '../lib/format';
 
@@ -154,7 +155,7 @@ export default function TripPlannerModal({ isOpen, onClose, onSelectEvent, share
     if (!plan || !requireLogin()) return null;
     const { id, isOwner, isPublic, createdAt, ...data } = plan;
     const ownId = isSaved && id ? id : undefined;
-    const res = await api<{ data: TripPlan }>('/api/trips', { body: { id: ownId, data, isPublic: opts.isPublic ?? true } });
+    const res = await api<{ data: TripPlan }>('/api/trips', { body: { id: ownId, data, isPublic: opts.isPublic ?? Boolean(ownId && isPublic) } });
     setPlan(res.data);
     setIsSaved(true);
     setSavedPlans(prev => [res.data, ...prev.filter(p => p.id !== res.data.id)]);
@@ -171,7 +172,7 @@ export default function TripPlannerModal({ isOpen, onClose, onSelectEvent, share
   const handleShare = async () => {
     try {
       // A trip link needs a saved, public trip behind it.
-      const id = plan?.id && (isSaved || plan.isPublic) ? plan.id : await saveTrip({ isPublic: true });
+      const id = plan?.id && plan.isPublic ? plan.id : await saveTrip({ isPublic: true });
       if (!id || !plan) return;
       const url = absoluteUrl(`/trips/${id}`);
       if (navigator.share) {
@@ -196,6 +197,7 @@ export default function TripPlannerModal({ isOpen, onClose, onSelectEvent, share
 
   const newTrip = () => { setPlan(null); setViewMode('form'); };
 
+  useEscape(isOpen, onClose);
   if (!isOpen) return null;
 
   const chip = (active: boolean) => `px-4 py-2 rounded-xl text-sm font-medium transition-colors ${active

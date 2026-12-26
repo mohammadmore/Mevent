@@ -1,7 +1,7 @@
 {
-  "name": "react-example",
+  "name": "mevent",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -27,6 +27,7 @@
     "drizzle-orm": "^0.45.2",
     "express": "^4.21.2",
     "helmet": "^8.3.0",
+    "jsqr": "^1.4.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.27.0",
     "morgan": "^1.11.0",
@@ -62,7 +63,34 @@
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
-    "vite": "^6.2.3",
-    "vitest": "^3.2.7"
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "cheerio": {
+      "domutils": "^4.1.2",
+      "css-what": "^8.1.0",
+      "parse5": "^8.1.1"
+    },
+    "cheerio-select": {
+      "domutils": "^4.1.2",
+      "css-what": "^8.1.0"
+    },
+    "css-select": {
+      "domutils": "^4.1.2",
+      "css-what": "^8.1.0"
+    },
+    "htmlparser2": {
+      "domutils": "^4.1.2"
+    },
+    "parse5-htmlparser2-tree-adapter": {
+      "parse5": "^8.1.1"
+    },
+    "parse5-parser-stream": {
+      "parse5": "^8.1.1"
+    },
+    "qs": "^6.16.1",
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.0"
+    }
   }
 }

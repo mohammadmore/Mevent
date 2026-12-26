@@ -5,6 +5,7 @@ import { getEventBackgroundIcon } from '../lib/icons';
 import { VibeChips } from './VibeChips';
 import { useAppData } from '../lib/appData';
 import { eventTimeLabel, formatDistance, haversineKm, pNum, softPrice } from '../lib/format';
+import { isEventOver } from '../lib/time';
 import { GeneratedAvatar } from './Avatar';
 
 interface EventCardProps {
@@ -21,6 +22,8 @@ export function EventCard({ event, userLocation, onDismiss }: EventCardProps) {
   const lat = event.location?.lat ?? (event as any).lat;
   const lng = event.location?.lng ?? (event as any).lng;
   const distance = event.distance ?? (userLocation && lat != null && lng != null ? haversineKm(userLocation.lat, userLocation.lng, lat, lng) : null);
+  const over = isEventOver(event);
+  const cancelled = event.status === 'CANCELLED';
   const tags = Array.isArray(event.tags) ? event.tags : [];
 
   const open = () => { recordView(event); openEvent(event); };
@@ -35,7 +38,7 @@ export function EventCard({ event, userLocation, onDismiss }: EventCardProps) {
  : 'glass border-gray-300 dark:border-white/20'
  }`}
       onClick={open}
-      onKeyDown={(e) => { if (e.key === 'Enter') open(); }}
+      onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) open(); }}
       tabIndex={0}
       aria-label={event.title}
     >
@@ -80,9 +83,9 @@ export function EventCard({ event, userLocation, onDismiss }: EventCardProps) {
           </div>
           <div className="flex items-center gap-1.5 text-gray-500 dark:text-gray-500 font-normal">
             <Wallet className="w-4 h-4 shrink-0" />
-            <span>{softPrice(event.cost)}</span>
+            <span>{softPrice(event.cost, event.currency)}</span>
           </div>
-          {typeof event.seatsLeft === 'number' && event.seatsLeft <= 10 && (
+          {typeof event.seatsLeft === 'number' && event.seatsLeft <= 10 && !over && !cancelled && !event.ticketUrl && (
             <div className="flex items-center gap-1.5 text-orange-600 dark:text-orange-400 font-bold">
               <Users className="w-4 h-4" />
               {event.seatsLeft === 0 ? 'ظرفیت تکمیل' : `فقط ${pNum(event.seatsLeft)} جای خالی`}
@@ -110,7 +113,9 @@ export function EventCard({ event, userLocation, onDismiss }: EventCardProps) {
           >
             <Bookmark className={`w-4 h-4 ${saved ? 'fill-white dark:fill-blue-500 dark:text-blue-500' : ''}`} /> {saved ? 'ذخیره شده' : 'ذخیره'}
           </button>
-          {event.cost > 0 || event.ticketUrl ? (
+          {over || cancelled ? (
+            <span className="flex items-center px-4 py-2 rounded-xl text-sm font-medium glass-soft text-gray-600 dark:text-gray-300">{cancelled ? 'لغو شد' : 'برگزار شد'}</span>
+          ) : event.cost > 0 || event.ticketUrl ? (
             <button
               onClick={(e) => { e.stopPropagation(); attend(event); }}
               className="flex items-center gap-2 bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-teal-700 dark:hover:bg-[#6D28D9] transition-colors shadow-sm"

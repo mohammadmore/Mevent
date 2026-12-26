@@ -57,3 +57,42 @@ export function tehranWeekendRange(date: Date = new Date()): [Date, Date] {
   const end = startOfTehranDay(addDays(start, 2.5));
   return [start, end];
 }
+
+/** The instant of a Tehran wall-clock time. `month` is 1-12. */
+export function fromTehran(year: number, month: number, day: number, hour = 0, minute = 0, second = 0): Date {
+  const asUtc = Date.UTC(year, month - 1, day, hour, minute, second);
+  const guess = asUtc - tehranOffsetMs(new Date(asUtc));
+  return new Date(asUtc - tehranOffsetMs(new Date(guess)));
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** "2026-05-01T18:00": how `date` reads on a clock in Tehran (the format of <input type="datetime-local">). */
+export function toTehranInput(date: Date | string | null | undefined): string {
+  const d = date ? new Date(date) : null;
+  if (!d || isNaN(d.getTime())) return '';
+  const p = tehranParts(d);
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`;
+}
+
+/** Reads a date: with a zone ("...Z", "+03:30") as it is, without one as Tehran time. Null when it is not a date. */
+export function parseTehran(value: unknown): Date | null {
+  if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
+  if (typeof value !== 'string') return null;
+  const m = value.trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$/);
+  if (m) {
+    const [y, mo, d, h, mi, s] = m.slice(1).map(v => Number(v || 0));
+    if (mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate() || h > 23 || mi > 59 || s > 59) return null;
+    return fromTehran(y, mo, d, h, mi, s);
+  }
+  const date = new Date(value);
+  return isNaN(date.getTime()) ? null : date;
+}
+
+type Timed = { startTime?: Date | string | null; endTime?: Date | string | null };
+
+/** Whether an event has finished (or, without an end time, has started). Events without a date never end. */
+export function isEventOver(event: Timed, now = Date.now()): boolean {
+  const end = event.endTime || event.startTime;
+  return Boolean(end) && new Date(end!).getTime() < now;
+}

@@ -8,6 +8,12 @@ import {
 } from 'lucide-react';
 import LocationPicker from './LocationPicker';
 import { VibePicker } from './VibeChips';
+import { ImageInput } from './ImageInput';
+import { ListInput, splitUrls } from './ListInput';
+import { uploadImages } from '../lib/upload';
+import { saveContent } from '../lib/saveContent';
+import { useAppData } from '../lib/appData';
+import { pNum } from '../lib/format';
 
 const DAYS_OF_WEEK = [
   { value: 6, label: 'شنبه' },
@@ -78,9 +84,14 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
   const { user } = useAuth();
   const { addToast } = useToast();
   const [loading, setLoading] = useState(false);
-  const [formData, setFormData] = useState(initialData || {
+  const { profile } = useAppData();
+  const [formData, setFormData] = useState(initialData ? {
+    ...initialData,
+    galleryUrls: initialData.galleryUrls || [],
+    features: initialData.features || initialData.advancedDetails?.features || [],
+  } : {
     name: '',
-    city: 'تهران',
+    city: profile?.city || '',
     description: '',
     address: '',
     imageUrl: '',
@@ -114,7 +125,9 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
   const [galleryFiles, setGalleryFiles] = useState<File[]>([]);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
-  const [location, setLocation] = useState(initialData?.location || null);
+  const [location, setLocation] = useState<{ lat: number; lng: number } | null>(
+    initialData?.lat != null && initialData?.lng != null ? { lat: Number(initialData.lat), lng: Number(initialData.lng) } : null
+  );
 
   const availableFeatures = TYPE_FEATURES[formData.type] || [];
 
@@ -124,55 +137,23 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
 
     setLoading(true);
     try {
-      let newGalleryUrls = [...formData.galleryUrls];
-      if (galleryFiles.length > 0) {
-        for (const file of galleryFiles) {
-          const uploadFormData = new FormData();
-          uploadFormData.append('file', file);
-          const uploadRes = await fetch('/api/upload', {
-            method: 'POST',
-            body: uploadFormData,
-          });
-          const uploadData = await uploadRes.json();
-          if (uploadData.url) {
-            newGalleryUrls.push(uploadData.url);
-          }
-        }
-      }
-
-      const payload = {
-        ...formData,
-        city: formData.city,
-        galleryUrls: newGalleryUrls,
-        address: formData.address || location?.address,
-        lat: location?.lat,
-        lng: location?.lng,
-        advancedDetails: {
-          scheduleType,
-          regularTimeSlots,
-          regularHolidays,
-          variableSchedule,
-          features: formData.features
-        }
-      };
-
-      const url = isAdmin && initialData ? `/api/admin/places/${initialData.id}` : '/api/places';
-      const res = await fetch(url, {
-        method: initialData ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+      const galleryUrls = [...formData.galleryUrls];
+      await uploadImages(galleryFiles, (url, file) => {
+        galleryUrls.push(url);
+        setFormData((prev: any) => ({ ...prev, galleryUrls: [...prev.galleryUrls, url] }));
+        setGalleryFiles(prev => prev.filter(f => f !== file));
       });
-
-      if (res.ok) {
-        addToast('پاتوق با موفقیت ذخیره شد', 'success');
-        if (onSuccess) onSuccess();
-      } else {
-        addToast('خطا در ذخیره پاتوق', 'error');
-      }
-    } catch (err) {
-      addToast('خطا در ارتباط با سرور', 'error');
+      await saveContent('places', {
+        ...formData,
+        galleryUrls,
+        lat: location?.lat ?? null,
+        lng: location?.lng ?? null,
+        advancedDetails: { ...initialData?.advancedDetails, scheduleType, regularTimeSlots, regularHolidays, variableSchedule, features: formData.features },
+      }, { id: initialData?.id, isAdmin });
+      onSuccess?.();
+    } catch { /* the reason is shown as a toast */ } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   const toggleHoliday = (dayVal: number) => {
@@ -240,7 +221,7 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
           <input 
             type="text" 
             className="w-full glass-soft border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white" 
-            value={formData.city || 'تهران'} 
+            value={formData.city || ''} 
             onChange={e => setFormData({...formData, city: e.target.value})} 
             required
           />
@@ -266,17 +247,12 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
         </div>
         <div>
           <label className="block text-sm text-gray-400 mb-1">لینک تصویر (کاور)</label>
-          <input 
-            type="text" 
-            className="w-full glass-soft border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white" 
-            value={formData.imageUrl || ''} 
-            onChange={e => setFormData({...formData, imageUrl: e.target.value})} 
-          />
+          <ImageInput label="لینک تصویر کاور" value={formData.imageUrl || ''} onChange={(imageUrl) => setFormData((prev: any) => ({ ...prev, imageUrl }))} />
         </div>
         <div>
           <label className="block text-sm text-gray-400 mb-1">نوع کسب‌وکار</label>
           <select 
-            className="w-full glass-soft border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white opacity-0 hover:opacity-100 focus:opacity-100 transition-opacity"
+            className="w-full glass-soft border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white"
             value={formData.type || ''} 
             onChange={e => setFormData({...formData, type: e.target.value})}
           >
@@ -290,22 +266,20 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
       <div>
         <label className="block text-sm text-gray-400 mb-1">گالری تصاویر</label>
         <div className="space-y-4">
-          <textarea
+          <ListInput
             rows={3}
+            split={splitUrls}
             className="w-full glass-soft border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white resize-none"
-            placeholder="لینک تصاویر گالری را با کاما جدا کنید..."
-            value={formData.galleryUrls.join(', ')}
-            onChange={(e) => {
-              const urls = e.target.value.split(',').map(s => s.trim()).filter(Boolean);
-              setFormData({ ...formData, galleryUrls: urls });
-            }}
+            placeholder="لینک تصاویر گالری؛ هر لینک در یک خط..."
+            value={formData.galleryUrls}
+            onChange={(galleryUrls) => setFormData({ ...formData, galleryUrls })}
           />
           <div 
             className="border-2 border-dashed border-gray-300 dark:border-white/20 rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 dark:bg-[#1f1f23] transition-colors"
             onClick={() => galleryInputRef.current?.click()}
           >
             {galleryFiles.length > 0 ? (
-              <div className="text-sm text-teal-600 dark:text-[#C4B5FD] font-medium">{galleryFiles.length} تصویر انتخاب شده</div>
+              <div className="text-sm text-teal-600 dark:text-[#C4B5FD] font-medium">{pNum(galleryFiles.length)} تصویر انتخاب شده</div>
             ) : (
               <>
                 <ImageIcon className="w-8 h-8 text-gray-400 mb-2" />
@@ -518,7 +492,7 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
         </label>
         <div className="h-64 rounded-xl overflow-hidden border border-gray-200 dark:border-white/10 shadow-sm">
           <LocationPicker 
-            onChange={(val) => setLocation({ lat: val.lat, lng: val.lng, address: '' })}
+            onChange={(val) => setLocation({ lat: val.lat, lng: val.lng })}
             value={location}
           />
         </div>

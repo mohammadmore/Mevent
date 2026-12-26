@@ -63,8 +63,7 @@ export function AdminUsers() {
       </div>
       {code && (
         <div role="status" className="glass border rounded-xl p-4">
-          <p className="text-sm mb-3 font-bold text-gray-900 dark:text-gray-100">این کد را از راهی امن به «{code.name}» بدهید.</p>
-          <RecoveryCode code={code.recoveryCode} onDone={() => setCode(null)} doneLabel="بستن" />
+          <RecoveryCode forName={code.name} code={code.recoveryCode} onDone={() => setCode(null)} doneLabel="بستن" />
         </div>
       )}
       <div className="glass border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden shadow-sm">

@@ -18,6 +18,7 @@ export type Pick = {
   reason: string;
   vibes: string[];
   cost: number | null;
+  currency?: string | null;
   free: boolean;
   startTime: string | null;
   distanceKm: number | null;
@@ -62,7 +63,7 @@ export function PickCard({ pick, size = 'large' }: { pick: Pick; size?: 'large' 
           </span>
         )}
         {large && <VibeChips vibes={pick.vibes} max={2} className="mt-1" />}
-        {pick.kind === 'event' && pick.cost !== null && <span className="text-[11px] text-gray-500 mt-auto">{softPrice(pick.cost)}</span>}
+        {pick.kind === 'event' && pick.cost !== null && <span className="text-[11px] text-gray-500 mt-auto">{softPrice(pick.cost, pick.currency)}</span>}
       </div>
     </button>
   );

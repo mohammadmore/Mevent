@@ -2,28 +2,16 @@ import { db } from './index.ts';
 import { events, interactions, places } from './schema.ts';
 import { eq, gte, lte, and, sql, or, isNull, isNotNull, gt, ne, inArray, type SQL } from 'drizzle-orm';
 import { startOfTehranDay } from '../lib/time.ts';
+import { normalizeSearchText, SEARCH_AFTER, SEARCH_BEFORE } from './searchText.ts';
 
-// ------------------------------------------------------------------
-// Persian-aware text matching done in SQL, so search runs over all rows,
-// not only the ones the client happened to load.
-// ------------------------------------------------------------------
-export function normalizeSearchText(str: string | null | undefined): string {
-  if (!str) return '';
-  return str
-    .replace(/\u064A/g, '\u06CC').replace(/\u0643/g, '\u06A9').replace(/[\u0623\u0625\u0622]/g, '\u0627').replace(/\u0626/g, '\u06CC')
-    .replace(/[\u064B-\u065F\u200c]/g, '')
-    .replace(/\s+/g, ' ')
-    .toLowerCase()
-    .trim();
-}
+const searchSql = (column: SQL) => sql`${sql.raw(SEARCH_BEFORE)}${column}${sql.raw(SEARCH_AFTER)}`;
 
-// Arabic yeh/kaf/alef variants -> Persian forms; diacritics and ZWNJ are dropped (same as normalizeSearchText).
-const TRANSLATE_FROM = '\u064A\u0643\u0623\u0625\u0622\u0626';
-const TRANSLATE_TO = '\u06CC\u06A9\u0627\u0627\u0627\u06CC';
-const STRIP_PATTERN = '[\u064B-\u065F\u200c]';
 
+export { normalizeSearchText };
+
+/** A column in its searchable form (see searchText.ts); written so that the search indexes match it. */
 export function normalizedColumn(column: SQL | any): SQL {
-  return sql`regexp_replace(translate(lower(coalesce(${column}::text, '')), ${TRANSLATE_FROM}, ${TRANSLATE_TO}), ${STRIP_PATTERN}, '', 'g')`;
+  return searchSql(sql`${column}`);
 }
 
 // Drizzle expands JS arrays into a parameter list, so build a typed ARRAY[...] explicitly.
@@ -42,11 +30,15 @@ export function textSearchCondition(q: string | undefined, columns: any[]): SQL 
   return and(...terms.map(term => or(...columns.map(c => sql`${normalizedColumn(c)} LIKE ${likePattern(term)}`))));
 }
 
+/** What a blocked organizer published is not shown to anyone until the block is lifted. */
+export const organizerActive = () => sql`NOT EXISTS (SELECT 1 FROM users blocked_u WHERE blocked_u.id = ${events.organizerId} AND blocked_u.blocked_at IS NOT NULL)`;
+
 // Published events that have not finished yet (or have no fixed date).
 export function upcomingCondition() {
   const now = new Date();
   return and(
     eq(events.status, 'PUBLISHED'),
+    organizerActive(),
     or(
       isNull(events.startTime),
       gte(events.endTime, now),
@@ -137,7 +129,7 @@ export async function queryEvents(opts: EventQuery) {
 
 export async function getSimilarEvents(eventId: number, limit = 4) {
   const [current] = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
-  if (!current) return [];
+  if (!current || !['PUBLISHED', 'CANCELLED'].includes(current.status)) return [];
   const tags = Array.isArray(current.tags) ? (current.tags as string[]) : [];
   const tagOverlap = tags.length
     ? sql<number>`(SELECT count(*) FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${events.tags}) = 'array' THEN ${events.tags} ELSE '[]'::jsonb END) AS t(tag) WHERE t.tag = ANY(${textArray(tags)}))`
@@ -202,7 +194,7 @@ async function getInteractedEvents(userId: number, type: string) {
   const result = await db.select({ event: events })
     .from(interactions)
     .innerJoin(events, eq(interactions.eventId, events.id))
-    .where(and(eq(interactions.userId, userId), eq(interactions.type, type)));
+    .where(and(eq(interactions.userId, userId), eq(interactions.type, type), inArray(events.status, ['PUBLISHED', 'CANCELLED']), organizerActive()));
   const uniqueEvents = new Map<number, typeof events.$inferSelect>();
   result.forEach(r => uniqueEvents.set(r.event.id, r.event));
   return Array.from(uniqueEvents.values());
@@ -215,7 +207,7 @@ export async function createEvent(data: typeof events.$inferInsert) {
 
 export async function getOrganizerEvents(organizerId: number, publishedOnly = false) {
   const condition = publishedOnly
-    ? and(eq(events.organizerId, organizerId), eq(events.status, 'PUBLISHED'))
+    ? and(eq(events.organizerId, organizerId), eq(events.status, 'PUBLISHED'), organizerActive())
     : eq(events.organizerId, organizerId);
   return await db.select().from(events).where(condition);
 }

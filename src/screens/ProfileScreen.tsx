@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Star, User, Heart, Activity, Shield, LogOut, Trash2, Settings, Clock, XCircle, Edit3, Smartphone, MonitorSmartphone, MessageSquare, LifeBuoy, Users, CalendarCheck } from 'lucide-react';
+import { Star, User, Heart, Activity, Shield, LogOut, Trash2, Settings, Clock, XCircle, Edit3, MonitorSmartphone, MessageSquare, LifeBuoy, Users, CalendarCheck } from 'lucide-react';
 import GamificationPanel from '../components/GamificationPanel';
 import { ProfileEditModal } from '../components/ProfileEditModal';
 import { useAppData } from '../lib/appData';
@@ -8,7 +8,7 @@ import { api, showToast } from '../lib/apiClient';
 import { confirmDialog, promptDialog } from '../lib/dialog';
 import { navigate } from '../lib/router';
 import { pNum } from '../lib/format';
-import { normalizeIranMobile, maskMobile } from '../lib/phone';
+import { maskMobile } from '../lib/phone';
 import { AccountSettings } from '../components/AccountSettings';
 import { SiteFooter } from '../components/SiteFooter';
 
@@ -45,27 +45,6 @@ export function ProfileScreen() {
     if (!ok) return;
     try {
       const res = await api<any>('/api/users/me/history', { method: 'DELETE' });
-      showToast(res.message, 'success');
-    } catch { /* toast shown */ }
-  };
-
-  // Attach a mobile number to an account without one, so the user can sign in by SMS.
-  const linkPhone = async () => {
-    const raw = await promptDialog({ title: 'اتصال شماره موبایل', message: 'با این شماره می‌توانید همیشه با پیامک وارد حسابتان شوید.', placeholder: '09123456789', confirmText: 'ارسال کد' });
-    if (!raw) return;
-    const phone = normalizeIranMobile(raw);
-    if (!phone) { showToast('شماره موبایل معتبر نیست.', 'error'); return; }
-    try {
-      const sent = await api<any>('/api/auth/otp/request', { body: { phone, purpose: 'LINK' } });
-      const code = await promptDialog({
-        title: 'کد تأیید',
-        message: `کد ارسال‌شده به ${sent.phone} را وارد کنید.${sent.devCode ? ` (محیط توسعه: ${sent.devCode})` : ''}`,
-        placeholder: '••••••',
-        confirmText: 'تأیید',
-      });
-      if (!code) return;
-      const res = await api<any>('/api/auth/phone/link', { body: { phone, code } });
-      setProfile(res.data);
       showToast(res.message, 'success');
     } catch { /* toast shown */ }
   };
@@ -176,12 +155,6 @@ export function ProfileScreen() {
         <h3 className="text-lg font-bold text-[#4C1D95] dark:text-gray-100 mb-4 flex items-center gap-2"><Shield className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" /> حریم خصوصی و داده‌های شما</h3>
         <p className="text-sm text-gray-600 dark:text-gray-400 mb-6 leading-relaxed">برای پیشنهادهای بهتر از علایق و رویدادهایی که دیده‌اید استفاده می‌کنیم. هر زمان بخواهید می‌توانید آن‌ها را تغییر دهید یا پاک کنید.</p>
         <div className="space-y-3">
-          {!profile.phone && (
-            <button onClick={linkPhone} className="w-full flex items-center gap-3 p-4 rounded-xl border border-teal-600/30 bg-teal-600/5 hover:border-teal-600/60 text-right">
-              <Smartphone className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" />
-              <span><span className="block font-bold text-gray-900 dark:text-gray-100">اتصال شماره موبایل</span><span className="text-xs text-gray-500">برای ورود با پیامک، دریافت بلیت با پیامک و پیدا کردن همراه</span></span>
-            </button>
-          )}
           {profile.phone && (
             <label className="w-full flex items-center gap-3 p-4 rounded-xl border border-gray-200 dark:border-white/10 cursor-pointer">
               <MessageSquare className="w-5 h-5 text-gray-500" />
@@ -217,11 +190,9 @@ export function ProfileScreen() {
           profile={profile as any}
           onClose={() => setEditing(false)}
           onSave={async (updatedData) => {
-            try {
-              const data = await api<any>(`/api/users/${profile.id}/profile`, { method: 'PUT', body: updatedData });
-              setProfile(data.data);
-              showToast('پروفایل با موفقیت بروزرسانی شد', 'success');
-            } catch { /* toast shown */ }
+            const data = await api<any>(`/api/users/${profile.id}/profile`, { method: 'PUT', body: updatedData });
+            setProfile(data.data);
+            showToast('پروفایل با موفقیت بروزرسانی شد', 'success');
           }}
         />
       )}

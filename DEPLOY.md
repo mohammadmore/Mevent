@@ -38,8 +38,9 @@
 
 - [ ] ساخت کاربر و پایگاه داده‌ی مخصوص برنامه با رمز قوی (فقط از localhost یا شبکه‌ی خصوصی قابل دسترس)
 - [ ] کاربر عادی برنامه (`SQL_USER`) دسترسی کامل روی همین پایگاه داده دارد (جدول‌ها هنگام بالا آمدن ساخته/به‌روزرسانی می‌شوند)
-- [ ] ساخت اولیه‌ی جدول‌ها، فقط بار اول:
-  `npx drizzle-kit push --config src/db/drizzle.config.ts`
+- [ ] ساخت اولیه‌ی جدول‌ها، فقط بار اول و روی پایگاه داده‌ی خالی: فایل `release/mevent-tables.sql` (ساخته‌ی `npm run release`) را با
+  phpPgAdmin یا `psql -d <db> -f release/mevent-tables.sql` وارد کنید. بقیه‌ی تغییرها را خود برنامه هنگام بالا آمدن می‌سازد
+- [ ] ⚠️ `drizzle-kit push` را روی پایگاه داده‌ی در حال کار اجرا نکنید؛ ایندکس‌هایی را که برنامه ساخته حذف می‌کند
 - [ ] یک بار `psql` با همان مشخصات بزنید و مطمئن شوید وصل می‌شود
 
 ## ۳. کد و ساخت (build)
@@ -67,17 +68,19 @@
 - [ ] `S3_ENDPOINT`، `S3_BUCKET`، `S3_ACCESS_KEY`، `S3_SECRET_KEY` (بدون آن عکس‌ها فقط روی دیسک سرور می‌مانند)
 - [ ] پیامک‌های اعلان: الگوی هر نوع (`KAVENEGAR_TEMPLATE_TICKET` و ... یا `SMSIR_TEMPLATE_*`). نوعی که الگو ندارد ارسال نمی‌شود
 - [ ] کلیدهای دوم پیامک (کاوه‌نگار و sms.ir هر دو) برای جابه‌جایی خودکار
-- [ ] `BACKUP_ENABLED=true`، `BACKUP_HOUR`، `BACKUP_KEEP_DAYS`، و در صورت نیاز `BACKUP_DIR` و `PG_DUMP_PATH`
+- [ ] `BACKUP_ENABLED=true`، `BACKUP_HOUR`، `BACKUP_KEEP_DAYS`، و در صورت نیاز `BACKUP_DIR` و `PG_DUMP_PATH`. بدون S3، پوشه‌ی `uploads/` هم هفته‌ای یک بار بسته می‌شود (`BACKUP_UPLOADS`)
 
 **اختیاری**
 - [ ] `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` برای اعلان روی گوشی (`npx web-push generate-vapid-keys`)
 - [ ] `MAP_TILE_URLS`، `MAP_TILE_ATTRIBUTION`، `MAPIR_API_KEY`
 - [ ] `CORS_ORIGINS` فقط اگر از دامنه‌ی دیگری به API وصل می‌شوید
+- [ ] `FRAME_ANCESTORS` فقط اگر سایت دیگری باید برنامه را داخل iframe نشان بدهد
 - [ ] `RATE_LIMIT_MULTIPLIER` (فقط برای تست بار؛ در production روی ۱)
 
 ## ۵. اجرا به‌صورت سرویس
 
 - [ ] اجرای `node dist/server.cjs` با systemd (یا مدیر پروسه‌ی دیگر): راه‌اندازی خودکار بعد از ری‌استارت سرور، `Restart=always`، خواندن `.env`
+- [ ] ⚠️ راه‌اندازی دوباره‌ی خودکار الزامی است: برنامه پس از خطای پیش‌بینی‌نشده، خطا را ثبت می‌کند و عمداً بسته می‌شود تا در وضعیت خراب ادامه ندهد (سی‌پنل/Passenger خودش دوباره اجرا می‌کند)
 - [ ] لاگ‌ها در journald یا فایل با چرخش (logrotate)
 - [ ] reverse proxy (مثلاً Nginx) روی ۸۰/۴۴۳ به پورت برنامه، با HTTPS و هدرهای `X-Forwarded-For` و `X-Forwarded-Proto`
 - [ ] تغییر مسیر ۸۰ به ۴۴۳ و فعال بودن فشرده‌سازی (برنامه خودش هم فشرده می‌کند)
@@ -116,6 +119,7 @@
 - [ ] اعلان روی گوشی (اگر VAPID تنظیم شده)
 - [ ] ثبت درخواست پشتیبانی و پاسخ مدیر
 - [ ] صفحه‌ی نقشه: کاشی‌ها بالا بیایند یا پیام و لینک‌های نشان/بلد دیده شود
+- [ ] `/robots.txt` و `/sitemap.xml` باز شوند و نشانی‌هایشان دامنه‌ی خودتان باشد
 - [ ] `GET /api/health` پاسخ ۲۰۰ بدهد
 
 ## ۹. نظارت، پشتیبان و امنیت

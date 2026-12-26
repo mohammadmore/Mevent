@@ -1,3 +1,4 @@
+import { Overlay } from './Overlay';
 import { motion } from 'motion/react';
 import { Choice, SlideGroup } from './Slide';
 import { VibePicker } from './VibeChips';
@@ -11,34 +12,34 @@ import { MoreHorizontal, X } from 'lucide-react';
 import LocationPicker from './LocationPicker';
 import { useToast } from './Toast';
 import readXlsxFile from 'read-excel-file/browser';
-import DatePicker from "react-multi-date-picker";
-import persian from "react-date-object/calendars/persian";
-import persian_fa from "react-date-object/locales/persian_fa";
-import TimePicker from "react-multi-date-picker/plugins/time_picker";
+import { DateTimeField } from './DateTimeField';
+import { ListInput, splitUrls } from './ListInput';
+import { jalaliToGregorian } from './JalaliCalendarPicker';
+import { useEscape } from '../lib/useEscape';
+import { uploadImage, uploadImages } from '../lib/upload';
+import { cleanUrl } from '../lib/links';
+import { parseTehran, tehranParts, toTehranInput } from '../lib/time';
+import { toLatinDigits } from '../lib/phone';
+import { pNum } from '../lib/format';
+import { advancedFields, basicFields, CINEMA_TAG, isCinemaEvent, type BasicField } from '../lib/eventFields';
+
+// The current Jalali year, for the examples and year choices below.
+const JALALI_YEAR = Number(toLatinDigits(new Intl.DateTimeFormat('fa-IR-u-ca-persian', { timeZone: 'Asia/Tehran', year: 'numeric' }).format(new Date())).replace(/\D/g, ''));
+const toNumber = (text: unknown) => Number(toLatinDigits(String(text ?? '')).replace(/[,٬\s]/g, '')) || 0;
+
+/** A time in an Excel cell: a date cell, or text in the Gregorian or Jalali calendar. Always Tehran time. */
+function readSheetTime(cell: unknown): string | null {
+  // Date cells have no zone; the library hands their clock time over as UTC.
+  if (cell instanceof Date) return parseTehran(cell.toISOString().slice(0, 16))?.toISOString() ?? null;
+  const text = toLatinDigits(String(cell ?? '')).trim();
+  const m = text.match(/^(1[34]\d\d)[/-](\d{1,2})[/-](\d{1,2})(?:[T ]+(\d{1,2}):(\d{2}))?$/);
+  if (!m) return parseTehran(text)?.toISOString() ?? null;
+  const [gy, gm, gd] = jalaliToGregorian(+m[1], +m[2], +m[3]);
+  const two = (n: number | string) => String(n).padStart(2, '0');
+  return parseTehran(`${gy}-${two(gm)}-${two(gd)}T${two(m[4] || 0)}:${m[5] || '00'}`)?.toISOString() ?? null;
+}
 
 
-const defaultAdvancedFieldsConfig = [
-  { name: 'dressCode', label: 'کد پوشش (Dress Code)', options: ["رسمی", "نیمه رسمی", "کژوال", "آزاد", "تم خاص"] },
-  { name: 'parking', label: 'وضعیت پارکینگ', options: ["پارکینگ اختصاصی رایگان", "پارکینگ اختصاصی پولی", "پارکینگ عمومی نزدیک", "پارکینگ خیابانی", "بدون پارکینگ"] },
-  { name: 'accessibility', label: 'امکانات برای توان‌یابان', options: ["ورودی رمپ دار", "آسانسور", "سرویس بهداشتی ویژه", "فضای مناسب ویلچر", "بدون امکانات ویژه"] },
-  { name: 'ageRestriction', label: 'محدودیت سنی', options: ["بدون محدودیت", "بالای ۱۸ سال", "بالای ۱۵ سال", "مخصوص کودکان", "مخصوص خانواده"] },
-  { name: 'foodAndDrink', label: 'پذیرایی و غذا', options: ["پذیرایی کامل", "میان وعده و نوشیدنی", "فقط نوشیدنی", "امکان خرید غذا در محل", "بدون پذیرایی"] },
-  { name: 'weatherPolicy', label: 'شرایط آب و هوایی', options: ["برگزاری در فضای بسته", "برگزاری در فضای باز", "در صورت بارندگی لغو/تعویق", "دارای سقف متحرک", "برگزاری تحت هر شرایطی"] },
-  { name: 'cancellationPolicy', label: 'قوانین لغو بلیت', options: ["غیرقابل لغو", "لغو تا ۴۸ ساعت قبل", "لغو تا ۲۴ ساعت قبل", "لغو با کسر جریمه", "لغو منعطف"] },
-  { name: 'itemsToBring', label: 'لوازم مورد نیاز', options: ["کارت شناسایی معتبر", "بلیت چاپ شده", "لپ‌تاپ/دفترچه یادداشت", "لباس گرم/مناسب", "نیازی به چیزی نیست"] },
-  { name: 'prohibitedItems', label: 'لوازم ممنوعه', options: ["همراه داشتن حیوانات خانگی", "دوربین عکاسی حرفه‌ای", "خوراکی و نوشیدنی از بیرون", "استعمال دخانیات", "سلاح سرد و گرم"] },
-  { name: 'scheduleDetails', label: 'جزئیات زمان‌بندی', options: ["شروع دقیق و بدون تاخیر", "دارای زمان تنفس", "پایان متغیر", "برنامه‌های جانبی پس از رویداد", "ورود در حین برنامه مجاز"] },
-  { name: 'speakersOrPerformers', label: 'سخنرانان / اجراکنندگان', options: ["یک سخنران/اجراکننده اصلی", "پنل گفتگوی چند نفره", "اجرای گروهی", "مهمانان ویژه", "بدون سخنران مشخص"] },
-  { name: 'networkingOpportunities', label: 'فرصت‌های شبکه‌سازی', options: ["زمان اختصاصی شبکه‌سازی", "گروه مجازی قبل از رویداد", "کافه/فضای استراحت مشترک", "بازی‌ها و فعالیت‌های گروهی", "بدون برنامه شبکه‌سازی"] },
-  { name: 'photographyPolicy', label: 'قوانین عکاسی', options: ["عکاسی آزاد است", "فقط با موبایل مجاز است", "عکاسی کاملا ممنوع است", "عکاس اختصاصی حضور دارد", "نیاز به مجوز قبلی"] },
-  { name: 'merchandise', label: 'فروش محصولات/مرچندایز', options: ["فروشگاه رسمی در محل", "فروش آنلاین با تحویل در محل", "غرفه‌های محصولات مرتبط", "هدایای رایگان (Swag)", "بدون فروش محصولات"] },
-  { name: 'wifiAvailability', label: 'وضعیت اینترنت (Wi-Fi)', options: ["اینترنت رایگان نامحدود", "اینترنت رایگان محدود", "اینترنت پولی", "مخصوص غرفه‌داران", "بدون دسترسی به اینترنت"] },
-  { name: 'restrooms', label: 'سرویس‌های بهداشتی', options: ["سرویس ایرانی و فرنگی", "فقط سرویس ایرانی", "فقط سرویس فرنگی", "سرویس ویژه توان‌یابان", "خارج از سالن اصلی"] },
-  { name: 'securityInfo', label: 'اطلاعات امنیتی', options: ["بازرسی در ورودی", "نیروهای حراست مستقر", "دوربین‌های مداربسته", "محیط کاملا امن و خانوادگی", "نیاز به ارائه کارت شناسایی"] },
-  { name: 'firstAid', label: 'کمک‌های اولیه', options: ["تیم پزشکی مستقر", "جعبه کمک‌های اولیه", "نزدیک به درمانگاه/بیمارستان", "آمبولانس مستقر", "بدون امکانات خاص"] },
-  { name: 'publicTransport', label: 'دسترسی با نقلیه عمومی', options: ["نزدیک ایستگاه مترو", "نزدیک ایستگاه اتوبوس/BRT", "دسترسی آسان با تاکسی", "خارج از محدوده طرح ترافیک", "دسترسی دشوار با نقلیه عمومی"] },
-  { name: 'accommodationOptions', label: 'امکانات اقامتی', options: ["هتل در نزدیکی محل", "خوابگاه/اقامتگاه هماهنگ شده", "امکان چادر زدن", "تخفیف ویژه برای هتل‌های همکار", "بدون امکانات اقامتی"] }
-];
 
 
 const cinemaAdvancedFieldsConfig = [
@@ -56,7 +57,7 @@ const cinemaAdvancedFieldsConfig = [
   { name: 'vfx', label: 'جلوه‌های ویژه (VFX)', options: ["دارد", "ندارد"] },
   { name: 'genre', label: 'ژانر فیلم', options: ["درام", "کمدی", "اکشن", "عاشقانه", "ترسناک", "علمی-تخیلی", "مستند", "انیمیشن", "سایر"] },
   { name: 'ageRating', label: 'رده سنی', options: ["مناسب برای همه", "بالای ۱۲ سال", "بالای ۱۵ سال", "بالای ۱۸ سال"] },
-  { name: 'productionYear', label: 'سال ساخت', options: ["۱۴۰۳", "۱۴۰۲", "۱۴۰۱", "۱۴۰۰", "قبل از ۱۴۰۰"] },
+  { name: 'productionYear', label: 'سال ساخت', options: [...[0, 1, 2, 3].map(n => pNum(JALALI_YEAR - n)), `قبل از ${pNum(JALALI_YEAR - 3)}`] },
   { name: 'duration', label: 'مدت زمان فیلم', options: ["کمتر از ۹۰ دقیقه", "۹۰ تا ۱۲۰ دقیقه", "بیشتر از ۱۲۰ دقیقه"] },
   { name: 'originalLanguage', label: 'زبان اصلی', options: ["فارسی", "انگلیسی", "فرانسوی", "سایر"] },
   { name: 'subtitles', label: 'وضعیت زیرنویس/دوبله', options: ["زیرنویس فارسی", "دوبله فارسی", "زبان اصلی بدون زیرنویس"] },
@@ -70,25 +71,27 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
   const { profile } = useAppData();
   const { addToast } = useToast();
   const [importMode, setImportMode] = useState<'single' | 'batch'>('single');
-  const [isForeignCurrency, setIsForeignCurrency] = useState(initialData?.currency && initialData.currency !== 'IRT' ? true : false);
+  const [isForeignCurrency, setIsForeignCurrency] = useState(['USD', 'EUR'].includes(initialData?.currency));
   const [loading, setLoading] = useState(false);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [galleryFiles, setGalleryFiles] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const excelInputRef = useRef<HTMLInputElement>(null);
+  const [batchCity, setBatchCity] = useState(profile?.city || '');
   const [excelFile, setExcelFile] = useState<File | null>(null);
-  const [batchResults, setBatchResults] = useState<{total: number, success: number, failed: number} | null>(null);
+  const [batchResults, setBatchResults] = useState<{ total: number; success: number; errors: string[] } | null>(null);
   const [showHelp, setShowHelp] = useState(false);
-  const [mainBranch, setMainBranch] = useState<'event' | 'cinema'>(initialData?.tags?.includes('سینما') ? 'cinema' : 'event');
-  const [location, setLocation] = useState<{lat: number, lng: number} | null>(initialData?.lat && initialData?.lng ? {lat: initialData.lat, lng: initialData.lng} : null);
+  const [mainBranch, setMainBranch] = useState<'event' | 'cinema'>(isCinemaEvent(initialData?.tags) ? 'cinema' : 'event');
+  const [location, setLocation] = useState<{lat: number, lng: number} | null>(initialData?.lat != null && initialData?.lng != null ? { lat: initialData.lat, lng: initialData.lng } : null);
   const [hubs, setHubs] = useState<any[]>([]);
   const [organizers, setOrganizers] = useState<any[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [bgIconsConfig, setBgIconsConfig] = useState<any[]>(defaultBackgroundIcons);
   const [showAllIcons, setShowAllIcons] = useState(false);
-  const [advancedFieldsConfig, setAdvancedFieldsConfig] = useState<any[]>(defaultAdvancedFieldsConfig);
-  const [basicFieldsConfig, setBasicFieldsConfig] = useState<any[]>([{"name":"poster","label":"پوستر رویداد","enabled":true},{"name":"category","label":"دسته‌بندی","enabled":true},{"name":"address","label":"محل برگزاری / لینک","enabled":true},{"name":"cost","label":"هزینه ثبت‌نام","enabled":true},{"name":"capacity","label":"ظرفیت رویداد","enabled":true}]);
+  const [advancedFieldsConfig, setAdvancedFieldsConfig] = useState<any[]>(() => advancedFields(null));
+  const [basicFieldsConfig, setBasicFieldsConfig] = useState<BasicField[]>(() => basicFields(null));
+  const field = (name: BasicField['name']) => basicFieldsConfig.find(f => f.name === name)!;
   const [selectedTags, setSelectedTags] = useState<string[]>(initialData?.tags || []);
   const [moods, setMoods] = useState<string[]>(initialData?.moods || []);
   const [tagSearch, setTagSearch] = useState("");
@@ -118,20 +121,14 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
         if (data.data?.event_bg_icons) {
           setBgIconsConfig(data.data.event_bg_icons);
         }
-        if (data.data?.event_basic_fields) {
-          setBasicFieldsConfig(data.data.event_basic_fields);
-        }
-        if (data.data?.event_advanced_fields) {
-          setAdvancedFieldsConfig(data.data.event_advanced_fields);
-        }
+        setBasicFieldsConfig(basicFields(data.data?.event_basic_fields));
+        setAdvancedFieldsConfig(advancedFields(data.data?.event_advanced_fields));
       })
       .catch(console.error);
   }, []);
-  const [sameDay, setSameDay] = useState(
-    initialData?.endTime && initialData?.startTime 
-      ? new Date(initialData.endTime).toISOString().slice(0,10) === new Date(initialData.startTime).toISOString().slice(0,10)
-      : true
-  );
+  // Times are Tehran wall-clock text ("2026-05-01T18:00"); the server reads a time without a zone the same way.
+  const initialStart = toTehranInput(initialData?.startTime);
+  const initialEnd = toTehranInput(initialData?.endTime);
   
   const [formData, setFormData] = useState({
     hubId: initialData?.hubId || '',
@@ -140,12 +137,14 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
     organizerId: initialData?.organizerId || dbUserId || '',
     coOrganizerIds: initialData?.coOrganizerIds || [],
     title: initialData?.title || '',
-    city: initialData?.city || 'تهران',
+    city: initialData?.city === 'نامشخص' ? '' : initialData?.city || profile?.city || '',
     description: initialData?.description || '',
-    startTime: initialData?.startTime ? new Date(initialData.startTime).toISOString().slice(0, 16) : '',
-    endTime: initialData?.endTime ? new Date(initialData.endTime).toISOString().slice(0, 16) : '',
+    startTime: initialStart,
+    endTime: initialEnd,
     address: initialData?.address || '',
-    cost: initialData?.cost || 0,
+    cost: String(initialData?.cost || 0),
+    capacity: String(initialData?.capacity ?? 100),
+    ticketUrl: initialData?.ticketUrl || '',
     bgIcon: initialData?.bgIcon || '',
     fuzzyTime: initialData?.fuzzyTime || '',
     website: initialData?.website || '',
@@ -157,6 +156,8 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
   });
 
   const [showAdvancedDetailsModal, setShowAdvancedDetailsModal] = useState(false);
+  useEscape(showAdvancedDetailsModal, () => setShowAdvancedDetailsModal(false));
+  useEscape(showAllIcons, () => setShowAllIcons(false));
 
   const initialFuzzyTimeParsed = useMemo(() => {
     try {
@@ -171,6 +172,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
     initialFuzzyTimeParsed?.type || (initialData?.fuzzyTime && !initialData?.fuzzyTime?.startsWith('{') ? 'custom' : 'none')
   );
   const [fuzzyYear, setFuzzyYear] = useState<string>(initialFuzzyTimeParsed?.year?.toString() || '');
+  const setYear = (text: string) => setFuzzyYear(toLatinDigits(text).replace(/\D/g, '').slice(0, 4));
   const [fuzzyValue, setFuzzyValue] = useState<string>(initialFuzzyTimeParsed?.value?.toString() || '');
 
   useEffect(() => {
@@ -180,13 +182,13 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
       // Allow manual edits via text input
     } else {
       if (fuzzyYear) {
-        let label = fuzzyYear;
+        let label = pNum(fuzzyYear);
         if (fuzzyType === 'season' && fuzzyValue) {
           const seasons = ['بهار', 'تابستان', 'پاییز', 'زمستان'];
-          label = `${seasons[parseInt(fuzzyValue) - 1]} ${fuzzyYear}`;
+          label = `${seasons[parseInt(fuzzyValue) - 1]} ${pNum(fuzzyYear)}`;
         } else if (fuzzyType === 'month' && fuzzyValue) {
           const months = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
-          label = `${months[parseInt(fuzzyValue) - 1]} ${fuzzyYear}`;
+          label = `${months[parseInt(fuzzyValue) - 1]} ${pNum(fuzzyYear)}`;
         }
         setFormData(prev => ({ 
           ...prev, 
@@ -222,19 +224,14 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
   const displayedIcons = showAllIcons ? sortedIcons : sortedIcons.slice(0, 7);
 
 
-  useEffect(() => {
-    // Keep date part of endTime synced if sameDay is true and startTime changes
-    if (sameDay && formData?.startTime) {
-      const startDate = formData.startTime.split('T')[0];
-      setFormData(prev => {
-        if (!prev.endTime) return { ...prev, endTime: `${startDate}T23:59` };
-        const timePart = prev.endTime.includes('T') ? prev.endTime.split('T')[1] : prev.endTime;
-        return { ...prev, endTime: `${startDate}T${timePart}` };
-      });
-    }
-  }, [formData?.startTime, sameDay]);
-  
-
+  // A new start moves an end on the same day along with it; an end the organizer put on another day stays.
+  const changeStart = (startTime: string) => setFormData(prev => {
+    const day = startTime.slice(0, 10);
+    let { endTime } = prev;
+    if (day && (!endTime || endTime.slice(0, 10) === prev.startTime.slice(0, 10))) endTime = `${day}T${endTime ? endTime.slice(11) : '23:59'}`;
+    if (day && endTime <= startTime) endTime = startTime < `${day}T23:59` ? `${day}T23:59` : '';
+    return { ...prev, startTime, endTime: day ? endTime : '' };
+  });
 
   const handleBatchSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -242,63 +239,40 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
     setLoading(true);
     setBatchResults(null);
     try {
-      const rows = await readXlsxFile(excelFile);
-      // Skip header row
-      const dataRows = rows.slice(1);
-      
-      let successCount = 0;
-      let failedCount = 0;
-
-      // Header map (example): Title, Description, StartTime, Address, Cost, Lat, Lng
-      for (const row of dataRows) {
+      const rows: any[][] = (await readXlsxFile(excelFile)) as any;
+      const errors: string[] = [];
+      let success = 0;
+      const dataRows = rows.slice(1).map((row, i) => ({ row, line: i + 2 })).filter(({ row }) => row.some(cell => cell !== null && cell !== ''));
+      // Columns: title, description, time, address, cost, lat, lng, city, capacity
+      for (const { row, line } of dataRows) {
+        const text = (i: number) => (row[i] === null || row[i] === undefined ? '' : String(row[i]).trim());
+        const startTime = readSheetTime(row[2]);
+        if (!text(0) || !startTime) {
+          errors.push(`ردیف ${pNum(line)}: ${text(0) ? 'زمان برگزاری خوانده نشد' : 'عنوان خالی است'}.`);
+          continue;
+        }
+        const lat = toNumber(row[5]);
+        const lng = toNumber(row[6]);
         try {
-          const title = row[0]?.toString();
-          const description = row[1]?.toString() || '';
-          let startTimeStr = row[2]?.toString();
-          
-          if (!title || !startTimeStr) {
-            failedCount++;
-            continue;
-          }
-          
-          // try to make startTime a valid date
-          let startTime = new Date(startTimeStr).toISOString();
-
-          const address = row[3]?.toString() || 'مکان نامشخص';
-          const cost = parseInt(row[4]?.toString() || '0', 10);
-          const lat = parseFloat(row[5]?.toString() || '35.6892');
-          const lng = parseFloat(row[6]?.toString() || '51.3890');
-
-          const res = await fetch('/api/events', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              title,
-              description,
+          await api('/api/events', {
+            silent: true,
+            body: {
+              title: text(0),
+              description: text(1),
               startTime,
-              cost: isNaN(cost) ? 0 : cost,
-              organizerId: dbUserId,
-              location: {
-                address,
-                lat: isNaN(lat) ? 35.6892 : lat,
-                lng: isNaN(lng) ? 51.3890 : lng,
-              }
-            }),
+              cost: text(4) || 0,
+              city: text(7) || batchCity.trim(),
+              ...(text(8) ? { capacity: text(8) } : {}),
+              // No coordinates is better than a wrong place on the map.
+              location: { address: text(3), lat: lat || null, lng: lng || null },
+            },
           });
-          if (res.ok) {
-            successCount++;
-          } else {
-            failedCount++;
-          }
-        } catch (err) {
-          console.error('Error processing row', row, err);
-          failedCount++;
+          success++;
+        } catch (err: any) {
+          errors.push(`ردیف ${pNum(line)}: ${err?.message || 'ثبت نشد.'}`);
         }
       }
-      setBatchResults({ total: dataRows.length, success: successCount, failed: failedCount });
-      if (successCount > 0) {
-        // Optional: wait a moment then call onSuccess, or let user dismiss
-      }
+      setBatchResults({ total: dataRows.length, success, errors });
     } catch (err) {
       console.error(err);
       addToast('خطا در خواندن فایل اکسل. لطفا فرمت فایل را بررسی کنید.', 'error');
@@ -310,81 +284,56 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!dbUserId) return;
+    const website = formData.website ? cleanUrl(formData.website) : '';
+    const ticketUrl = formData.ticketUrl ? cleanUrl(formData.ticketUrl) : '';
+    if (website === null || ticketUrl === null) {
+      addToast(website === null ? 'نشانی وب‌سایت درست نیست.' : 'نشانی صفحه خرید بلیت درست نیست.', 'error');
+      return;
+    }
+    if (isForeignCurrency && toNumber(formData.cost) > 0 && !ticketUrl) {
+      addToast('پرداخت ارزی در می‌ونت انجام نمی‌شود؛ نشانی صفحه خرید بلیت را وارد کنید.', 'error');
+      return;
+    }
     setLoading(true);
     try {
-      
-      let imageUrl = null;
-      if (imageFile) {
-        const uploadFormData = new FormData();
-        uploadFormData.append('file', imageFile);
-        const uploadRes = await fetch('/api/upload', {
-          method: 'POST',
-          body: uploadFormData,
+      let imageUrl = initialData?.imageUrl;
+      const galleryUrls = [...formData.galleryUrls];
+      try {
+        if (imageFile) imageUrl = await uploadImage(imageFile);
+        await uploadImages(galleryFiles, (url, file) => {
+          galleryUrls.push(url);
+          setFormData(prev => ({ ...prev, galleryUrls: [...prev.galleryUrls, url] }));
+          setGalleryFiles(prev => prev.filter(f => f !== file));
         });
-        const uploadData = await uploadRes.json();
-        imageUrl = uploadData.url;
-      }
-      
-      let newGalleryUrls = [...formData.galleryUrls];
-      if (galleryFiles.length > 0) {
-        for (const file of galleryFiles) {
-          const uploadFormData = new FormData();
-          uploadFormData.append('file', file);
-          const uploadRes = await fetch('/api/upload', {
-            method: 'POST',
-            body: uploadFormData,
-          });
-          const uploadData = await uploadRes.json();
-          if (uploadData.url) {
-            newGalleryUrls.push(uploadData.url);
-          }
-        }
+      } catch {
+        return; // the reason is on screen; nothing is saved without the pictures the organizer chose
       }
 
-      const res = await fetch(initialData ? `/api/events/${initialData.id}` : '/api/events', {
+      const { startTime, endTime, cost, currency, organizerId, coOrganizerIds, ...rest } = formData;
+      await api(initialData ? `/api/events/${initialData.id}` : '/api/events', {
         method: initialData ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...formData,
-          title: formData.title,
-          city: formData.city,
-          description: formData.description,
-          startTime: formData.startTime || null,
-          endTime: formData.endTime || null,
-          fuzzyTime: formData.fuzzyTime,
-          website: formData.website,
-          instagram: formData.instagram,
-          telegram: formData.telegram,
-          twitter: formData.twitter,
-          currency: formData.currency,
-          cost: Number(formData.cost),
-          organizerId: formData.organizerId || dbUserId,
-          coOrganizerIds: formData.coOrganizerIds,
-          imageUrl: imageUrl || initialData?.imageUrl,
-          hubIds: formData.hubIds,
-          galleryUrls: newGalleryUrls,
+        body: {
+          ...rest,
+          website,
+          ticketUrl,
+          // Times that were not touched are left out: the minutes shown here drop any seconds.
+          ...(startTime !== initialStart || !initialData ? { startTime: startTime || null } : {}),
+          ...(endTime !== initialEnd || !initialData ? { endTime: endTime || null } : {}),
+          ...(coOrganizer ? { ticketUrl: undefined } : { cost: toNumber(cost), currency, coOrganizerIds }),
+          ...(isAdmin && organizerId ? { organizerId } : {}),
+          capacity: toNumber(formData.capacity),
+          imageUrl,
+          galleryUrls,
           hubId: formData.hubIds.length > 0 ? formData.hubIds[0] : null,
           tags: selectedTags,
           moods,
-          bgIcon: formData.bgIcon,
-          location: {
-            address: formData.address,
-            lat: location ? location.lat : 35.6892,
-            lng: location ? location.lng : 51.3890,
-          }
-        }),
+          location: { address: formData.address, lat: location?.lat ?? null, lng: location?.lng ?? null },
+          address: undefined,
+        },
       });
-      if (res.ok) {
-        addToast(initialData ? 'رویداد با موفقیت ویرایش شد' : 'رویداد با موفقیت ایجاد شد', 'success');
-        setTimeout(() => onSuccess(), 1000);
-      } else {
-        const data = await res.json().catch(() => null);
-        addToast(data?.error || 'خطا در ثبت رویداد', 'error');
-      }
-    } catch (err) {
-      console.error(err);
-      addToast('ارتباط با سرور برقرار نشد.', 'error');
-    } finally {
+      addToast(initialData ? 'رویداد با موفقیت ویرایش شد' : 'رویداد با موفقیت ایجاد شد', 'success');
+      onSuccess();
+    } catch { /* the server's reason is shown by api() */ } finally {
       setLoading(false);
     }
   };
@@ -439,14 +388,22 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
               <ul className="text-xs text-blue-700 list-disc list-inside space-y-1 mb-3">
                 <li>ستون A: <strong>عنوان رویداد</strong> (الزامی)</li>
                 <li>ستون B: <strong>توضیحات</strong></li>
-                <li>ستون C: <strong>زمان برگزاری</strong> (فرمت: 2024-12-01T15:00) (الزامی)</li>
+                <li>ستون C: <strong>زمان برگزاری</strong> به وقت ایران، مثلا <span dir="ltr">{pNum(JALALI_YEAR)}/۰۷/۱۵ ۱۸:۰۰</span> یا <span dir="ltr">{tehranParts(new Date()).year}-10-07T18:00</span> (الزامی)</li>
                 <li>ستون D: <strong>آدرس مکان</strong></li>
                 <li>ستون E: <strong>هزینه (تومان)</strong> (عدد)</li>
                 <li>ستون F: <strong>عرض جغرافیایی (Lat)</strong> (اختیاری)</li>
                 <li>ستون G: <strong>طول جغرافیایی (Lng)</strong> (اختیاری)</li>
+                <li>ستون H: <strong>شهر</strong> (اگر خالی باشد، شهر پایین همین صفحه)</li>
+                <li>ستون I: <strong>ظرفیت</strong> (اگر خالی باشد، ۱۰۰ نفر)</li>
               </ul>
             </div>
           </div>
+
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+            شهر برگزاری
+            <input required value={batchCity} onChange={(e) => setBatchCity(e.target.value)} placeholder="مثلا: تهران"
+              className="mt-1 w-full px-3 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl outline-none bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white" />
+          </label>
 
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">فایل اکسل خود را انتخاب کنید</label>
@@ -486,10 +443,15 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
             <div className="glass-soft border border-gray-300 dark:border-white/20 rounded-xl p-4 text-sm">
               <h4 className="font-bold text-gray-900 dark:text-gray-100 mb-2">نتیجه ورود گروهی:</h4>
               <div className="flex gap-4">
-                <span className="text-gray-700 dark:text-gray-300">تعداد کل: <strong>{batchResults.total}</strong></span>
-                <span className="text-green-600">موفق: <strong>{batchResults.success}</strong></span>
-                <span className="text-red-600">ناموفق: <strong>{batchResults.failed}</strong></span>
+                <span className="text-gray-700 dark:text-gray-300">تعداد کل: <strong>{pNum(batchResults.total)}</strong></span>
+                <span className="text-green-600">موفق: <strong>{pNum(batchResults.success)}</strong></span>
+                <span className="text-red-600">ناموفق: <strong>{pNum(batchResults.errors.length)}</strong></span>
               </div>
+              {batchResults.errors.length > 0 && (
+                <ul className="mt-3 space-y-1 text-xs text-red-700 dark:text-red-300 max-h-40 overflow-y-auto">
+                  {batchResults.errors.map(e => <li key={e}>{e}</li>)}
+                </ul>
+              )}
               {batchResults.success > 0 && (
                 <button 
                   type="button"
@@ -532,7 +494,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
                 name="mainBranch" 
                 value="event"
                 checked={mainBranch === 'event'}
-                onChange={() => setMainBranch('event')}
+                onChange={() => { setMainBranch('event'); setSelectedTags(selectedTags.filter(t => !isCinemaEvent([t]))); }}
                 className="w-4 h-4 text-teal-600 focus:ring-teal-500"
               />
               <span className="text-sm font-medium text-gray-800 dark:text-gray-200">رویداد معمولی</span>
@@ -545,8 +507,8 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
                 checked={mainBranch === 'cinema'}
                 onChange={() => {
                   setMainBranch('cinema');
-                  if (!selectedTags.includes('سینما')) {
-                    setSelectedTags([...selectedTags, 'سینما']);
+                  if (!isCinemaEvent(selectedTags)) {
+                    setSelectedTags([...selectedTags, CINEMA_TAG]);
                   }
                 }}
                 className="w-4 h-4 text-teal-600 focus:ring-teal-500"
@@ -556,8 +518,8 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
           </div>
         </div>
       )}
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">تصویر رویداد (اختیاری)</label>
+      {field('poster').enabled && <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">{field('poster').label} (اختیاری)</label>
         <div 
           className="border-2 border-dashed border-gray-300 dark:border-white/20 rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 dark:bg-[#1f1f23] transition-colors"
           onClick={() => fileInputRef.current?.click()}
@@ -582,7 +544,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
             }}
           />
         </div>
-      </div>
+      </div>}
 
       <div>
         
@@ -635,65 +597,8 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
         <div>
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">زمان رویداد</label>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-3">
-             <div className="relative">
-                 <label className="block text-xs text-gray-500 mb-1">شروع (اختیاری)</label>
-                 <DatePicker
-                   format="YYYY/MM/DD HH:mm"
-                   calendar={persian}
-                   locale={persian_fa}
-                   calendarPosition="bottom-right"
-                   value={formData.startTime ? new Date(formData.startTime) : null}
-                   disabled={fuzzyType !== 'none'}
-                   plugins={[
-                     <TimePicker position="bottom" />
-                   ]}
-                   onChange={(dateObject: any) => {
-                     setFormData({ ...formData, startTime: dateObject ? dateObject.toDate().toISOString() : '' });
-                   }}
-                   render={(value, openCalendar) => (
-                     <input
-                       readOnly
-                       disabled={fuzzyType !== 'none'}
-                       onClick={fuzzyType === 'none' ? openCalendar : undefined}
-                       value={value}
-                       className={`w-full pl-3 pr-10 py-2.5 border-2 rounded-xl focus:outline-none transition-all text-right font-sans ${fuzzyType !== 'none' ? 'glass-soft border-gray-200 dark:border-white/5 text-gray-400 cursor-not-allowed' : 'border-teal-600/20 dark:border-[#8B5CF6]/20 focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] focus:border-teal-600 dark:border-[#A78BFA] bg-teal-600/10 dark:bg-[#8B5CF6]/10 cursor-pointer text-gray-900 dark:text-white'}`}
-                       dir="rtl"
-                       placeholder="انتخاب تاریخ و ساعت"
-                     />
-                   )}
-                 />
-                 <Clock className="absolute right-3 top-9 w-5 h-5 text-gray-600 dark:text-gray-400 pointer-events-none" />
-             </div>
-             
-             <div className="relative">
-                 <label className="block text-xs text-gray-500 mb-1">پایان (اختیاری)</label>
-                 <DatePicker
-                   format="YYYY/MM/DD HH:mm"
-                   calendar={persian}
-                   locale={persian_fa}
-                   calendarPosition="bottom-right"
-                   value={formData.endTime ? new Date(formData.endTime) : null}
-                   disabled={fuzzyType !== 'none'}
-                   plugins={[
-                     <TimePicker position="bottom" />
-                   ]}
-                   onChange={(dateObject: any) => {
-                     setFormData({ ...formData, endTime: dateObject ? dateObject.toDate().toISOString() : '' });
-                   }}
-                   render={(value, openCalendar) => (
-                     <input
-                       readOnly
-                       disabled={fuzzyType !== 'none'}
-                       onClick={fuzzyType === 'none' ? openCalendar : undefined}
-                       value={value}
-                       className={`w-full pl-3 pr-10 py-2.5 border-2 rounded-xl focus:outline-none transition-all text-right font-sans ${fuzzyType !== 'none' ? 'glass-soft border-gray-200 dark:border-white/5 text-gray-400 cursor-not-allowed' : 'border-teal-600/20 dark:border-[#8B5CF6]/20 focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] focus:border-teal-600 dark:border-[#A78BFA] bg-teal-600/10 dark:bg-[#8B5CF6]/10 cursor-pointer text-gray-900 dark:text-white'}`}
-                       dir="rtl"
-                       placeholder="انتخاب تاریخ و ساعت"
-                     />
-                   )}
-                 />
-                 <Clock className="absolute right-3 top-9 w-5 h-5 text-gray-600 dark:text-gray-400 pointer-events-none" />
-             </div>
+            <DateTimeField label="شروع به وقت ایران (اختیاری)" value={formData.startTime} disabled={fuzzyType !== 'none'} onChange={changeStart} />
+            <DateTimeField label="پایان (اختیاری)" value={formData.endTime} disabled={fuzzyType !== 'none'} onChange={(endTime) => setFormData({ ...formData, endTime })} />
           </div>
           
           <div className="mb-4">
@@ -729,10 +634,12 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
 
                <div className="flex gap-3">
                  <input
-                     type="number"
-                     placeholder="سال (مثلا ۱۴۰۳)"
+                     type="text"
+                     inputMode="numeric"
+                     aria-label="سال"
+                     placeholder={`سال (مثلا ${pNum(JALALI_YEAR)})`}
                      value={fuzzyYear}
-                     onChange={(e) => setFuzzyYear(e.target.value)}
+                     onChange={(e) => setYear(e.target.value)}
                      className="w-1/2 px-3 py-2 border border-teal-200 dark:border-white/20 rounded-xl focus:ring-2 focus:ring-teal-500 bg-white dark:bg-black/20 text-gray-900 dark:text-white"
                    />
                  
@@ -768,8 +675,8 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
         </div>
       </div>
 
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">آدرس</label>
+      {field('address').enabled && <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">{field('address').label}</label>
         <div className="relative mb-3">
           <input
             required
@@ -783,13 +690,17 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
         </div>
         <label className="block text-sm font-medium text-gray-700 mb-1">موقعیت روی نقشه</label>
         <LocationPicker value={location} onChange={setLocation} />
-      </div>
+        {location
+          ? <button type="button" onClick={() => setLocation(null)} className="mt-1 text-xs text-red-600 dark:text-red-400 underline">برداشتن نقطه از نقشه</button>
+          : <p className="mt-1 text-xs text-gray-500">اگر نقطه‌ای انتخاب نکنید، رویداد روی نقشه نشان داده نمی‌شود.</p>}
+      </div>}
       </>)}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">وب‌سایت</label>
           <input
-            type="url"
+            type="text"
+            inputMode="url"
             dir="ltr"
             className="w-full px-3 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] outline-none transition-all text-left bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white"
             value={formData.website}
@@ -834,8 +745,8 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
       <p className="text-xs text-gray-500 mt-1 mb-4">اگر این موارد را خالی بگذارید، شبکه‌های اجتماعی برگزارکننده در صفحه رویداد نمایش داده می‌شود.</p>
 
       {!coOrganizer && (<>
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">برگزارکننده اصلی (اجباری)</label>
+      {isAdmin && <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">برگزارکننده اصلی</label>
         <div className="relative mb-3">
           <select
             className="w-full pl-3 pr-10 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] focus:border-teal-600 dark:border-[#A78BFA] outline-none transition-all appearance-none bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white"
@@ -848,7 +759,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
             ))}
           </select>
         </div>
-      </div>
+      </div>}
       
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">همکاران برگزارکننده (اختیاری - چند مورد با نگه داشتن Ctrl)</label>
@@ -862,7 +773,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
               setFormData({ ...formData, coOrganizerIds: options });
             }}
           >
-            {organizers.map(org => (
+            {organizers.filter(org => org.id !== formData.organizerId).map(org => (
               <option key={org.id} value={org.id}>{org.name}</option>
             ))}
           </select>
@@ -890,17 +801,15 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">گالری تصاویر رویداد (لینک‌ها را با کاما جدا کنید)</label>
+        <label className="block text-sm font-medium text-gray-700 mb-1">گالری تصاویر رویداد (هر لینک در یک خط)</label>
         <div className="relative mb-3">
-          <textarea
+          <ListInput
             rows={3}
+            split={splitUrls}
             className="w-full px-3 py-2 border border-gray-300 dark:border-white/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] focus:border-teal-600 dark:border-[#A78BFA] outline-none transition-all resize-none"
             placeholder="لینک تصاویر گالری را وارد کنید..."
-            value={formData.galleryUrls.join(', ')}
-            onChange={(e) => {
-              const urls = e.target.value.split(',').map(s => s.trim()).filter(Boolean);
-              setFormData({ ...formData, galleryUrls: urls });
-            }}
+            value={formData.galleryUrls}
+            onChange={(galleryUrls) => setFormData({ ...formData, galleryUrls })}
           />
         </div>
         <div 
@@ -908,7 +817,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
           onClick={() => galleryInputRef.current?.click()}
         >
           {galleryFiles.length > 0 ? (
-            <div className="text-sm text-teal-600 dark:text-[#C4B5FD] font-medium">{galleryFiles.length} تصویر انتخاب شده</div>
+            <div className="text-sm text-teal-600 dark:text-[#C4B5FD] font-medium">{pNum(galleryFiles.length)} تصویر انتخاب شده</div>
           ) : (
             <>
               <ImageIcon className="w-8 h-8 text-gray-400 mb-2" />
@@ -932,8 +841,8 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
 
       
       
-      <div className="relative">
-        <label className="block text-sm font-medium text-gray-700 mb-1">دسته‌بندی‌ها (تایپ کنید و انتخاب کنید)</label>
+      {field('category').enabled && <div className="relative">
+        <label className="block text-sm font-medium text-gray-700 mb-1">{field('category').label} (تایپ کنید و انتخاب کنید)</label>
         <div 
           className="relative mb-3 flex flex-wrap gap-2 p-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white"
           onClick={() => setShowTagDropdown(true)}
@@ -987,7 +896,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
             )}
           </div>
         )}
-      </div>
+      </div>}
 
       <VibePicker value={moods} onChange={setMoods} />
       
@@ -1027,11 +936,11 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
         </div>
         
         {showAllIcons && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={() => setShowAllIcons(false)}>
+          <Overlay className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={() => setShowAllIcons(false)}>
             <div className="glass-strong rounded-2xl p-6 w-full max-w-3xl max-h-[80vh] overflow-y-auto shadow-xl" onClick={e => e.stopPropagation()}>
               <div className="flex justify-between items-center mb-6">
                 <h3 className="text-xl font-bold text-[#4C1D95] dark:text-gray-100">همه آیکون‌ها</h3>
-                <button onClick={() => setShowAllIcons(false)} className="text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">
+                <button type="button" aria-label="بستن" onClick={() => setShowAllIcons(false)} className="text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">
                   <X className="w-6 h-6" />
                 </button>
               </div>
@@ -1057,22 +966,22 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
                 })}
               </div>
             </div>
-          </div>
+          </Overlay>
         )}
         <p className="text-xs text-gray-500 mt-2">این آیکون به صورت واترمارک محو در پس‌زمینه کارت رویداد نمایش داده می‌شود.</p>
       </div>
 
       {mainBranch !== 'cinema' && !coOrganizer && (<>
-<div>
+{field('cost').enabled && <div>
         <div className="flex justify-between items-center mb-1">
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">هزینه رویداد (۰ برای رایگان)</label>
+          <label htmlFor="event-cost" className="block text-sm font-medium text-gray-700 dark:text-gray-300">{field('cost').label} ({isForeignCurrency ? '' : 'تومان، '}۰ برای رایگان)</label>
           <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400 cursor-pointer">
             <input 
               type="checkbox" 
               checked={isForeignCurrency} 
               onChange={(e) => {
                 setIsForeignCurrency(e.target.checked);
-                if (!e.target.checked) setFormData({ ...formData, currency: 'IRT' });
+                setFormData({ ...formData, currency: e.target.checked ? 'USD' : 'IRT' });
               }}
               className="rounded text-teal-600 focus:ring-teal-500" 
             />
@@ -1082,13 +991,14 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
         <div className="flex gap-2">
           <div className="relative flex-1">
             <input
-              type="number"
-              min="0"
+              id="event-cost"
+              type="text"
+              inputMode="numeric"
               className="w-full pl-3 pr-10 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] focus:border-teal-600 dark:border-[#A78BFA] outline-none transition-all text-left bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white"
               dir="ltr"
               placeholder="0 برای رایگان"
               value={formData.cost}
-              onChange={(e) => setFormData({ ...formData, cost: Number(e.target.value) })}
+              onChange={(e) => setFormData({ ...formData, cost: toLatinDigits(e.target.value).replace(/\D/g, '') })}
             />
             <CreditCard className="absolute right-3 top-2.5 w-5 h-5 text-gray-600 dark:text-gray-400" />
           </div>
@@ -1100,17 +1010,31 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
             >
               <option value="USD">دلار (USD)</option>
               <option value="EUR">یورو (EUR)</option>
-              <option value="AED">درهم (AED)</option>
-              <option value="GBP">پوند (GBP)</option>
-              <option value="TRY">لیر (TRY)</option>
             </select>
           )}
         </div>
-        {Number(formData.cost) > 0 && profile && profile.role !== 'ADMIN' && (profile as any).kycStatus !== 'VERIFIED' && (
+        {!isForeignCurrency && toNumber(formData.cost) > 0 && <p className="text-xs text-gray-500 mt-1">{pNum(toNumber(formData.cost).toLocaleString('en-US'))} تومان</p>}
+        {(toNumber(formData.cost) > 0 || formData.ticketUrl) && (
+          <label className="block mt-3 text-sm font-medium text-gray-700 dark:text-gray-300">
+            نشانی خرید بلیت در سایت دیگر {isForeignCurrency ? '(لازم؛ پرداخت ارزی در می‌ونت انجام نمی‌شود)' : '(اختیاری؛ اگر خالی باشد، بلیت در می‌ونت فروخته می‌شود)'}
+            <input type="text" inputMode="url" dir="ltr" value={formData.ticketUrl} placeholder="https://..."
+              onChange={(e) => setFormData({ ...formData, ticketUrl: e.target.value })}
+              className="mt-1 w-full px-3 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl outline-none text-left bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white" />
+          </label>
+        )}
+        {toNumber(formData.cost) > 0 && profile && profile.role !== 'ADMIN' && (profile as any).kycStatus !== 'VERIFIED' && (
           <p className="text-xs text-amber-700 dark:text-amber-300 mt-2">برای فروش بلیت پولی، ابتدا احراز هویت برگزارکننده را در پنل برگزارکننده کامل کنید.</p>
         )}
-      </div>
+      </div>}
       </>)}
+      {mainBranch !== 'cinema' && field('capacity').enabled && (
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+          {field('capacity').label} (نفر)
+          <input required type="text" inputMode="numeric" dir="ltr" value={formData.capacity}
+            onChange={(e) => setFormData({ ...formData, capacity: toLatinDigits(e.target.value).replace(/\D/g, '') })}
+            className="mt-1 w-full px-3 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl outline-none text-left bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white" />
+        </label>
+      )}
       <div className="pt-2">
         <button
           type="button"
@@ -1125,7 +1049,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
       </div>
 
       
-      {selectedTags.includes('سینما') && (
+      {isCinemaEvent(selectedTags) && (
         <div className="glass-soft p-5 rounded-2xl border border-teal-200 dark:border-teal-900/50 mt-6 shadow-sm">
           <h3 className="font-bold text-teal-800 dark:text-[#C4B5FD] mb-2 flex items-center gap-2">
             <Ticket className="w-5 h-5" />
@@ -1151,7 +1075,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
                 {cinema.address && <p className="text-xs text-gray-500 mb-4">{cinema.address}</p>}
                 
                 <div className="flex flex-wrap gap-2 mb-4">
-                  {cinema.showtimes.map((st: any, sIdx: number) => (
+                  {(cinema.showtimes || []).map((st: any, sIdx: number) => (
                     <div key={sIdx} className="glass-soft px-3 py-1.5 rounded-lg flex items-center gap-2 text-xs border border-gray-200 dark:border-white/5">
                       <span className="text-gray-600 dark:text-gray-400">{st.date}</span>
                       <strong className="text-teal-700 dark:text-[#C4B5FD]">{st.time}</strong>
@@ -1188,6 +1112,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
                     onClick={() => {
                       if (!newShowtimeDate || !newShowtimeTime) return;
                       const newCinemas = [...((formData.advancedDetails as any).cinemas || [])];
+                      newCinemas[cIdx] = { ...newCinemas[cIdx], showtimes: [...(newCinemas[cIdx].showtimes || [])] };
                       newCinemas[cIdx].showtimes.push({ date: newShowtimeDate, time: newShowtimeTime, ticketUrl: newShowtimeTicketUrl });
                       setFormData({...formData, advancedDetails: { ...formData.advancedDetails, cinemas: newCinemas }});
                       setNewShowtimeDate(''); setNewShowtimeTime(''); setNewShowtimeTicketUrl('');
@@ -1256,7 +1181,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
       </div>
 
       {showAdvancedDetailsModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setShowAdvancedDetailsModal(false)}>
+        <Overlay className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setShowAdvancedDetailsModal(false)}>
           <div 
             className="w-full max-w-2xl glass-strong rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
             onClick={(e) => e.stopPropagation()}
@@ -1323,7 +1248,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
                     {hasFeature === true && (
                       <div className="mt-3 pr-2 sm:pr-4 border-r-2 border-teal-600/30 dark:border-[#8B5CF6]/30 space-y-3">
                         <div className="flex flex-wrap gap-2">
-                          {field.options.map(opt => (
+                          {(field.options || []).map(opt => (
                             <label key={opt} className={`flex items-center gap-1.5 text-xs sm:text-sm px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors ${option === opt ? 'bg-teal-100 dark:bg-[#8B5CF6]/20 text-teal-800 dark:text-[#C4B5FD] font-bold border border-teal-200 dark:border-[#8B5CF6]/30' : 'glass border text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5'}`}>
                               <input 
                                 type="radio" 
@@ -1378,7 +1303,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
               </button>
             </div>
           </div>
-        </div>
+        </Overlay>
       )}
 
     </form>

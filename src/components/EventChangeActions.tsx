@@ -2,34 +2,34 @@ import React, { useState } from 'react';
 import { CalendarClock, Ban, X } from 'lucide-react';
 import { api, showToast } from '../lib/apiClient';
 import { pNum, formatToman } from '../lib/format';
+import { isEventOver, parseTehran, toTehranInput } from '../lib/time';
+import { DateTimeField } from './DateTimeField';
 import { Event } from '../types';
 
 // Organizer actions for an event people already signed up for: reschedule or cancel.
 // Both notify every ticket holder and RSVP (in-app, push and SMS).
 
-const isoLocal = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-
 export function EventChangeActions({ event, onChanged }: { event: Event; onChanged: () => void }) {
   const [mode, setMode] = useState<'postpone' | 'cancel' | null>(null);
-  const [start, setStart] = useState(() => isoLocal(new Date(Date.now() + 7 * 86400000)));
+  const [start, setStart] = useState(() => toTehranInput(new Date(Math.max(Date.now(), new Date(event.startTime || 0).getTime()) + 7 * 86400000)));
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
 
   if ((event as any).status === 'CANCELLED') {
     return <p className="text-sm text-red-600 bg-red-50 dark:bg-red-500/10 rounded-xl px-4 py-3">این رویداد لغو شده است{(event as any).cancelReason ? `: ${(event as any).cancelReason}` : ''}.</p>;
   }
-  const ended = event.startTime && new Date((event as any).endTime || event.startTime).getTime() < Date.now();
-  if (ended) return null;
+  if (isEventOver(event)) return null;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (mode === 'postpone' && !start) return showToast('زمان تازه را انتخاب کنید.', 'error');
     setBusy(true);
     try {
       if (mode === 'cancel') {
         const res = await api<any>(`/api/organizer/events/${event.id}/cancel`, { body: { reason } });
         showToast(`رویداد لغو شد. ${pNum(res.data.notified)} نفر باخبر شدند${res.data.refundTotal ? `؛ ${formatToman(res.data.refundTotal)} در صف بازپرداخت است` : ''}.`, 'success');
       } else {
-        const res = await api<any>(`/api/organizer/events/${event.id}/postpone`, { body: { startTime: new Date(start).toISOString(), reason } });
+        const res = await api<any>(`/api/organizer/events/${event.id}/postpone`, { body: { startTime: parseTehran(start)!.toISOString(), reason } });
         showToast(`زمان جدید ثبت شد و ${pNum(res.data.notified)} نفر باخبر شدند.`, 'success');
       }
       setMode(null);
@@ -51,8 +51,7 @@ export function EventChangeActions({ event, onChanged }: { event: Event; onChang
           <button type="button" onClick={() => setMode(null)} aria-label="بستن" className="absolute left-3 top-3 text-gray-400"><X className="w-4 h-4" /></button>
           <p className="font-bold text-sm">{mode === 'cancel' ? 'لغو رویداد' : 'تغییر زمان رویداد'}</p>
           {mode === 'postpone' && (
-            <label className="block"><span className="block text-xs text-gray-500 mb-1">زمان جدید شروع</span>
-              <input type="datetime-local" required value={start} onChange={(e) => setStart(e.target.value)} className="w-full px-3 py-2 rounded-lg border glass text-sm" dir="ltr" /></label>
+            <DateTimeField label="زمان جدید شروع، به وقت ایران" value={start} onChange={setStart} />
           )}
           <label className="block"><span className="block text-xs text-gray-500 mb-1">{mode === 'cancel' ? 'دلیل لغو (برای شرکت‌کنندگان ارسال می‌شود)' : 'توضیح (اختیاری)'}</span>
             <textarea required={mode === 'cancel'} minLength={mode === 'cancel' ? 5 : 0} value={reason} onChange={(e) => setReason(e.target.value)} rows={2} className="w-full px-3 py-2 rounded-lg border glass text-sm" /></label>

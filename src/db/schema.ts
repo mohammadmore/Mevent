@@ -3,7 +3,7 @@ import { integer, pgTable, serial, text, timestamp, doublePrecision, jsonb, bool
 
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
-  uid: text('uid').notNull().unique(), // stable account key: "phone:+98..." (older rows may hold another provider's id)
+  uid: text('uid').notNull().unique(), // stable account key; never derived from something that can change hands (older rows: "phone:+98...")
   name: text('name').notNull(),
   city: text('city').notNull().default('تهران'),
   email: text('email'),
@@ -53,6 +53,10 @@ export const hubs = pgTable('hubs', {
   type: text('type').notNull(),
   imageUrl: text('image_url'),
   followersCount: integer('followers_count').default(0).notNull(),
+  /** Part of a private group's link (type «خصوصی»): only members and people with the link see it. */
+  joinKey: text('join_key'),
+  /** PENDING (a new public group, before review) | PUBLISHED | REJECTED | HIDDEN (after a report) */
+  status: text('status').default('PUBLISHED').notNull(),
   createdAt: timestamp('created_at').defaultNow(),
 });
 
@@ -105,10 +109,14 @@ export const interactions = pgTable('interactions', {
   type: text('type').notNull(),
   metadata: jsonb('metadata'),
   createdAt: timestamp('created_at').defaultNow(),
-});
+}, (t) => [
+  // One row per person, event and kind.
+  uniqueIndex('uq_interactions').on(t.userId, t.eventId, t.type),
+  index('idx_interactions_event_type').on(t.eventId, t.type),
+]);
 
 // One checkout = one order (1 or 2 tickets). Payment state lives on the order.
-// status: PENDING | PAID | FAILED | EXPIRED | CANCELLED | REFUND_REQUESTED | REFUNDED
+// status: PENDING | VERIFYING (paid or not is unknown: the gateway did not answer) | PAID | FAILED | EXPIRED | CANCELLED | REFUND_REQUESTED | REFUNDED
 export const orders = pgTable('orders', {
   id: serial('id').primaryKey(),
   userId: integer('user_id').references(() => users.id).notNull(),
@@ -127,7 +135,10 @@ export const orders = pgTable('orders', {
   couponId: integer('coupon_id'),
   couponDiscount: integer('coupon_discount').default(0).notNull(),
   createdAt: timestamp('created_at').defaultNow(),
-}, (t) => [index('idx_orders_authority').on(t.authority)]);
+}, (t) => [
+  index('idx_orders_authority').on(t.authority), index('idx_orders_status_expires').on(t.status, t.expiresAt),
+  index('idx_orders_user').on(t.userId), index('idx_orders_event').on(t.eventId),
+]);
 
 // status: PENDING_PAYMENT | ACTIVE | USED | CANCELLED
 export const tickets = pgTable('tickets', {
@@ -143,11 +154,11 @@ export const tickets = pgTable('tickets', {
   holderLabel: text('holder_label'),
   usedAt: timestamp('used_at'),
   cancelledAt: timestamp('cancelled_at'),
-  /** Set when the ticket was given to this holder by someone else (it then cannot be refunded). */
+  /** Set when the ticket was given to this holder by someone else (a refund still goes to whoever paid). */
   transferredFromId: integer('transferred_from_id'),
   transferredAt: timestamp('transferred_at'),
   createdAt: timestamp('created_at').defaultNow(),
-});
+}, (t) => [index('idx_tickets_event_id').on(t.eventId), index('idx_tickets_user').on(t.userId), index('idx_tickets_order').on(t.orderId)]);
 
 export const usersRelations = relations(users, ({ many }) => ({
   hubs: many(hubs),
@@ -253,30 +264,6 @@ export const flows = pgTable('flows', {
   createdById: integer('created_by_id'),
   status: text('status').default('PUBLISHED').notNull(),
   createdAt: timestamp('created_at').defaultNow(),
-});
-
-export const movies = pgTable('movies', {
-  id: serial('id').primaryKey(),
-  title: text('title').notNull(),
-  city: text('city').notNull().default('تهران'),
-  description: text('description'),
-  trailerUrl: text('trailer_url'),
-  coverImage: text('cover_image'),
-  durationMinutes: integer('duration_minutes'),
-  tags: jsonb('tags').default('[]'),
-  status: text('status').default('PUBLISHED').notNull(),
-  createdAt: timestamp('created_at').defaultNow(),
-});
-
-export const showtimes = pgTable('showtimes', {
-  id: serial('id').primaryKey(),
-  movieId: integer('movie_id').references(() => movies.id).notNull(),
-  placeId: integer('place_id').references(() => places.id).notNull(),
-  startTime: timestamp('start_time').notNull(),
-  endTime: timestamp('end_time'),
-  price: integer('price').default(0).notNull(),
-  capacity: integer('capacity'),
-  ticketsSold: integer('tickets_sold').default(0),
 });
 
 export const vibes = pgTable('vibes', {
@@ -463,7 +450,7 @@ export const refunds = pgTable('refunds', {
   paidAt: timestamp('paid_at'),
   paidById: integer('paid_by_id'),
   createdAt: timestamp('created_at').defaultNow(),
-}, (t) => [index('idx_refunds_status_event').on(t.status, t.eventId)]);
+}, (t) => [index('idx_refunds_status_event').on(t.status, t.eventId), index('idx_refunds_order').on(t.orderId), index('idx_refunds_user').on(t.userId)]);
 
 // Waiting list for full events. When seats free up, the next person gets an offer: the seats are
 // held for them until offer_expires_at. status: WAITING | OFFERED | CONVERTED | EXPIRED | CANCELLED
@@ -528,7 +515,7 @@ export const supportMessages = pgTable('support_messages', {
   createdAt: timestamp('created_at').defaultNow(),
 });
 
-// Database backups. kind: SCHEDULED (at most one per day, see day) | MANUAL
+// Backups. kind: SCHEDULED (database, at most one per day, see day) | MANUAL (database) | FILES (uploads kept on this server)
 // status: RUNNING | DONE | FAILED; location: s3 | local
 export const backups = pgTable('backups', {
   id: serial('id').primaryKey(),
@@ -622,3 +609,15 @@ export const auditLog = pgTable('audit_log', {
   details: jsonb('details'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (t) => [index('idx_audit_created').on(t.createdAt)]);
+
+// Every file people upload, so that ones nothing refers to can be removed and each person has a fair
+// share of the disk. Files from before this table existed have no row and are never removed.
+export const uploads = pgTable('uploads', {
+  name: text('name').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+  isPrivate: boolean('is_private').default(false).notNull(),
+  size: integer('size').notNull(),
+  /** When the file was last seen in use. */
+  checkedAt: timestamp('checked_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (t) => [index('idx_uploads_user').on(t.userId, t.createdAt)]);

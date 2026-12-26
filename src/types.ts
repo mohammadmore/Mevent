@@ -71,6 +71,7 @@ export interface Event {
   hubId?: number; // If organized by a Hub
   organizerId: number;
   coOrganizerIds?: number[];
+  coOrganizers?: { id: number; name: string }[];
   source: 'UGC' | 'CRAWLER'; // User Generated vs Crawler
   status: 'PUBLISHED' | 'CANCELLED' | 'DRAFT' | 'HIDDEN' | 'PENDING';
   /** Public profile of the organizer (attached by the API). */
@@ -86,7 +87,6 @@ export interface Event {
     ageRestriction?: string;
     foodAndDrink?: string;
     weatherPolicy?: string;
-    cancellationPolicy?: string;
     itemsToBring?: string;
     prohibitedItems?: string;
     scheduleDetails?: string;
@@ -159,30 +159,6 @@ export interface Flow {
   tags: string[]; // These tags act as rules. Anything with these tags is part of the flow.
   status: EntityStatus;
   createdAt: Date;
-}
-
-export interface Movie {
-  id: number;
-  title: string;
-  city?: string;
-  description: string;
-  trailerUrl?: string;
-  coverImage?: string;
-  durationMinutes?: number;
-  tags: string[];
-  status: EntityStatus;
-  createdAt: Date;
-}
-
-export interface Showtime {
-  id: number;
-  movieId: number;
-  placeId: number;
-  startTime: Date;
-  endTime?: Date;
-  price: number;
-  capacity?: number;
-  ticketsSold?: number;
 }
 
 export interface Vibe {

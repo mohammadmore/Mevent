@@ -1,4 +1,4 @@
-import { eq, sql, desc } from 'drizzle-orm';
+import { and, eq, gte, inArray, sql, desc } from 'drizzle-orm';
 import { db, DbTransaction } from '../db/index.ts';
 import { users, pointTransactions } from '../db/schema.ts';
 
@@ -47,6 +47,44 @@ export async function changePoints(
   await exec.update(users).set({ points: sql`${users.points} + ${applied}` }).where(eq(users.id, userId));
   await exec.insert(pointTransactions).values({ userId, delta: applied, reason, refType: ref?.type, refId: ref?.id });
   return applied;
+}
+
+// Rewards for using the site. They are for the first time only: the ledger decides, not the
+// interaction row, so removing and adding something again (or clearing the history) earns nothing.
+const removedReasons = (type: string) => (type === 'RSVP' ? ['RSVP_REMOVED', 'RSVP_CANCELLED'] : [`${type}_REMOVED`]);
+/** Points one person can earn this way in 24 hours (tickets that were paid for do not count). */
+export const DAILY_REWARD_LIMIT = 300;
+
+async function ledgerNet(exec: Executor, userId: number, reasons: string[], refType: string, refId: number) {
+  const [row] = await exec.select({ net: sql<number>`coalesce(sum(${pointTransactions.delta}), 0)::int` }).from(pointTransactions)
+    .where(and(eq(pointTransactions.userId, userId), inArray(pointTransactions.reason, reasons), eq(pointTransactions.refType, refType), eq(pointTransactions.refId, refId)));
+  return Number(row.net);
+}
+
+export async function rewardInteraction(exec: Executor, userId: number, type: string, points: number, eventId: number, paid = false): Promise<number> {
+  if (points <= 0) return 0;
+  await exec.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('update');
+  if (await ledgerNet(exec, userId, [type, ...removedReasons(type)], 'EVENT', eventId) > 0) return 0;
+  let award = points;
+  if (!paid) {
+    const [{ today }] = await exec.select({ today: sql<number>`coalesce(sum(${pointTransactions.delta}), 0)::int` }).from(pointTransactions)
+      .where(and(eq(pointTransactions.userId, userId), inArray(pointTransactions.reason, ['VIEW', 'SAVE', 'SHARE', 'RSVP']),
+        gte(pointTransactions.createdAt, new Date(Date.now() - 86400_000))));
+    award = Math.min(points, Math.max(0, DAILY_REWARD_LIMIT - Number(today)));
+  }
+  return changePoints(exec, userId, award, type, { type: 'EVENT', id: eventId });
+}
+
+/** Takes back what was really earned for this interaction (nothing when nothing was). */
+export async function revokeInteraction(exec: Executor, userId: number, type: string, eventId: number, reason = `${type}_REMOVED`): Promise<number> {
+  const earned = await ledgerNet(exec, userId, [type, ...removedReasons(type)], 'EVENT', eventId);
+  return earned > 0 ? changePoints(exec, userId, -earned, reason, { type: 'EVENT', id: eventId }) : 0;
+}
+
+/** The same for a reward tied to an order (the friend's ticket). */
+export async function revokeOrderReward(exec: Executor, userId: number, reason: string, orderId: number): Promise<number> {
+  const earned = await ledgerNet(exec, userId, [reason, `${reason}_REMOVED`], 'ORDER', orderId);
+  return earned > 0 ? changePoints(exec, userId, -earned, `${reason}_REMOVED`, { type: 'ORDER', id: orderId }) : 0;
 }
 
 export async function getPointHistory(userId: number, limit = 30) {

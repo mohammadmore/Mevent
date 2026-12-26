@@ -1,6 +1,6 @@
-import 'dotenv/config';
-import { db } from './src/db/index.ts';
-import { places, events } from './src/db/schema.ts';
+import './seedGuard.ts';
+import { db } from '../src/db/index.ts';
+import { places, events } from '../src/db/schema.ts';
 import { eq } from 'drizzle-orm';
 
 const cityPlaces = [

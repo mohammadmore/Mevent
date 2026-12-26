@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { TicketPercent, Plus, X } from 'lucide-react';
 import { api, showToast } from '../lib/apiClient';
 import { formatToman, pNum } from '../lib/format';
+import { toLatinDigits } from '../lib/phone';
+import { parseTehran } from '../lib/time';
+import { DateTimeField } from './DateTimeField';
 import { Event } from '../types';
 
 // Discount codes for the organizer's events (admins can also make site-wide codes).
@@ -13,6 +16,7 @@ interface Coupon {
 }
 
 const input = 'w-full px-3 py-2 border rounded-lg text-sm glass';
+const NUMBERS = ['value', 'maxDiscount', 'minAmount', 'maxUses', 'perUserLimit'];
 const EMPTY = { code: '', type: 'PERCENT', value: '', maxDiscount: '', minAmount: '', maxUses: '', perUserLimit: '1', endsAt: '', scope: 'ORGANIZER', eventId: '' };
 
 export function CouponManager({ events, isAdmin }: { events: Event[]; isAdmin: boolean }) {
@@ -23,7 +27,7 @@ export function CouponManager({ events, isAdmin }: { events: Event[]; isAdmin: b
 
   const load = () => api<{ data: Coupon[] }>('/api/organizer/coupons', { silent: true }).then(d => setList(d.data)).catch(() => {});
   useEffect(() => { load(); }, []);
-  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
+  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: NUMBERS.includes(k) ? toLatinDigits(e.target.value).replace(/\D/g, '') : e.target.value });
   const paidEvents = events.filter(e => e.cost > 0);
 
   const create = async (e: React.FormEvent) => {
@@ -35,7 +39,7 @@ export function CouponManager({ events, isAdmin }: { events: Event[]; isAdmin: b
           ...f,
           scope: f.eventId ? 'EVENT' : f.scope,
           eventId: f.eventId || undefined,
-          endsAt: f.endsAt ? new Date(`${f.endsAt}T23:59:59+03:30`).toISOString() : undefined,
+          endsAt: f.endsAt ? parseTehran(`${f.endsAt.slice(0, 10)}T23:59`)!.toISOString() : undefined,
         },
       });
       showToast(`کد ${f.code.toUpperCase()} ساخته شد.`, 'success');
@@ -73,7 +77,7 @@ export function CouponManager({ events, isAdmin }: { events: Event[]; isAdmin: b
           <label><span className="block text-xs text-gray-500 mb-1">حداقل مبلغ خرید</span><input dir="ltr" inputMode="numeric" className={input} value={f.minAmount} onChange={set('minAmount')} /></label>
           <label><span className="block text-xs text-gray-500 mb-1">تعداد کل (خالی = نامحدود)</span><input dir="ltr" inputMode="numeric" className={input} value={f.maxUses} onChange={set('maxUses')} /></label>
           <label><span className="block text-xs text-gray-500 mb-1">بار برای هر نفر</span><input dir="ltr" inputMode="numeric" className={input} value={f.perUserLimit} onChange={set('perUserLimit')} /></label>
-          <label><span className="block text-xs text-gray-500 mb-1">اعتبار تا (اختیاری)</span><input type="date" className={input} value={f.endsAt} onChange={set('endsAt')} /></label>
+          <DateTimeField dateOnly label="اعتبار تا (اختیاری)" placeholder="بدون پایان" value={f.endsAt} onChange={endsAt => setF({ ...f, endsAt })} />
           <label className="col-span-2"><span className="block text-xs text-gray-500 mb-1">برای</span>
             <select className={input} value={f.eventId || f.scope} onChange={(e) => { const v = e.target.value; setF({ ...f, eventId: /^\d+$/.test(v) ? v : '', scope: /^\d+$/.test(v) ? 'EVENT' : v }); }}>
               <option value="ORGANIZER">همه رویدادهای من</option>

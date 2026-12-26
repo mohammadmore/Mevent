@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react';
-import { clearCachedUserData } from './pwa';
+import { clearCachedUserData, disablePush } from './pwa';
 import { api, showToast } from './apiClient';
 import type { SignupMethod } from './identifiers';
 
@@ -77,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const [cfg, me] = await Promise.all([
         api<{ data: AuthConfig }>('/api/auth/config', { silent: true }).then(d => d.data).catch(() => ({ phone: true, signupMethods: ['phone'] as SignupMethod[], codeLength: 6, resendSeconds: 60 })),
         api<{ data: any; via: string | null }>('/api/auth/me', { silent: true })
-          .catch((err) => ({ data: null, via: null, unreachable: err?.status === 0 })),
+          .catch((err) => ({ data: null, via: null, unreachable: !err?.status || err.status >= 500, failed: true })),
       ]);
       if (cancelled) return;
       setConfig(cfg);
@@ -91,7 +91,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setDbUserId(me.data.id);
         rememberUser({ id: me.data.id });
       } else {
-        forgetUser(); // the server says nobody is signed in
+        // The server says nobody is signed in: a session that ended leaves nothing of its owner here.
+        if (lastUser() && !(me as any).failed) { clearCachedUserData(); disablePush().catch(() => {}); }
+        if (!(me as any).failed) forgetUser();
       }
       setLoading(false);
     })();
@@ -123,6 +125,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    // While still signed in: this device must not go on showing this person's notifications.
+    await disablePush().catch(() => {});
     clearCachedUserData();
     forgetUser();
     await api('/api/auth/logout', { body: {}, silent: true }).catch(() => {});

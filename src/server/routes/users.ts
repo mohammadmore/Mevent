@@ -5,11 +5,12 @@ import { users, interactions } from '../../db/schema.ts';
 import { getSavedEvents, getRsvpEvents } from '../../db/events.ts';
 import { AuthRequest, requireAuth, requireAdmin, requireSelfOrAdmin, isAdmin } from '../../middleware/auth.ts';
 import { asyncRoute, limiters } from '../infra.ts';
-import { PUBLIC_USER_FIELDS, toPublicUser, parseJsonArray, formatEvents } from '../helpers.ts';
+import { InputError, PUBLIC_USER_FIELDS, intField, linkFields, textField, toPublicUser, parseJsonArray, formatEvents } from '../helpers.ts';
+import { cleanImageUrl } from '../../lib/links.ts';
 import { getFromCache, setToCache, invalidateCachePattern } from '../../lib/sharedStore.ts';
 import { changePoints, getPointHistory, levelFor, POINT_VALUE_TOMAN, MAX_POINTS_SHARE } from '../../lib/points.ts';
 import { notify } from '../../lib/notifications.ts';
-import { createUserWithInvite, newInviteCode, notDeleted, selfView } from '../accounts.ts';
+import { DELETED_PREFIX, notDeleted, selfView } from '../accounts.ts';
 
 export function registerUserRoutes(app: Express) {
   app.get('/api/users/leaderboard', asyncRoute(async (req, res) => {
@@ -37,10 +38,8 @@ export function registerUserRoutes(app: Express) {
   // Manual point adjustment is an admin tool; regular users earn points through server-side actions only.
   app.post('/api/users/:id/points', requireAdmin, asyncRoute(async (req: AuthRequest, res) => {
     const userId = parseInt(req.params.id, 10);
-    const points = parseInt(req.body.points, 10);
-    if (!Number.isInteger(userId) || !Number.isInteger(points)) {
-      return res.status(400).json({ error: 'مقدار امتیاز نامعتبر است' });
-    }
+    const points = intField(req.body?.points, 'مقدار امتیاز', -1_000_000, 1_000_000, 0);
+    if (!points) return res.status(400).json({ error: 'مقدار امتیاز نامعتبر است' });
     await db.transaction(tx => changePoints(tx, userId, points, 'ADMIN_ADJUSTMENT', { type: 'USER', id: req.dbUser!.id }));
     invalidateCachePattern('leaderboard');
     res.json({ success: true });
@@ -90,22 +89,28 @@ export function registerUserRoutes(app: Express) {
   app.get('/api/users/:id/profile', asyncRoute(async (req: AuthRequest, res) => {
     const userId = parseInt(req.params.id, 10);
     const [user] = await db.select().from(users).where(eq(users.id, userId));
-    if (!user) return res.status(404).json({ error: 'کاربر یافت نشد' });
-    const canSeePrivate = req.dbUser?.id === user.id || isAdmin(req);
+    const canSeePrivate = req.dbUser?.id === user?.id || isAdmin(req);
+    if (!user || ((user.blockedAt || user.uid.startsWith(DELETED_PREFIX)) && !canSeePrivate)) return res.status(404).json({ error: 'کاربر یافت نشد' });
     res.json({ data: canSeePrivate ? selfView(user) : { ...toPublicUser(user), level: levelFor(user.points) } });
   }));
 
   app.put('/api/users/:id/profile', requireSelfOrAdmin('id'), asyncRoute(async (req, res) => {
     const userId = parseInt(req.params.id, 10);
-    const allowed = ['name', 'bio', 'coverImage', 'organizerType', 'website', 'instagram', 'telegram', 'twitter', 'city'];
-    const update: any = {};
-    for (const key of allowed) {
-      if (req.body[key] !== undefined) update[key] = typeof req.body[key] === 'string' ? req.body[key].slice(0, 2000) : req.body[key];
+    const body = req.body || {};
+    const update: any = linkFields(body);
+    const name = textField(body.name, 'نام', 100), city = textField(body.city, 'شهر', 50);
+    if (name) update.name = name;
+    if (city) update.city = city;
+    if (body.bio !== undefined) update.bio = textField(body.bio, 'معرفی', 2000);
+    if (body.organizerType !== undefined) update.organizerType = textField(body.organizerType, 'نوع برگزارکننده', 50) || 'INDIVIDUAL';
+    if (body.coverImage !== undefined) {
+      const cover = textField(body.coverImage, 'تصویر', 2000);
+      update.coverImage = cover && cleanImageUrl(cover);
+      if (cover && !update.coverImage) throw new InputError('نشانی تصویر درست نیست.');
     }
-    if (update.name !== undefined && !String(update.name).trim()) delete update.name;
-    if (update.city !== undefined && !String(update.city).trim()) delete update.city;
-    if (req.body.advancedDetails !== undefined && typeof req.body.advancedDetails === 'object') {
-      update.advancedDetails = req.body.advancedDetails || {};
+    if (body.advancedDetails !== undefined && typeof body.advancedDetails === 'object') {
+      if (JSON.stringify(body.advancedDetails).length > 20_000) throw new InputError('جزئیات تکمیلی بیش از حد طولانی است.');
+      update.advancedDetails = body.advancedDetails || {};
     }
     if (Object.keys(update).length === 0) {
       return res.status(400).json({ error: 'هیچ فیلدی برای ذخیره ارسال نشده است' });
@@ -116,7 +121,7 @@ export function registerUserRoutes(app: Express) {
 
   app.put('/api/users/:id/preferences', requireSelfOrAdmin('id'), asyncRoute(async (req, res) => {
     const userId = parseInt(req.params.id, 10);
-    const preferences = parseJsonArray(req.body.preferences).map(String).slice(0, 50);
+    const preferences = parseJsonArray(req.body.preferences).map(p => String(p).slice(0, 50)).slice(0, 50);
     const [user] = await db.update(users).set({ preferences }).where(eq(users.id, userId)).returning();
     res.json({ message: 'علایق شما با موفقیت ذخیره شد.', data: selfView(user) });
   }));

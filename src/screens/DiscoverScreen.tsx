@@ -10,11 +10,11 @@ import { useAppData } from '../lib/appData';
 import { api } from '../lib/apiClient';
 import { navigate, useLocation } from '../lib/router';
 import { tehranDayRange, tehranWeekendRange, addDays, startOfTehranDay } from '../lib/time';
+import { useCities } from '../lib/cities';
 import { pNum, placeTypeLabel } from '../lib/format';
 import { SiteFooter } from '../components/SiteFooter';
 import { ForYouRow, FreeRow, HomeGreeting } from '../components/HomeRows';
 
-export const CITIES = ['تهران', 'اصفهان', 'شیراز', 'مشهد', 'تبریز', 'کرج', 'رشت', 'یزد', 'کیش', 'قم', 'اهواز', 'کرمان'];
 const PAGE_SIZE = 12;
 
 type DateFilter = 'all' | 'today' | 'weekend' | 'week';
@@ -51,6 +51,7 @@ export function DiscoverScreen({ userLocation, onPlanTrip, onOpenPlace, onOpenFl
   const date = (query.get('date') || 'all') as DateFilter;
   const radius = parseInt(query.get('radius') || '20', 10);
   const city = query.get('city') || profile?.city || 'تهران';
+  const cities = useCities(profile?.city, city !== 'all' ? city : null);
 
   const setParam = (changes: Record<string, string | null>) => {
     const next = new URLSearchParams(query);
@@ -217,7 +218,7 @@ export function DiscoverScreen({ userLocation, onPlanTrip, onOpenPlace, onOpenFl
                 className="text-sm glass-soft border border-gray-200 dark:border-white/10 rounded-full px-3 py-1.5 outline-none"
               >
                 <option value="all">همه شهرها</option>
-                {[...new Set([profile?.city, ...CITIES].filter(Boolean) as string[])].map(c => <option key={c} value={c}>{c}</option>)}
+                {cities.map(c => <option key={c} value={c}>{c}</option>)}
               </select>
             )}
             <button onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters} className={`flex items-center gap-1.5 px-3 py-2.5 rounded-full text-xs font-bold border ${showFilters || filtersActive ? 'bg-teal-600/10 dark:bg-[#8B5CF6]/10 border-teal-600/30 dark:border-[#8B5CF6]/30 text-teal-600 dark:text-[#C4B5FD]' : 'glass text-gray-700 dark:text-gray-300'}`}>

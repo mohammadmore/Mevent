@@ -1,11 +1,11 @@
 import { Express } from 'express';
 import { correctQuery } from '../spelling.ts';
-import { isNotNull, eq, sql } from 'drizzle-orm';
+import { and, isNotNull, eq, ne, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { events, places } from '../../db/schema.ts';
 import { queryEvents, upcomingCondition, normalizedColumn } from '../../db/events.ts';
 import { asyncRoute, limiters } from '../infra.ts';
-import { formatEvents } from '../helpers.ts';
+import { formatEvents, UNKNOWN_CITY } from '../helpers.ts';
 import { getFromCache, setToCache } from '../../lib/sharedStore.ts';
 import { addDays, startOfTehranDay } from '../../lib/time.ts';
 import { parseQuery } from '../queryParser.ts';
@@ -17,10 +17,10 @@ import { captureError } from '../../lib/monitoring.ts';
 const MAX_TRIP_DAYS = 31;
 
 /** Cities that have at least one event, so local names (e.g. «لواسان») are recognised too. */
-async function knownCities(): Promise<string[]> {
+export async function knownCities(): Promise<string[]> {
   const cached = await getFromCache<string[]>('known_cities');
   if (cached) return cached;
-  const rows = await db.selectDistinct({ city: events.city }).from(events).where(isNotNull(events.city)).limit(500);
+  const rows = await db.selectDistinct({ city: events.city }).from(events).where(and(isNotNull(events.city), ne(events.city, UNKNOWN_CITY))).limit(500);
   const list = rows.map(r => (r.city || '').trim()).filter(c => c.length > 1);
   await setToCache('known_cities', list, 10 * 60_000);
   return list;
@@ -141,7 +141,7 @@ export function registerPlannerRoutes(app: Express) {
     const from = tehranDay(req.body?.startDate) || startOfTehranDay();
     const lastDay = tehranDay(req.body?.endDate) || from;
     if (lastDay < from) return res.status(400).json({ error: 'تاریخ پایان سفر قبل از تاریخ شروع است.' });
-    if (lastDay.getTime() - from.getTime() > MAX_TRIP_DAYS * 86400_000) return res.status(400).json({ error: `بازه سفر حداکثر ${MAX_TRIP_DAYS} روز است.` });
+    if (lastDay.getTime() - from.getTime() > MAX_TRIP_DAYS * 86400_000) return res.status(400).json({ error: `بازه سفر حداکثر ${MAX_TRIP_DAYS.toLocaleString('fa-IR')} روز است.` });
     const to = startOfTehranDay(addDays(lastDay, 1.5));
 
     // A failure here should not break the page: the visitor sees an empty trip ("nothing for now")

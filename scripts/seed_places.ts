@@ -1,6 +1,6 @@
-import 'dotenv/config';
-import { db } from './src/db/index.ts';
-import { places } from './src/db/schema.ts';
+import './seedGuard.ts';
+import { db } from '../src/db/index.ts';
+import { places } from '../src/db/schema.ts';
 
 const placesData = [
   { name: "کافه گودو یاس", type: "کافه", address: "خیابان نجات‌اللهی (ویلا)، بن‌بست یاس", lat: 35.7065, lng: 51.4173, workingHours: "۸ صبح تا ۱۱:۳۰ شب", imageUrl: "https://images.unsplash.com/photo-1554118811-1e0d58224f24" },

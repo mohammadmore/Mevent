@@ -25,7 +25,7 @@ export function EventRow({ event, onSelect }: { event: Event; onSelect?: (e: Eve
         <span className="block font-bold text-gray-900 dark:text-gray-100 text-sm truncate group-hover:text-teal-600 dark:group-hover:text-[#C4B5FD]">{event.title}</span>
         <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 truncate"><Clock className="w-3 h-3 shrink-0" />{eventTimeLabel(event as any)}</span>
         {address && <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 truncate"><MapPin className="w-3 h-3 shrink-0" />{address}</span>}
-        <PriceWidget cost={event.cost} className="text-teal-600 dark:text-[#C4B5FD] text-xs" />
+        <PriceWidget cost={event.cost} currency={event.currency} className="text-teal-600 dark:text-[#C4B5FD] text-xs" />
       </span>
       <ChevronLeft className="w-5 h-5 text-gray-400 shrink-0" />
     </button>

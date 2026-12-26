@@ -27,7 +27,18 @@ export async function stopApp() {
   await createPool().end();
 }
 
+/** Waits for what the previous test started and did not wait for (a notice, a counter): it would block or outlive the emptying. */
+async function settled() {
+  for (let quiet = 0, i = 0; quiet < 2 && i < 200; i++) {
+    const { rows } = await db.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE datname = current_database() AND pid <> pg_backend_pid() AND state <> 'idle'`);
+    quiet = Number(rows[0].n) === 0 ? quiet + 1 : 0;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+}
+
 export async function emptyDatabase() {
+  await settled();
   const { rows } = await db.execute<{ t: string }>(sql`SELECT string_agg(quote_ident(tablename), ', ') AS t FROM pg_tables WHERE schemaname = 'public'`);
   await db.execute(sql.raw(`TRUNCATE ${rows[0].t} RESTART IDENTITY CASCADE`));
   await clearCache();

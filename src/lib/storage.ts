@@ -1,6 +1,9 @@
 import fs from 'fs';
 import path from 'path';
+import http from 'http';
+import https from 'https';
 import { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 import { Response } from 'express';
 import { AwsClient } from 'aws4fetch';
 import { registerDependency, httpProbe, isUp, reportFailure, reportSuccess } from './dependencies.ts';
@@ -34,6 +37,8 @@ const DEP = 'storage';
 
 interface RemoteStore {
   put(name: string, body: Buffer, contentType: string): Promise<void>;
+  /** Sends a file of any size without loading it into memory. */
+  putFile(name: string, file: string): Promise<void>;
   /** A readable stream, or null when the object does not exist. */
   get(name: string): Promise<Readable | null>;
   delete(name: string): Promise<void>;
@@ -59,6 +64,22 @@ function s3Store(): RemoteStore {
         signal: AbortSignal.timeout(20000),
       });
       if (!res.ok) throw new Error(`S3 PUT ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`);
+    },
+    async putFile(name, file) {
+      const { size } = await fs.promises.stat(file);
+      // A signed address: the length goes in the request and the contents are not part of the signature.
+      const signed = await client.sign(`${url(name)}?X-Amz-Expires=3600`, { method: 'PUT', aws: { signQuery: true } });
+      await new Promise<void>((resolve, reject) => {
+        const target = new URL(signed.url);
+        const req = (target.protocol === 'https:' ? https : http).request(target, { method: 'PUT', headers: { 'Content-Length': size }, timeout: 60_000 }, (res) => {
+          let text = '';
+          res.on('data', d => { if (text.length < 200) text += d; });
+          res.on('end', () => (res.statusCode! >= 200 && res.statusCode! < 300 ? resolve() : reject(new Error(`S3 PUT ${res.statusCode}: ${text.slice(0, 200)}`))));
+        });
+        req.on('timeout', () => req.destroy(new Error('S3 PUT timed out')));
+        req.on('error', reject);
+        pipeline(fs.createReadStream(file), req).catch(reject);
+      });
     },
     async get(name) {
       const res = await client.fetch(url(name), { signal: AbortSignal.timeout(10000) });
@@ -216,6 +237,14 @@ export async function sendPrivateFile(name: string, res: Response): Promise<void
   }
 }
 
+/** Removes an uploaded picture from wherever it is kept. */
+export async function deleteUpload(name: string): Promise<void> {
+  if (!SAFE_NAME.test(name)) return;
+  await fs.promises.rm(path.join(UPLOAD_DIR, name), { force: true });
+  await fs.promises.rm(path.join(PENDING_DIR, encodeURIComponent(name)), { force: true });
+  if (storageMode === 's3') await (await remote()).delete(name);
+}
+
 /** Removes a private file from wherever it is kept. */
 export async function deletePrivateFile(name: string): Promise<void> {
   if (!PRIVATE_NAME.test(name)) return;
@@ -231,11 +260,11 @@ export async function deletePrivateFile(name: string): Promise<void> {
 const BACKUP_KEY = /^backups\/[A-Za-z0-9._-]{1,100}$/;
 
 /** Uploads a system file; returns false when there is no object storage (or it is down). */
-export async function putSystemObject(key: string, body: Buffer): Promise<boolean> {
+export async function putSystemObject(key: string, file: string): Promise<boolean> {
   if (!BACKUP_KEY.test(key)) throw new Error('invalid key');
   if (storageMode === 'local' || !isUp(DEP)) return false;
   try {
-    await (await remote()).put(key, body, 'application/octet-stream');
+    await (await remote()).putFile(key, file);
     reportSuccess(DEP);
     return true;
   } catch (err) {

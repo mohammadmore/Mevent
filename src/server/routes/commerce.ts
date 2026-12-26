@@ -1,17 +1,19 @@
 import { Express } from 'express';
 import { withBase } from '../basePath.ts';
 import crypto from 'crypto';
-import { eq, and, inArray, sql, desc, lt } from 'drizzle-orm';
+import { eq, and, inArray, sql, desc, lt, or, isNull, ne } from 'drizzle-orm';
 import { db, DbTransaction } from '../../db/index.ts';
 import { events, interactions, tickets, orders, users, refunds } from '../../db/schema.ts';
 import { AuthRequest, requireAuth, requireAdmin, requireSelfOrAdmin, isAdmin } from '../../middleware/auth.ts';
 import { asyncRoute, limiters, publicBaseUrl } from '../infra.ts';
 import { invalidateCachePattern } from '../../lib/sharedStore.ts';
-import { changePoints, POINT_VALUE_TOMAN, MAX_POINTS_SHARE } from '../../lib/points.ts';
+import { changePoints, revokeInteraction, revokeOrderReward, rewardInteraction, POINT_VALUE_TOMAN, MAX_POINTS_SHARE } from '../../lib/points.ts';
 import { notify } from '../../lib/notifications.ts';
-import { gatewayMode, gatewayAvailable, requestPayment, verifyPayment, toRial } from '../../lib/payments.ts';
-import { seatsTaken } from '../seats.ts';
-import { eventUrl } from '../helpers.ts';
+import { gatewayMode, gatewayAvailable, minPayable, requestPayment, verifyPayment, toRial } from '../../lib/payments.ts';
+import { attendeeIds, seatsTaken } from '../seats.ts';
+import { isEventOver, parseTehran } from '../../lib/time.ts';
+import { captureError } from '../../lib/monitoring.ts';
+import { eventUrl, SOLD_CURRENCIES } from '../helpers.ts';
 import { canRunEvent } from '../eventAccess.ts';
 import { audit } from '../audit.ts';
 import { checkCoupon, redeemCoupon, releaseCoupon } from '../coupons.ts';
@@ -24,6 +26,12 @@ export const RSVP_POINTS = 50;
 export const PAYMENT_HOLD_MINUTES = 15;
 // Tickets can be cancelled until this long before the event starts.
 export const CANCEL_DEADLINE_HOURS = 2;
+/** Unpaid checkouts one person may have open at a time (each holds seats). */
+const MAX_OPEN_CHECKOUTS = 3;
+/** How long the seats of an order wait while the gateway does not say whether it was paid. */
+const VERIFY_HOURS = 24;
+/** An event may be moved to an earlier time only this long before the new start. */
+const EARLIER_NOTICE_HOURS = 24;
 
 export function ticketCode() {
   // Unambiguous characters only (no 0/O, 1/I) so the code can be read out at the door.
@@ -39,12 +47,8 @@ async function completeOrder(tx: DbTransaction, orderId: number, refId: string |
   await tx.update(orders).set({ status: 'PAID', paidAt: new Date(), refId }).where(eq(orders.id, orderId));
   await tx.update(tickets).set({ status: 'ACTIVE', paymentStatus: 'PAID' }).where(eq(tickets.orderId, orderId));
 
-  const existingRsvp = await tx.select({ id: interactions.id }).from(interactions)
-    .where(and(eq(interactions.userId, order.userId), eq(interactions.eventId, order.eventId), eq(interactions.type, 'RSVP'))).limit(1);
-  if (existingRsvp.length === 0) {
-    await tx.insert(interactions).values({ userId: order.userId, eventId: order.eventId, type: 'RSVP' });
-    await changePoints(tx, order.userId, RSVP_POINTS, 'RSVP', { type: 'EVENT', id: order.eventId });
-  }
+  await tx.insert(interactions).values({ userId: order.userId, eventId: order.eventId, type: 'RSVP' }).onConflictDoNothing();
+  await rewardInteraction(tx, order.userId, 'RSVP', RSVP_POINTS, order.eventId, true);
   if (order.quantity > 1) {
     await changePoints(tx, order.userId, FRIEND_TICKET_POINTS, 'FRIEND_TICKET', { type: 'ORDER', id: order.id });
   }
@@ -54,7 +58,7 @@ async function completeOrder(tx: DbTransaction, orderId: number, refId: string |
 /** Releases the seats of an unpaid order and gives back the points it reserved. */
 async function failOrder(tx: DbTransaction, orderId: number, status: 'FAILED' | 'EXPIRED' | 'CANCELLED') {
   const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for('update');
-  if (!order || order.status !== 'PENDING') return;
+  if (!order || !['PENDING', 'VERIFYING'].includes(order.status)) return;
   await tx.update(orders).set({ status }).where(eq(orders.id, orderId));
   await tx.update(tickets).set({ status: 'CANCELLED', cancelledAt: new Date() }).where(eq(tickets.orderId, orderId));
   if (order.pointsUsed > 0) await changePoints(tx, order.userId, order.pointsUsed, 'POINTS_REFUND', { type: 'ORDER', id: order.id });
@@ -85,6 +89,8 @@ export async function cancelOrderTickets(tx: DbTransaction, order: typeof orders
   }
   const [{ remaining }] = await tx.select({ remaining: sql<number>`count(*)::int` }).from(tickets)
     .where(and(eq(tickets.orderId, order.id), inArray(tickets.status, ['ACTIVE', 'USED'])));
+  // The reward for bringing a friend goes back when the friend's ticket does.
+  if (order.quantity > 1 && Number(remaining) < order.quantity) await revokeOrderReward(tx, order.userId, 'FRIEND_TICKET', order.id);
   if (Number(remaining) === 0) {
     const [{ open }] = await tx.select({ open: sql<number>`count(*)::int` }).from(refunds)
       .where(and(eq(refunds.orderId, order.id), eq(refunds.status, 'REQUESTED')));
@@ -102,11 +108,103 @@ async function settleRefundedOrder(orderId: number) {
   if (Number(open) === 0 && Number(valid) === 0) await db.update(orders).set({ status: 'REFUNDED' }).where(eq(orders.id, orderId));
 }
 
+const isGatewayOrder = and(eq(orders.gateway, 'ZARINPAL'), sql`${orders.authority} IS NOT NULL`)!;
+
+/**
+ * Releases unpaid orders whose time is up. Orders that were sent to the gateway are left to
+ * settleGatewayOrders, which asks first; their seats are free for others in the meantime.
+ */
 export async function expireStaleOrders() {
   const stale = await db.select({ id: orders.id, eventId: orders.eventId }).from(orders)
-    .where(and(eq(orders.status, 'PENDING'), lt(orders.expiresAt, new Date()))).limit(200);
+    .where(and(eq(orders.status, 'PENDING'), lt(orders.expiresAt, new Date()), or(isNull(orders.authority), ne(orders.gateway, 'ZARINPAL')))).limit(200);
   for (const o of stale) await db.transaction(tx => failOrder(tx, o.id, 'EXPIRED'));
   for (const eventId of new Set(stale.map(o => o.eventId))) nudgeWaitlist(eventId);
+}
+
+type Order = typeof orders.$inferSelect;
+export type Settled = 'PAID' | 'REFUND' | 'FAILED' | 'WAITING';
+
+/** The gateway has the money: issues the tickets, or, when the seats are gone, queues the money to go back. */
+async function acceptPayment(order: Order, refId: string): Promise<'PAID' | 'REFUND'> {
+  const { issued, isNew, title } = await db.transaction(async (tx) => {
+    const [event] = await tx.select().from(events).where(eq(events.id, order.eventId)).for('update');
+    const [now] = await tx.select().from(orders).where(eq(orders.id, order.id)).for('update');
+    const title = event?.title || 'رویداد';
+    if (now.status === 'PAID') return { issued: true, isNew: false, title };
+    if (now.status === 'REFUND_REQUESTED' || now.status === 'REFUNDED') return { issued: false, isNew: false, title };
+    if (['PENDING', 'VERIFYING'].includes(now.status) && event && event.status !== 'CANCELLED') {
+      // The hold may have run out while the buyer was at the bank; the seats may still be free.
+      const held = Boolean(now.expiresAt && now.expiresAt.getTime() > Date.now());
+      if (held || await seatsTaken(tx, event, now.userId) + now.quantity <= event.capacity) {
+        await completeOrder(tx, now.id, refId);
+        return { issued: true, isNew: true, title };
+      }
+    }
+    await failOrder(tx, now.id, 'EXPIRED');
+    await tx.update(orders).set({ status: 'REFUND_REQUESTED', refId, paidAt: new Date() }).where(eq(orders.id, now.id));
+    await tx.insert(refunds).values({ orderId: now.id, userId: now.userId, eventId: now.eventId, amount: now.amount, reason: event?.status === 'CANCELLED' ? 'EVENT_CANCELLED' : 'LATE_PAYMENT' });
+    return { issued: false, isNew: true, title };
+  });
+  if (isNew) {
+    invalidateCachePattern('admin_stats');
+    invalidateCachePattern('leaderboard');
+    if (issued) {
+      notifyOrderPaid(order, title).catch(() => {});
+    } else {
+      nudgeWaitlist(order.eventId);
+      notify(order.userId, {
+        type: 'TICKET', title: 'پرداخت شما بازگردانده می‌شود',
+        body: `پرداخت «${title}» وقتی انجام شد که بلیت دیگر در دسترس نبود؛ بلیتی صادر نشد و مبلغ آن در صف بازپرداخت است.`,
+        url: '/tickets', dedupeKey: `late-payment:${order.id}`,
+      }).catch(() => {});
+    }
+  }
+  return issued ? 'PAID' : 'REFUND';
+}
+
+/**
+ * Asks the gateway about one order and acts on the answer. When it does not say, the order becomes
+ * VERIFYING: its seats stay held and settleGatewayOrders keeps asking.
+ */
+async function settleOrder(order: Order, currency: string | null | undefined): Promise<Settled> {
+  const answer = await verifyPayment({ amountRial: toRial(order.amount, currency), authority: order.authority! });
+  if (answer.state === 'PAID') return acceptPayment(order, answer.refId);
+  if (answer.state === 'NOT_PAID') {
+    await db.transaction(tx => failOrder(tx, order.id, order.expiresAt && order.expiresAt.getTime() < Date.now() ? 'EXPIRED' : 'FAILED'));
+    nudgeWaitlist(order.eventId);
+    return 'FAILED';
+  }
+  console.warn(`order ${order.id}: the gateway did not say whether it was paid (${answer.message})`);
+  await db.update(orders).set({ status: 'VERIFYING', expiresAt: new Date((order.createdAt?.getTime() ?? Date.now()) + VERIFY_HOURS * 3600_000) })
+    .where(and(eq(orders.id, order.id), eq(orders.status, 'PENDING')));
+  return 'WAITING';
+}
+
+/**
+ * Background job. Two kinds of orders: ones whose payment could not be checked, and ones whose buyer
+ * never came back from the bank page (they may have paid and closed the browser).
+ */
+export async function settleGatewayOrders() {
+  const rows = await db.select({ order: orders, currency: events.currency }).from(orders).innerJoin(events, eq(orders.eventId, events.id))
+    .where(and(isGatewayOrder, or(eq(orders.status, 'VERIFYING'), and(eq(orders.status, 'PENDING'), lt(orders.expiresAt, new Date())))))
+    .orderBy(orders.id).limit(100);
+  for (const { order, currency } of rows) {
+    if (await settleOrder(order, currency) !== 'WAITING') continue;
+    if (order.status === 'VERIFYING' && order.expiresAt && order.expiresAt.getTime() < Date.now()) {
+      // A day without an answer. Payments that are never confirmed go back to the buyer's card by
+      // themselves; an admin should still look at this one in the gateway's panel.
+      await db.transaction(tx => failOrder(tx, order.id, 'FAILED'));
+      nudgeWaitlist(order.eventId);
+      captureError(new Error(`وضعیت پرداخت سفارش ${order.id} پس از ${VERIFY_HOURS} ساعت از درگاه مشخص نشد؛ در پنل درگاه بررسی کنید.`), { source: 'job', path: 'settleGatewayOrders', userId: order.userId });
+      notify(order.userId, {
+        type: 'TICKET', title: 'پرداخت شما تأیید نشد',
+        body: 'درگاه پرداخت این خرید را تأیید نکرد و بلیتی صادر نشد. اگر مبلغی کم شده و تا ۷۲ ساعت برنگشت، با پشتیبانی تماس بگیرید.',
+        url: '/tickets', dedupeKey: `unconfirmed-payment:${order.id}`,
+      }).catch(() => {});
+    } else {
+      return; // the gateway is not answering: try the rest next time
+    }
+  }
 }
 
 /** In-app + push + SMS (with the entry codes) once an order's tickets are issued. */
@@ -125,29 +223,50 @@ async function notifyOrderPaid(order: { id: number; userId: number }, eventTitle
 
 export function registerCommerceRoutes(app: Express) {
   app.get('/api/payments/config', (req, res) => {
-    res.json({ data: { mode: gatewayMode, pointValueToman: POINT_VALUE_TOMAN, maxPointsShare: MAX_POINTS_SHARE, friendDiscount: FRIEND_TICKET_DISCOUNT } });
+    res.json({ data: { mode: gatewayMode, pointValueToman: POINT_VALUE_TOMAN, maxPointsShare: MAX_POINTS_SHARE, friendDiscount: FRIEND_TICKET_DISCOUNT, minPayableToman: minPayable('IRT') } });
   });
 
   // Checkout: holds the seats, reserves points and returns where to pay.
   // The price is always computed here; the client only says which event, how many, and whether to use points.
   app.post('/api/orders', limiters.tickets, requireAuth, asyncRoute(async (req: AuthRequest, res) => {
     const userId = req.dbUser!.id;
-    const eventId = parseInt(req.body.eventId, 10);
+    const eventId = Number(req.body.eventId);
     const quantity = req.body.plusOne ? 2 : 1;
     const usePoints = !!req.body.usePoints;
-    if (!Number.isInteger(eventId)) return res.status(400).json({ error: 'شناسه رویداد نامعتبر است.' });
+    if (!Number.isInteger(eventId) || eventId < 1 || eventId > 2147483647) return res.status(400).json({ error: 'شناسه رویداد نامعتبر است.' });
 
     await expireStaleOrders();
+    // An earlier checkout of the same event that already went to the gateway may have been paid.
+    const before = await db.select({ order: orders, currency: events.currency }).from(orders).innerJoin(events, eq(orders.eventId, events.id))
+      .where(and(eq(orders.userId, userId), eq(orders.eventId, eventId), isGatewayOrder, inArray(orders.status, ['PENDING', 'VERIFYING'])));
+    for (const { order, currency } of before) {
+      const settled = await settleOrder(order, currency);
+      if (settled === 'WAITING') {
+        return res.status(409).json({ error: 'پرداخت قبلی شما برای این رویداد در حال بررسی است. نتیجه تا چند دقیقه دیگر در «بلیت‌های من» دیده می‌شود.', code: 'PAYMENT_CHECKING' });
+      }
+      if (settled === 'PAID') {
+        return res.status(201).json({ data: { orderId: order.id, status: 'PAID', amount: order.amount, discount: order.discount, pointsUsed: order.pointsUsed, couponDiscount: order.couponDiscount }, paid: true, message: 'پرداخت قبلی شما تأیید و بلیت آن صادر شد.' });
+      }
+    }
 
     const result = await db.transaction(async (tx) => {
       const [event] = await tx.select().from(events).where(eq(events.id, eventId)).for('update');
       if (!event || event.status !== 'PUBLISHED') return { status: 404, body: { error: 'رویداد مورد نظر یافت نشد.' } };
       if (event.cost <= 0) return { status: 400, body: { error: 'این رویداد رایگان است؛ برای حضور از دکمه «منم میام» استفاده کنید.' } };
       if (event.ticketUrl) return { status: 400, body: { error: 'بلیت این رویداد از سایت رسمی برگزارکننده فروخته می‌شود.' } };
-      if (event.startTime && event.startTime.getTime() < Date.now() && (!event.endTime || event.endTime.getTime() < Date.now())) {
+      if (!SOLD_CURRENCIES.includes(event.currency || 'IRT')) return { status: 400, body: { error: 'خرید این رویداد داخل سایت ممکن نیست؛ با برگزارکننده تماس بگیرید.' } };
+      if (isEventOver(event)) {
         return { status: 400, body: { error: 'این رویداد به پایان رسیده است.' } };
       }
       if (gatewayMode === 'none') return { status: 503, body: { error: 'درگاه پرداخت هنوز پیکربندی نشده است. لطفاً بعداً تلاش کنید.' } };
+
+      // Starting over replaces the unfinished checkout instead of holding seats twice.
+      const open = await tx.select({ id: orders.id, eventId: orders.eventId, gateway: orders.gateway }).from(orders)
+        .where(and(eq(orders.userId, userId), eq(orders.status, 'PENDING'), sql`${orders.expiresAt} > now()`));
+      for (const o of open.filter(o => o.eventId === eventId)) await failOrder(tx, o.id, 'CANCELLED');
+      if (open.filter(o => o.eventId !== eventId).length >= MAX_OPEN_CHECKOUTS) {
+        return { status: 429, body: { error: 'چند خرید نیمه‌کاره دارید. آن‌ها را از «بلیت‌های من» کامل کنید یا چند دقیقه صبر کنید تا آزاد شوند.' } };
+      }
 
       const taken = await seatsTaken(tx, event, userId);
       if (taken + quantity > event.capacity) {
@@ -168,12 +287,18 @@ export function registerCommerceRoutes(app: Express) {
         couponDisc = c.discount;
       }
       let pointsUsed = 0;
+      const pointValue = event.currency === 'IRR' ? POINT_VALUE_TOMAN * 10 : POINT_VALUE_TOMAN;
       if (usePoints) {
         const [me] = await tx.select({ points: users.points }).from(users).where(eq(users.id, userId));
-        const maxByShare = Math.floor(((subtotal - couponDisc) * MAX_POINTS_SHARE) / POINT_VALUE_TOMAN);
+        const maxByShare = Math.floor(((subtotal - couponDisc) * MAX_POINTS_SHARE) / pointValue);
         pointsUsed = Math.max(0, Math.min(me.points, maxByShare));
+        // The gateway takes no less than its minimum: use fewer points rather than fail.
+        const room = Math.floor((subtotal - couponDisc - minPayable(event.currency)) / pointValue);
+        pointsUsed = Math.max(0, Math.min(pointsUsed, room));
       }
-      const discount = couponDisc + pointsUsed * POINT_VALUE_TOMAN;
+      // What a code leaves below the minimum cannot be collected, so it is waived.
+      if (subtotal - couponDisc < minPayable(event.currency)) couponDisc = subtotal;
+      const discount = couponDisc + pointsUsed * pointValue;
       const amount = subtotal - discount;
       // Gateway known to be unreachable: say so now instead of holding seats for a payment that cannot start.
       if (amount > 0 && !gatewayAvailable()) {
@@ -231,21 +356,21 @@ export function registerCommerceRoutes(app: Express) {
         amountRial: toRial(body.data.amount, body.currency),
         description: `خرید بلیت ${body.eventTitle}`,
         callbackUrl: `${publicBaseUrl(req)}/api/payments/zarinpal/callback`,
-        email: req.dbUser!.email || undefined,
       });
       await db.update(orders).set({ authority }).where(eq(orders.id, body.data.orderId));
       res.status(201).json({ ...body, paymentUrl });
     } catch (err: any) {
+      console.warn('payment could not be started:', err?.message);
       await db.transaction(tx => failOrder(tx, body.data.orderId, 'FAILED'));
       nudgeWaitlist(eventId);
-      res.status(502).json({ error: err?.message || 'اتصال به درگاه پرداخت ناموفق بود.' });
+      res.status(502).json({ error: 'اتصال به درگاه پرداخت ناموفق بود. چند دقیقه دیگر دوباره تلاش کنید.' });
     }
   }));
 
   // Shows what a discount code would take off, before paying (the order re-checks it).
   app.post('/api/coupons/preview', limiters.tickets, requireAuth, asyncRoute(async (req: AuthRequest, res) => {
-    const eventId = parseInt(req.body?.eventId, 10);
-    const [event] = Number.isInteger(eventId) ? await db.select().from(events).where(eq(events.id, eventId)) : [];
+    const eventId = Number(req.body?.eventId);
+    const [event] = Number.isInteger(eventId) && Math.abs(eventId) <= 2147483647 ? await db.select().from(events).where(eq(events.id, eventId)) : [];
     if (!event || event.cost <= 0) return res.status(404).json({ error: 'رویداد مورد نظر یافت نشد.' });
     const subtotal = event.cost + (req.body?.plusOne ? Math.round(event.cost * (1 - FRIEND_TICKET_DISCOUNT)) : 0);
     const c = await checkCoupon(db, req.body?.code, { userId: req.dbUser!.id, event, subtotal });
@@ -259,41 +384,22 @@ export function registerCommerceRoutes(app: Express) {
     const ok = String(req.query.Status || '') === 'OK';
     const [order] = authority ? await db.select().from(orders).where(eq(orders.authority, authority)).limit(1) : [];
     if (!order) return res.redirect(withBase('/tickets?payment=unknown'));
-    if (order.status === 'PAID') return res.redirect(withBase(`/tickets?payment=success&order=${order.id}`));
-    if (!ok || order.status !== 'PENDING') {
-      await db.transaction(tx => failOrder(tx, order.id, 'FAILED'));
-      nudgeWaitlist(order.eventId);
-      return res.redirect(withBase(`/tickets?payment=failed&order=${order.id}`));
-    }
-    const [event] = await db.select().from(events).where(eq(events.id, order.eventId));
-    const verification = await verifyPayment({ amountRial: toRial(order.amount, event?.currency), authority });
-    if (!verification.ok) {
-      await db.transaction(tx => failOrder(tx, order.id, 'FAILED'));
-      nudgeWaitlist(order.eventId);
-      return res.redirect(withBase(`/tickets?payment=failed&order=${order.id}`));
-    }
-    // The order may have been released while the gateway was asked (its hold ran out, or the event was
-    // cancelled): its seats can already be sold, so the money goes back instead.
-    const issued = await db.transaction(async (tx) => {
-      const [now] = await tx.select({ status: orders.status }).from(orders).where(eq(orders.id, order.id)).for('update');
-      if (now.status === 'PENDING' || now.status === 'PAID') { await completeOrder(tx, order.id, verification.refId); return true; }
-      if (now.status !== 'REFUND_REQUESTED') {
-        await tx.update(orders).set({ status: 'REFUND_REQUESTED', refId: verification.refId, paidAt: new Date() }).where(eq(orders.id, order.id));
-        await tx.insert(refunds).values({ orderId: order.id, userId: order.userId, eventId: order.eventId, amount: order.amount, reason: 'LATE_PAYMENT' });
+    const back = (result: string) => res.redirect(withBase(`/tickets?payment=${result}&order=${order.id}`));
+    if (order.status === 'PAID') return back('success');
+    if (order.status === 'REFUND_REQUESTED' || order.status === 'REFUNDED') return back('refund');
+    // Released already (replaced by a new checkout, or out of time). The payment is not confirmed, so
+    // the gateway gives the money back by itself.
+    if (!['PENDING', 'VERIFYING'].includes(order.status)) return back(ok ? 'late' : 'failed');
+    if (!ok) {
+      if (order.status === 'PENDING') {
+        await db.transaction(tx => failOrder(tx, order.id, 'FAILED'));
+        nudgeWaitlist(order.eventId);
       }
-      return false;
-    });
-    if (!issued) {
-      notify(order.userId, {
-        type: 'TICKET', title: 'پرداخت شما بازگردانده می‌شود',
-        body: `پرداخت «${event?.title || 'رویداد'}» پس از آزاد شدن بلیت انجام شد؛ بلیتی صادر نشد و مبلغ آن در صف بازپرداخت است.`,
-        url: '/tickets', dedupeKey: `late-payment:${order.id}`,
-      }).catch(() => {});
-      return res.redirect(withBase(`/tickets?payment=failed&order=${order.id}`));
+      return back('failed');
     }
-    notifyOrderPaid(order, event?.title || 'رویداد').catch(() => {});
-    invalidateCachePattern('admin_stats');
-    res.redirect(withBase(`/tickets?payment=success&order=${order.id}`));
+    const [event] = await db.select({ currency: events.currency }).from(events).where(eq(events.id, order.eventId));
+    const settled = await settleOrder(order, event?.currency);
+    back({ PAID: 'success', REFUND: 'refund', FAILED: 'failed', WAITING: 'pending' }[settled]);
   }));
 
   app.get('/api/orders/:id', requireAuth, asyncRoute(async (req: AuthRequest, res) => {
@@ -320,7 +426,7 @@ export function registerCommerceRoutes(app: Express) {
     res.json({
       data: visible.map(r => ({
         ...r,
-        canCancel: r.tickets.status === 'ACTIVE' && !r.tickets.transferredFromId && canCancelTicket(r.events),
+        canCancel: r.tickets.status === 'ACTIVE' && canCancelTicket(r.events),
         canTransfer: r.tickets.status === 'ACTIVE' && r.events.status === 'PUBLISHED' && (!r.events.startTime || r.events.startTime.getTime() > Date.now()),
         refund: refundByTicket.get(r.tickets.id) || null,
       }))
@@ -335,19 +441,20 @@ export function registerCommerceRoutes(app: Express) {
       const [ticket] = await tx.select().from(tickets).where(eq(tickets.id, ticketId)).for('update');
       if (!ticket || (ticket.userId !== req.dbUser!.id && !isAdmin(req))) return { status: 404, body: { error: 'بلیت یافت نشد' } };
       if (ticket.status !== 'ACTIVE') return { status: 400, body: { error: 'این بلیت قابل لغو نیست.' } };
-      // The refund of a ticket belongs to whoever paid for it, not to the person it was given to.
-      if (ticket.transferredFromId && !isAdmin(req)) return { status: 400, body: { error: 'بلیتی که به شما منتقل شده قابل لغو نیست؛ می‌توانید آن را به شخص دیگری منتقل کنید.' } };
       const [event] = await tx.select().from(events).where(eq(events.id, ticket.eventId));
       if (!canCancelTicket(event) && !isAdmin(req)) {
         return { status: 400, body: { error: `لغو بلیت فقط تا ${CANCEL_DEADLINE_HOURS.toLocaleString('fa-IR')} ساعت پیش از شروع رویداد ممکن است.` } };
       }
 
       let refund = 'NONE';
+      let payer: number | null = null;
       if (ticket.orderId) {
         const [order] = await tx.select().from(orders).where(eq(orders.id, ticket.orderId)).for('update');
         if (order) {
           const owed = await cancelOrderTickets(tx, order, [ticket], event?.postponedFrom ? 'EVENT_POSTPONED' : 'USER_CANCEL');
           refund = owed > 0 ? 'REQUESTED' : ticket.amount > 0 ? 'AUTOMATIC' : 'NONE';
+          // The money of a ticket belongs to whoever paid for it, not to the person it was given to.
+          if (owed > 0 && order.userId !== ticket.userId) payer = order.userId;
         }
       } else {
         await tx.update(tickets).set({ status: 'CANCELLED', cancelledAt: new Date() }).where(eq(tickets.id, ticketId));
@@ -357,13 +464,23 @@ export function registerCommerceRoutes(app: Express) {
       const [{ left }] = await tx.select({ left: sql<number>`count(*)::int` }).from(tickets)
         .where(and(eq(tickets.userId, ticket.userId), eq(tickets.eventId, ticket.eventId), eq(tickets.status, 'ACTIVE')));
       if (Number(left) === 0) {
-        const removed = await tx.delete(interactions).where(and(
+        await tx.delete(interactions).where(and(
           eq(interactions.userId, ticket.userId), eq(interactions.eventId, ticket.eventId), eq(interactions.type, 'RSVP')
-        )).returning({ id: interactions.id });
-        if (removed.length) await changePoints(tx, ticket.userId, -RSVP_POINTS, 'RSVP_CANCELLED', { type: 'EVENT', id: ticket.eventId });
+        ));
+        await revokeInteraction(tx, ticket.userId, 'RSVP', ticket.eventId, 'RSVP_CANCELLED');
       }
-      return { status: 200, body: { success: true, refund, eventId: ticket.eventId, message: refund === 'REQUESTED' ? 'بلیت لغو شد و درخواست بازپرداخت ثبت شد.' : 'بلیت لغو شد.' } };
+      return {
+        status: 200, payer, amount: ticket.amount, title: event?.title,
+        body: { success: true, refund, eventId: ticket.eventId, message: refund !== 'REQUESTED' ? 'بلیت لغو شد.' : payer ? 'بلیت لغو شد و مبلغ آن به خریدار اصلی بازگردانده می‌شود.' : 'بلیت لغو شد و درخواست بازپرداخت ثبت شد.' },
+      };
     });
+    if ('payer' in outcome && outcome.payer) {
+      notify(outcome.payer, {
+        type: 'TICKET', title: 'بلیتی که منتقل کرده بودید لغو شد',
+        body: `گیرنده‌ی بلیت «${outcome.title}» آن را لغو کرد؛ ${Number(outcome.amount).toLocaleString('fa-IR')} تومان به شما بازگردانده می‌شود.`, url: '/tickets',
+        dedupeKey: `transfer-refund:${ticketId}`,
+      }).catch(() => {});
+    }
     if ((outcome.body as any).eventId) nudgeWaitlist((outcome.body as any).eventId);
     invalidateCachePattern('admin_stats');
     res.status(outcome.status).json(outcome.body);
@@ -450,9 +567,10 @@ export function registerCommerceRoutes(app: Express) {
     const ticketHolders = await db.select({ name: users.name, status: tickets.status, label: tickets.holderLabel })
       .from(tickets).innerJoin(users, eq(tickets.userId, users.id))
       .where(and(eq(tickets.eventId, eventId), inArray(tickets.status, ['ACTIVE', 'USED'])));
-    const rsvps = event.cost > 0 ? [] : await db.select({ name: users.name }).from(interactions)
+    const rsvps = await db.select({ name: users.name }).from(interactions)
       .innerJoin(users, eq(interactions.userId, users.id))
-      .where(and(eq(interactions.eventId, eventId), eq(interactions.type, 'RSVP')));
+      .where(and(eq(interactions.eventId, eventId), eq(interactions.type, 'RSVP'),
+        sql`NOT EXISTS (SELECT 1 FROM tickets t WHERE t.event_id = ${eventId} AND t.user_id = ${interactions.userId} AND t.status IN ('ACTIVE', 'USED'))`));
     res.json({ data: [...ticketHolders, ...rsvps.map(r => ({ name: r.name, status: 'RSVP', label: null }))] });
   }));
 
@@ -464,12 +582,14 @@ export function registerCommerceRoutes(app: Express) {
       .innerJoin(orders, eq(refunds.orderId, orders.id))
       .where(and(eq(refunds.status, 'REQUESTED'), Number.isInteger(eventId) ? eq(refunds.eventId, eventId) : undefined))
       .orderBy(desc(refunds.createdAt)).limit(500);
-    res.json({ data: rows });
+    const [{ total, sum }] = await db.select({ total: sql<number>`count(*)::int`, sum: sql<number>`coalesce(sum(${refunds.amount}), 0)::float8` })
+      .from(refunds).where(and(eq(refunds.status, 'REQUESTED'), Number.isInteger(eventId) ? eq(refunds.eventId, eventId) : undefined));
+    res.json({ data: rows, total: Number(total), sum: Number(sum) });
   }));
 
   // Marks refunds paid: one (by id) or every open refund of an event ({ eventId }).
   app.post('/api/admin/refunds/mark-paid', requireAdmin, asyncRoute(async (req: AuthRequest, res) => {
-    const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).filter(Number.isInteger);
+    const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).filter((n: number) => Number.isInteger(n) && Math.abs(n) <= 2147483647);
     const eventId = parseInt(req.body?.eventId, 10);
     if (!ids.length && !Number.isInteger(eventId)) return res.status(400).json({ error: 'بازپرداختی انتخاب نشده است.' });
     const paid = await db.update(refunds).set({ status: 'PAID', paidAt: new Date(), paidById: req.dbUser!.id })
@@ -497,15 +617,6 @@ export function registerCommerceRoutes(app: Express) {
     return { event };
   }
 
-  /** Everyone affected by a change: ticket holders (incl. unpaid holds) and free RSVPs. */
-  async function attendeeIds(eventId: number) {
-    const holders = await db.selectDistinct({ id: tickets.userId }).from(tickets)
-      .where(and(eq(tickets.eventId, eventId), inArray(tickets.status, ['ACTIVE', 'PENDING_PAYMENT'])));
-    const rsvps = await db.selectDistinct({ id: interactions.userId }).from(interactions)
-      .where(and(eq(interactions.eventId, eventId), eq(interactions.type, 'RSVP')));
-    return [...new Set([...holders, ...rsvps].map(r => r.id))];
-  }
-
   app.post('/api/organizer/events/:id/cancel', limiters.contentWrite, requireAuth, asyncRoute(async (req: AuthRequest, res) => {
     const found = await ownedEvent(req);
     if ('error' in found) return res.status(found.error).json({ error: found.error === 404 ? 'رویداد یافت نشد' : 'شما دسترسی لازم برای این کار را ندارید.' });
@@ -513,11 +624,11 @@ export function registerCommerceRoutes(app: Express) {
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
     if (reason.length < 5) return res.status(400).json({ error: 'دلیل لغو را بنویسید؛ برای شرکت‌کنندگان ارسال می‌شود.' });
     if (event.status === 'CANCELLED') return res.status(400).json({ error: 'این رویداد قبلاً لغو شده است.' });
-    const endsAt = event.endTime || event.startTime;
-    if (endsAt && endsAt.getTime() < Date.now()) return res.status(400).json({ error: 'رویداد برگزار شده و قابل لغو نیست.' });
+    if (isEventOver(event)) return res.status(400).json({ error: 'رویداد برگزار شده و قابل لغو نیست.' });
 
-    const notifyIds = await attendeeIds(event.id);
+    const notifyIds = await attendeeIds(db, event.id);
     let refundTotal = 0, ticketCount = 0;
+    const paidBack = new Set<number>();
     await db.transaction(async (tx) => {
       const [locked] = await tx.select().from(events).where(eq(events.id, event.id)).for('update');
       if (locked.status === 'CANCELLED') return;
@@ -528,13 +639,16 @@ export function registerCommerceRoutes(app: Express) {
         const active = await tx.select({ id: tickets.id, amount: tickets.amount }).from(tickets)
           .where(and(eq(tickets.orderId, order.id), eq(tickets.status, 'ACTIVE')));
         ticketCount += active.length;
-        refundTotal += await cancelOrderTickets(tx, order, active, 'EVENT_CANCELLED');
+        const owed = await cancelOrderTickets(tx, order, active, 'EVENT_CANCELLED');
+        refundTotal += owed;
+        if (owed > 0) paidBack.add(order.userId);
       }
     });
-    for (const userId of notifyIds) {
+    // People who paid but gave the ticket away are told too: the money goes to them.
+    for (const userId of new Set([...notifyIds, ...paidBack])) {
       notify(userId, {
         type: 'EVENT_CHANGE', title: `رویداد «${event.title}» لغو شد`,
-        body: `دلیل: ${reason}${event.cost > 0 ? ' — مبلغ بلیت‌ها بدون نیاز به درخواست بازگردانده می‌شود.' : ''}`,
+        body: `دلیل: ${reason}${paidBack.has(userId) ? ' — مبلغی که پرداخته‌اید بدون نیاز به درخواست بازگردانده می‌شود.' : event.cost > 0 ? ' — مبلغ بلیت به کسی که آن را خریده بازگردانده می‌شود.' : ''}`,
         url: `/events/${event.id}`, dedupeKey: `event-cancelled:${event.id}:${userId}`,
         sms: { kind: 'EVENT_CANCELLED', params: { title: event.title } },
       }).catch(() => {});
@@ -551,11 +665,17 @@ export function registerCommerceRoutes(app: Express) {
     if ('error' in found) return res.status(found.error).json({ error: found.error === 404 ? 'رویداد یافت نشد' : 'شما دسترسی لازم برای این کار را ندارید.' });
     const { event } = found;
     if (event.status === 'CANCELLED') return res.status(400).json({ error: 'رویداد لغو شده است.' });
+    if (event.status !== 'PUBLISHED') return res.status(400).json({ error: 'این رویداد منتشر نشده است؛ زمان آن را از ویرایش رویداد تغییر دهید.' });
+    if (isEventOver(event)) return res.status(400).json({ error: 'رویداد برگزار شده است و زمان آن تغییر نمی‌کند.' });
     if (!event.startTime) return res.status(400).json({ error: 'این رویداد زمان مشخصی ندارد؛ از ویرایش رویداد استفاده کنید.' });
-    const start = new Date(req.body?.startTime);
-    const end = req.body?.endTime ? new Date(req.body.endTime) : null;
-    if (isNaN(start.getTime()) || start.getTime() < Date.now() + 3600_000) return res.status(400).json({ error: 'زمان جدید باید دست‌کم یک ساعت بعد از اکنون باشد.' });
-    if (end && (isNaN(end.getTime()) || end <= start)) return res.status(400).json({ error: 'زمان پایان باید بعد از زمان شروع باشد.' });
+    const start = parseTehran(req.body?.startTime);
+    const end = req.body?.endTime ? parseTehran(req.body.endTime) : null;
+    if (!start || start.getTime() < Date.now() + 3600_000) return res.status(400).json({ error: 'زمان جدید باید دست‌کم یک ساعت بعد از اکنون باشد.' });
+    // Bringing an event forward needs enough time for everyone to see the message.
+    if (start < event.startTime && start.getTime() < Date.now() + EARLIER_NOTICE_HOURS * 3600_000) {
+      return res.status(400).json({ error: `برای جلو انداختن رویداد، زمان جدید باید دست‌کم ${EARLIER_NOTICE_HOURS.toLocaleString('fa-IR')} ساعت دیگر باشد تا همه فرصت با خبر شدن داشته باشند.` });
+    }
+    if (req.body?.endTime && (!end || end <= start)) return res.status(400).json({ error: 'زمان پایان باید بعد از زمان شروع باشد.' });
     if (start.getTime() === event.startTime.getTime()) return res.status(400).json({ error: 'زمان جدید با زمان فعلی یکی است.' });
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
 
@@ -565,7 +685,7 @@ export function registerCommerceRoutes(app: Express) {
     }).where(eq(events.id, event.id));
 
     const when = new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', calendar: 'persian', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(start);
-    const notifyIds = await attendeeIds(event.id);
+    const notifyIds = await attendeeIds(db, event.id);
     for (const userId of notifyIds) {
       notify(userId, {
         type: 'EVENT_CHANGE', title: `زمان «${event.title}» تغییر کرد`,

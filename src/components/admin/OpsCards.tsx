@@ -57,8 +57,8 @@ export function BackupsCard() {
       showToast('دانلود نسخه پشتیبان انجام نشد.', 'error');
     }
   };
-  const last = data?.backups.find(b => b.status === 'DONE');
-  const size = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
+  const last = data?.backups.find(b => b.status === 'DONE' && b.kind !== 'FILES');
+  const size = (n: number) => (n > 1048576 ? `${pNum((n / 1048576).toFixed(1))} مگابایت` : `${pNum(Math.ceil(n / 1024))} کیلوبایت`);
   return (
     <div className={card}>
       <div className="flex items-center justify-between">
@@ -69,7 +69,7 @@ export function BackupsCard() {
       <ul className="space-y-1 text-xs max-h-48 overflow-y-auto">
         {data?.backups.slice(0, 8).map(b => (
           <li key={b.id} className="flex items-center justify-between gap-2" title={b.error || ''}>
-            <span className={b.status === 'FAILED' ? 'text-rose-600' : ''}>{timeAgo(b.startedAt)} · {b.kind === 'MANUAL' ? 'دستی' : 'خودکار'} · {b.status === 'DONE' ? size(b.sizeBytes) : b.status === 'FAILED' ? `ناموفق: ${String(b.error).slice(0, 60)}` : b.status === 'EXPIRED' ? 'حذف‌شده (قدیمی)' : 'در حال انجام'}</span>
+            <span className={b.status === 'FAILED' ? 'text-rose-600' : ''}>{timeAgo(b.startedAt)} · {b.kind === 'MANUAL' ? 'دستی' : b.kind === 'FILES' ? 'فایل‌های آپلودشده' : 'خودکار'} · {b.status === 'DONE' ? size(b.sizeBytes) : b.status === 'FAILED' ? `ناموفق: ${String(b.error).slice(0, 60)}` : b.status === 'EXPIRED' ? 'حذف‌شده (قدیمی)' : 'در حال انجام'}</span>
             {b.status === 'DONE' && <button onClick={() => download(b)} className="text-teal-600 dark:text-[#C4B5FD]" aria-label="دانلود"><Download className="w-4 h-4" /></button>}
           </li>
         ))}

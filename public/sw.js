@@ -1,6 +1,6 @@
 /* Mevent service worker: offline app shell, cached data for offline viewing (e.g. tickets at
    the venue), and Web Push notifications. */
-const VERSION = 'v4';
+const VERSION = 'v5';
 // The app may live under a sub-path (https://host/mevent): this worker's scope says which.
 // BASE is "" at the domain root, otherwise e.g. "/mevent"; app paths below are root-relative.
 const BASE = new URL(self.registration.scope).pathname.replace(/\/$/, '');
@@ -9,10 +9,22 @@ const SHELL_CACHE = `mevent-shell-${VERSION}`;
 const ASSET_CACHE = `mevent-assets-${VERSION}`;
 const API_CACHE = `mevent-api-${VERSION}`;
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'].map(u => BASE + u);
-// Never served from cache: they must be live (auth, payments, notification state), or are private
-// (identity documents, check-in lists: these must not sit in the browser's HTTP cache).
-const NO_CACHE_API = [/^\/api\/auth\//, /^\/api\/payments\//, /^\/api\/push\//, /^\/api\/notifications/, /^\/api\/trip-planner/, /^\/api\/admin\//, /^\/api\/jobs\//,
-  /^\/api\/kyc/, /^\/api\/transfers/, /^\/api\/coupons/, /^\/api\/support/, /checkin/];
+// Kept for offline viewing: public listings and pages, and the person's own tickets and lists.
+// Everything else (messages, friends, identity documents, admin and organizer data...) is never stored.
+const CACHE_API = [
+  /^\/api\/(events|places|vibes|flows|chains)(\/\d+)?(\/(similar|nearby|nearby-places|nearby-events))?$/,
+  /^\/api\/(search|free|for-you|trip-cities|site-info|discovery)$/, /^\/api\/(auth\/config|config\/maps|admin\/settings)$/,
+  /^\/api\/users\/\d+\/(tickets|saved|rsvped|profile)$/,
+];
+const MAX_ENTRIES = { [ASSET_CACHE]: 300, [API_CACHE]: 120 };
+
+/** Stores a response and drops the oldest entries over the limit. */
+async function store(cache, cacheName, request, response) {
+  await cache.delete(request); // re-adding moves it to the end: oldest first
+  await cache.put(request, response);
+  const keys = await cache.keys();
+  await Promise.all(keys.slice(0, Math.max(0, keys.length - MAX_ENTRIES[cacheName])).map(k => cache.delete(k)));
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(SHELL_CACHE).then(cache => cache.addAll(SHELL_URLS)).then(() => self.skipWaiting()));
@@ -26,11 +38,11 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-async function networkFirst(request, cacheName) {
+async function networkFirst(event, request, cacheName) {
   const cache = await caches.open(cacheName);
   try {
     const response = await fetch(request);
-    if (response.ok) cache.put(request, response.clone());
+    if (response.ok) event.waitUntil(store(cache, cacheName, request, response.clone()).catch(() => {}));
     return response;
   } catch (err) {
     const cached = await cache.match(request);
@@ -39,12 +51,12 @@ async function networkFirst(request, cacheName) {
   }
 }
 
-async function cacheFirst(request, cacheName) {
+async function cacheFirst(event, request, cacheName) {
   const cache = await caches.open(cacheName);
   const cached = await cache.match(request);
   if (cached) return cached;
   const response = await fetch(request);
-  if (response.ok) cache.put(request, response.clone());
+  if (response.ok) event.waitUntil(store(cache, cacheName, request, response.clone()).catch(() => {}));
   return response;
 }
 
@@ -61,11 +73,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (path.startsWith('/assets/') || path.startsWith('/icons/') || path.startsWith('/uploads/')) {
-    event.respondWith(cacheFirst(request, ASSET_CACHE));
+    event.respondWith(cacheFirst(event, request, ASSET_CACHE));
     return;
   }
-  if (path.startsWith('/api/') && !NO_CACHE_API.some(re => re.test(path))) {
-    event.respondWith(networkFirst(request, API_CACHE));
+  if (path.startsWith('/api/') && CACHE_API.some(re => re.test(path))) {
+    event.respondWith(networkFirst(event, request, API_CACHE));
   }
 });
 

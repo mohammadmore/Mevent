@@ -1,7 +1,0 @@
-{
-  "name": "Mevent",
-  "description": "Event discovery by city, date and interests, with tickets, trip planning and quick search.",
-  "requestFramePermissions": [
-    "geolocation"
-  ]
-}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { KeyRound, UserX } from 'lucide-react';
+import { KeyRound, Smartphone, UserX } from 'lucide-react';
 import { api, showToast } from '../lib/apiClient';
 import { useAuth } from '../lib/AuthContext';
 import { useAppData } from '../lib/appData';
@@ -7,6 +7,7 @@ import { confirmDialog } from '../lib/dialog';
 import { MIN_PASSWORD, type PasswordMethod } from '../lib/identifiers';
 import { pNum } from '../lib/format';
 import { navigate } from '../lib/router';
+import { linkPhone } from '../lib/changePhone';
 import { RecoveryCode } from './RecoveryCode';
 
 const FIELD = 'mt-1.5 w-full glass border rounded-xl px-4 py-2.5 text-base outline-none focus:ring-2 focus:ring-teal-600 dark:focus:ring-[#8B5CF6]/40';
@@ -14,8 +15,8 @@ const ROW = 'w-full flex items-center gap-3 p-4 rounded-xl border border-gray-20
 
 /** How this account signs in, changing its password, and deleting it. */
 export function AccountSettings() {
-  const { logout } = useAuth();
-  const { profile } = useAppData();
+  const { logout, config } = useAuth();
+  const { profile, setProfile } = useAppData();
   const [signIn, setSignIn] = useState<{ method: PasswordMethod; identifier: string } | null>(null);
   const [open, setOpen] = useState<'password' | 'delete' | null>(null);
   const [current, setCurrent] = useState('');
@@ -62,6 +63,11 @@ export function AccountSettings() {
     }
   };
 
+  const changePhone = async () => {
+    const updated = await linkPhone({ currentPhone: profile?.phone, hasPassword: Boolean(signIn) });
+    if (updated) setProfile(updated);
+  };
+
   const password = (label: string, value: string, set: (v: string) => void, isNew = false) => (
     <label className="block">{label}
       <input required type="password" dir="ltr" minLength={isNew ? MIN_PASSWORD : undefined} autoComplete={isNew ? 'new-password' : 'current-password'} value={value} onChange={e => set(e.target.value)} className={FIELD} />
@@ -97,6 +103,12 @@ export function AccountSettings() {
             <span><span className="block font-bold text-gray-900 dark:text-gray-100">تغییر رمز عبور</span><span className="text-xs text-gray-500">کد بازیابی تازه هم می‌گیرید و دستگاه‌های دیگر خارج می‌شوند</span></span>
           </button>
         ))}
+        {config?.phone !== false && (
+          <button onClick={changePhone} className={`${ROW} hover:border-teal-600/50`}>
+            <Smartphone className="w-5 h-5 text-gray-500" />
+            <span><span className="block font-bold text-gray-900 dark:text-gray-100">{profile?.phone ? 'تغییر شماره موبایل' : 'اتصال شماره موبایل'}</span><span className="text-xs text-gray-500">{profile?.phone ? 'خطتان عوض شده؟ با رمز عبور یا کد شماره فعلی، شماره تازه بگذارید' : 'برای ورود با پیامک، دریافت بلیت با پیامک و پیدا کردن دوستان'}</span></span>
+          </button>
+        )}
         {open === 'delete' ? (
           <form onSubmit={deleteAccount} className={form}>
             {password('برای حذف حساب، رمز عبورتان را وارد کنید', current, setCurrent)}

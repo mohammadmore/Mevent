@@ -60,7 +60,7 @@ export default function MapComponent({ events, userLocation, onEventSelect, onPl
                     <h3 className="font-bold text-gray-900 dark:text-gray-100 text-sm mb-1">{event.title}</h3>
                     <p className="text-xs text-gray-400 leading-relaxed">{event.location.address}</p>
                     <div className="text-xs font-semibold text-teal-600 dark:text-[#C4B5FD] mt-2">
-                      <PriceWidget cost={event.cost} />
+                      <PriceWidget cost={event.cost} currency={event.currency} />
                     </div>
                     {onEventSelect && <button className="mt-2 text-xs bg-teal-600 text-white px-2 py-1 rounded w-full" onClick={() => onEventSelect(event)}>جزئیات</button>}
                   </div>

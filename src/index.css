@@ -153,6 +153,8 @@
     isolation: isolate;
   }
   .dark .liquid-bg, .dark.liquid-bg { background-color: #121215; }
+  /* The drifting layers reach past the edges; a full-screen page must not scroll sideways to them. */
+  .fixed.liquid-bg { overflow-x: hidden; }
   .liquid-bg::before,
   .liquid-bg::after {
     content: "";

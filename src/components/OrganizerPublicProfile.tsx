@@ -1,3 +1,6 @@
+import { pressable } from '../lib/pressable';
+import { eventTimeLabel } from '../lib/format';
+import { cleanUrl } from '../lib/links';
 import React, { useState, useEffect } from 'react';
 import { Choice, SlideGroup } from './Slide';
 import { Event, User } from '../types';
@@ -124,8 +127,8 @@ export function OrganizerPublicProfile({ organizerId, onBack, onEventClick }: Or
                 </p>
               )}
 
-              {organizer?.website && (
-                <a href={organizer.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm text-teal-600 dark:text-[#C4B5FD] hover:underline">
+              {cleanUrl(organizer?.website) && (
+                <a href={cleanUrl(organizer.website)!} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm text-teal-600 dark:text-[#C4B5FD] hover:underline">
                   <ExternalLink className="w-4 h-4" /> وب‌سایت
                 </a>
               )}
@@ -163,7 +166,7 @@ export function OrganizerPublicProfile({ organizerId, onBack, onEventClick }: Or
             displayEvents.map((event) => (
               <div 
                 key={event.id}
-                onClick={() => onEventClick(event)}
+                {...pressable(() => onEventClick(event))}
                 className="group break-inside-avoid rounded-2xl border border-gray-200 dark:border-white/10 glass-soft hover:border-teal-600/50 dark:hover:border-[#8B5CF6]/50 transition-all duration-300 cursor-pointer overflow-hidden relative"
               >
                 {getEventBackgroundIcon(event.bgIcon, event.tags || [], false)}
@@ -177,13 +180,7 @@ export function OrganizerPublicProfile({ organizerId, onBack, onEventClick }: Or
                   <div className="flex flex-col gap-1.5 text-xs text-gray-600 dark:text-gray-400 mb-3">
                     <div className="flex items-center gap-1.5">
                       <Calendar className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">{(event.fuzzyTime?.startsWith('{') ? JSON.parse(event.fuzzyTime).label : event.fuzzyTime) || (event.startTime ? (() => {
-                        const d = new Date(event.startTime);
-                        const parts = new Intl.DateTimeFormat('fa-IR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', calendar: 'persian' }).formatToParts(d);
-                        const dict = Object.fromEntries(parts.map(p => [p.type, p.value]));
-                        const timePart = new Intl.DateTimeFormat('fa-IR', { timeStyle: 'short', calendar: 'persian' }).format(d);
-                        return `${dict.weekday} ${dict.day} ${dict.month} ${dict.year} • ${timePart}`;
-                      })() : "زمان نامشخص")}</span>
+                      <span className="truncate">{eventTimeLabel(event)}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <MapPin className="w-3.5 h-3.5 shrink-0" />

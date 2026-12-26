@@ -25,16 +25,21 @@ export function NotificationsScreen() {
     api<{ data: Notification[] }>('/api/notifications')
       .then(d => {
         setItems(d.data);
-        // Opening the list marks everything as read.
-        if (d.data.some(n => !n.readAt)) {
-          api('/api/notifications/read', { body: {}, silent: true }).then(refreshUnread).catch(() => {});
-        }
         // Approvals/role changes arrive as notifications: make sure the profile reflects them.
         if (d.data.some(n => n.type === 'ORGANIZER_REQUEST' && !n.readAt)) refreshProfile();
       })
       .catch(() => setItems([]));
     getPushState().then(setPush).catch(() => setPush('unsupported'));
   }, []);
+
+  const markRead = (ids?: number[]) => {
+    setItems(list => list && list.map(n => (!ids || ids.includes(n.id) ? { ...n, readAt: n.readAt || new Date().toISOString() } : n)));
+    api('/api/notifications/read', { body: ids ? { ids } : {}, silent: true }).then(refreshUnread).catch(() => {});
+  };
+  const open = (n: Notification) => {
+    if (!n.readAt) markRead([n.id]);
+    if (n.url) navigate(n.url);
+  };
 
   const togglePush = async () => {
     if (push === 'enabled') {
@@ -52,6 +57,9 @@ export function NotificationsScreen() {
     <div className="max-w-2xl mx-auto w-full space-y-6">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <h2 className="text-xl font-bold text-[#4C1D95] dark:text-gray-100 flex items-center gap-2"><Bell className="w-6 h-6 text-teal-600 dark:text-[#C4B5FD]" /> اعلانات شما</h2>
+        {items?.some(n => !n.readAt) && (
+          <button onClick={() => markRead()} className="text-xs font-bold px-3 py-2 rounded-xl glass-soft mr-auto">همه را خواندم</button>
+        )}
         {push && push !== 'unsupported' && push !== 'unavailable' && (
           <button onClick={togglePush} disabled={push === 'denied'} className="text-xs font-bold px-3 py-2 rounded-xl glass-soft flex items-center gap-1.5 disabled:opacity-60">
             {push === 'enabled' ? <><BellOff className="w-4 h-4" /> غیرفعال‌سازی اعلان گوشی</> : push === 'denied' ? 'اعلان در مرورگر مسدود است' : <><BellRing className="w-4 h-4" /> فعال‌سازی اعلان گوشی</>}
@@ -71,7 +79,7 @@ export function NotificationsScreen() {
           {items.map(n => (
             <li key={n.id}>
               <button
-                onClick={() => n.url && navigate(n.url)}
+                onClick={() => open(n)}
                 className={`w-full text-right p-4 rounded-xl flex gap-4 border transition-colors ${!n.readAt ? 'bg-teal-600/10 dark:bg-[#8B5CF6]/10 border-teal-600/20 dark:border-[#8B5CF6]/20' : 'glass-soft border-gray-200 dark:border-white/10'} ${n.url ? 'hover:border-teal-500/50' : 'cursor-default'}`}
               >
                 <span className="w-10 h-10 bg-teal-600/20 dark:bg-[#8B5CF6]/20 text-teal-600 dark:text-[#C4B5FD] rounded-full flex items-center justify-center shrink-0">{ICONS[n.type] || <Users className="w-5 h-5" />}</span>

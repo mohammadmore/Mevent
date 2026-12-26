@@ -5,7 +5,8 @@ import { orders, supportMessages, supportTickets, users } from '../../db/schema.
 import { AuthRequest, requireAuth, requireAdmin, isAdmin } from '../../middleware/auth.ts';
 import { asyncRoute, limiters } from '../infra.ts';
 import { notify } from '../../lib/notifications.ts';
-import { maskMobile } from '../../lib/phone.ts';
+import { maskMobile, toLatinDigits } from '../../lib/phone.ts';
+import { idField } from '../helpers.ts';
 
 // Support requests: the user opens a request (optionally about an order), staff answer, the
 // thread goes back and forth until it is closed. Each side is notified of the other's reply.
@@ -31,8 +32,10 @@ export function registerSupportRoutes(app: Express) {
     if (body.length < 10) return res.status(400).json({ error: 'مشکل را کمی بیشتر توضیح دهید.' });
     let orderId: number | null = null;
     if (req.body?.orderId) {
-      const [order] = await db.select().from(orders).where(eq(orders.id, Number(req.body.orderId)));
-      if (order && order.userId === me.id) orderId = order.id;
+      const wanted = idField(typeof req.body.orderId === 'string' ? toLatinDigits(req.body.orderId).trim() : req.body.orderId, 'شماره سفارش')!;
+      const [order] = await db.select().from(orders).where(eq(orders.id, wanted));
+      if (!order || order.userId !== me.id) return res.status(400).json({ error: 'سفارشی با این شماره در حساب شما نیست. اگر شماره را نمی‌دانید، آن را خالی بگذارید.' });
+      orderId = order.id;
     }
     // A user may have a handful of open requests at a time (keeps the queue usable).
     const open = await db.select({ id: supportTickets.id }).from(supportTickets)

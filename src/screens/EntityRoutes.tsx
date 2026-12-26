@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, SearchX } from 'lucide-react';
 import { api } from '../lib/apiClient';
 import { useAppData } from '../lib/appData';
@@ -32,7 +32,9 @@ function useEntity<T>(kind: string, id: string, url: string, unwrap: (json: any)
       .catch(() => { if (!cancelled && !handoff.get(`${kind}:${id}`)) setMissing(true); });
     return () => { cancelled = true; };
   }, [kind, id, url]);
-  return { item, missing };
+  /** Asks for the item again, e.g. after signing up changed the seats left. */
+  const reload = () => { api<any>(url, { silent: true }).then(json => setItem(unwrap(json))).catch(() => {}); };
+  return { item, missing, reload };
 }
 
 function NotFound({ text }: { text: string }) {
@@ -58,11 +60,18 @@ export function EventRoute({ id }: { id: string }) {
   const app = useAppData();
   const cached = app.getCachedEvent(Number(id));
   if (cached) handoff.set(`event:${id}`, cached);
-  const { item: event, missing } = useEntity<Event>('event', id, `/api/events/${id}`, j => j.data);
+  const { item: event, missing, reload } = useEntity<Event>('event', id, `/api/events/${id}`, j => j.data);
 
   useEffect(() => {
     if (event) { app.cacheEvent(event); app.recordView(event); }
   }, [event?.id]);
+  // A closed checkout may have taken seats.
+  const buying = !!app.checkoutEvent;
+  const wasBuying = useRef(false);
+  useEffect(() => {
+    if (wasBuying.current && !buying) reload();
+    wasBuying.current = buying;
+  }, [buying]);
 
   if (missing) return <NotFound text="رویداد پیدا نشد" />;
   if (!event) return <Loading />;
@@ -71,7 +80,7 @@ export function EventRoute({ id }: { id: string }) {
       event={event}
       onBack={() => goBack('/')}
       onBuyTicket={(e) => { e.stopPropagation(); app.attend(event); }}
-      onRsvp={(e) => { e.stopPropagation(); app.attend(event); }}
+      onRsvp={(e) => { e.stopPropagation(); Promise.resolve(app.attend(event)).then(reload); }}
       isSaved={app.isSaved(event.id)}
       isRsvp={app.isGoing(event.id)}
       onToggleSave={() => app.toggleSave(event)}

@@ -1,3 +1,4 @@
+import { pressable } from '../lib/pressable';
 import React, { useState, useEffect } from 'react';
 import ScrollRow from './ScrollRow';
 import { Sparkles, Map, Network, Film } from 'lucide-react';
@@ -36,7 +37,7 @@ export default function DiscoveryHeader({ city, onFlowSelect, onVibeSelect, onCh
           </h2>
           <ScrollRow className="flex gap-4 overflow-x-auto pb-4 snap-x hide-scrollbar">
             {flows.map(flow => (
-              <div key={flow.id} className="min-w-[280px] h-40 rounded-2xl relative overflow-hidden snap-center cursor-pointer group" onClick={() => onFlowSelect && onFlowSelect(flow)}>
+              <div key={flow.id} className="min-w-[280px] h-40 rounded-2xl relative overflow-hidden snap-center cursor-pointer group" {...pressable(() => onFlowSelect?.(flow))}>
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent z-10"></div>
                 <img src={flow.coverImage || defaultFlowCover} alt={flow.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
                 <div className="absolute bottom-4 right-4 z-20">
@@ -58,7 +59,7 @@ export default function DiscoveryHeader({ city, onFlowSelect, onVibeSelect, onCh
           </h2>
           <ScrollRow className="flex gap-4 overflow-x-auto pb-4 snap-x hide-scrollbar">
             {vibes.map(vibe => (
-              <div key={vibe.id} className="min-w-[220px] glass border rounded-2xl p-4 snap-center cursor-pointer hover:border-indigo-500 transition-colors" onClick={() => onVibeSelect && onVibeSelect(vibe)}>
+              <div key={vibe.id} className="min-w-[220px] glass border rounded-2xl p-4 snap-center cursor-pointer hover:border-indigo-500 transition-colors" {...pressable(() => onVibeSelect?.(vibe))}>
                 <h3 className="font-bold text-gray-800 dark:text-gray-100 mb-1">{vibe.title}</h3>
                 <p className="text-sm text-gray-500 line-clamp-2">{vibe.description}</p>
                 <div className="mt-3 inline-block bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 text-xs px-2 py-1 rounded-lg">
@@ -79,7 +80,7 @@ export default function DiscoveryHeader({ city, onFlowSelect, onVibeSelect, onCh
           </h2>
           <ScrollRow className="flex gap-4 overflow-x-auto pb-4 snap-x hide-scrollbar">
             {chains.map(chain => (
-              <div key={chain.id} className="min-w-[250px] glass border rounded-2xl p-4 snap-center cursor-pointer flex items-center gap-4 hover:border-orange-500 transition-colors" onClick={() => onChainSelect && onChainSelect(chain)}>
+              <div key={chain.id} className="min-w-[250px] glass border rounded-2xl p-4 snap-center cursor-pointer flex items-center gap-4 hover:border-orange-500 transition-colors" {...pressable(() => onChainSelect?.(chain))}>
                 <div className="w-16 h-16 rounded-xl glass-soft overflow-hidden shrink-0">
                   <img src={chain.coverImage || defaultChainCover} alt={chain.name} className="w-full h-full object-cover" />
                 </div>

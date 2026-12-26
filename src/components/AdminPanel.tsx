@@ -3,7 +3,7 @@ import { Choice, SlideGroup } from './Slide';
 import ScrollRow from './ScrollRow';
 import React, { useState, useEffect } from 'react';
 import {
-  Shield, Users, Calendar, Activity, DollarSign, Edit, X, Settings, MapPin, Film, Wind,
+  Shield, Users, Calendar, Activity, DollarSign, Settings, MapPin, Film, Wind,
   Cpu, Database, RefreshCw, ScrollText, Trash2, Play, CheckCircle, AlertTriangle, Zap, Server, Inbox
 } from 'lucide-react';
 import ModerationCenter from './ModerationCenter';
@@ -14,12 +14,17 @@ import { AuditLog } from './admin/AuditLog';
 import { SmsOutboxCard } from './admin/SmsOutboxCard';
 import { ErrorsCard, BackupsCard, SupportAdmin } from './admin/OpsCards';
 import { showToast } from '../lib/apiClient';
-import EventForm from './EventForm';
+import { useCities } from '../lib/cities';
 import PlaceForm from './PlaceForm';
 import ChainForm from './ChainForm';
 import VibeForm from './VibeForm';
 import FlowForm from './FlowForm';
-import { availableIcons, defaultBackgroundIcons } from '../lib/icons';
+import { AdminEvents } from './admin/AdminEvents';
+import { AdminContent } from './admin/AdminContent';
+import { BgIconsDialog } from './admin/BgIconsDialog';
+import { ListInput } from './ListInput';
+import { advancedFields, basicFields, DEFAULT_ADVANCED_FIELDS, DEFAULT_BASIC_FIELDS } from '../lib/eventFields';
+import { defaultBackgroundIcons } from '../lib/icons';
 
 const pNum = (n: any) => {
   if (n === null || n === undefined) return '';
@@ -30,25 +35,20 @@ const toPersianDigits = (num: number | string) => num.toString().replace(/\d/g, 
 
 export default function AdminPanel() {
   const [stats, setStats] = useState<any>(null);
-  const [events, setEvents] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [editingEvent, setEditingEvent] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<'moderation' | 'users' | 'events' | 'settings' | 'metrics' | 'places' | 'chains' | 'vibes' | 'flows' | 'support' | 'audit'>('moderation');
   const [crawlerUrl, setCrawlerUrl] = useState('https://calendar.iranfair.com/fa');
+  const [crawlerCity, setCrawlerCity] = useState('');
+  const cities = useCities();
   const [places, setPlaces] = useState<any[]>([]);
   const [chains, setChains] = useState<any[]>([]);
   const [vibes, setVibes] = useState<any[]>([]);
   const [flows, setFlows] = useState<any[]>([]);
-  const [editingPlace, setEditingPlace] = useState<any>(null);
-  const [editingChain, setEditingChain] = useState<any>(null);
-  const [editingVibe, setEditingVibe] = useState<any>(null);
-  const [editingFlow, setEditingFlow] = useState<any>(null);
   const [settings, setSettings] = useState<any>({});
-  const [catInput, setCatInput] = useState('');
+  const [categories, setCategories] = useState<string[]>([]);
   const [bgIconsConfig, setBgIconsConfig] = useState<any[]>(defaultBackgroundIcons);
-  const [advancedFieldsConfig, setAdvancedFieldsConfig] = useState<any[]>([]);
-  const [basicFieldsConfig, setBasicFieldsConfig] = useState<any[]>([{"name":"poster","label":"پوستر رویداد","enabled":true},{"name":"category","label":"دسته‌بندی","enabled":true},{"name":"address","label":"محل برگزاری / لینک","enabled":true},{"name":"cost","label":"هزینه ثبت‌نام","enabled":true},{"name":"capacity","label":"ظرفیت رویداد","enabled":true}]);
-  const [newIconName, setNewIconName] = useState('');
+  const [advancedFieldsConfig, setAdvancedFieldsConfig] = useState<any[]>(DEFAULT_ADVANCED_FIELDS);
+  const [basicFieldsConfig, setBasicFieldsConfig] = useState<any[]>(DEFAULT_BASIC_FIELDS);
   const [isBgIconsModalOpen, setIsBgIconsModalOpen] = useState(false);
 
   // Metrics state
@@ -73,9 +73,8 @@ export default function AdminPanel() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [statsRes, eventsRes, settingsRes, placesRes, chainsRes, vibesRes, flowsRes] = await Promise.all([
+      const [statsRes, settingsRes, placesRes, chainsRes, vibesRes, flowsRes] = await Promise.all([
         fetch('/api/admin/stats'),
-        fetch('/api/admin/events'),
         fetch('/api/admin/settings'),
         fetch('/api/admin/places'),
         fetch('/api/admin/chains'),
@@ -86,10 +85,6 @@ export default function AdminPanel() {
       if (statsRes.ok) {
         const statsData = await statsRes.json();
         setStats(statsData.data);
-      }
-      if (eventsRes.ok) {
-        const eventsData = await eventsRes.json();
-        setEvents(eventsData.data);
       }
       if (placesRes.ok) {
         const placesData = await placesRes.json();
@@ -110,41 +105,11 @@ export default function AdminPanel() {
       if (settingsRes.ok) {
         const settingsData = await settingsRes.json();
         setSettings(settingsData.data);
-        if (settingsData.data && settingsData.data.event_categories) {
-          setCatInput(Array.isArray(settingsData.data.event_categories) ? settingsData.data.event_categories.join(', ') : '');
-        }
-        if (settingsData.data && settingsData.data.event_bg_icons) {
-          setBgIconsConfig(settingsData.data.event_bg_icons);
-        }
-        if (settingsData.data && settingsData.data.event_basic_fields) {
-          setBasicFieldsConfig(settingsData.data.event_basic_fields);
-        }
-        if (settingsData.data && settingsData.data.event_advanced_fields) {
-          setAdvancedFieldsConfig(settingsData.data.event_advanced_fields);
-        } else {
-          setAdvancedFieldsConfig([
-            { name: 'dressCode', label: 'کد پوشش (Dress Code)', options: ["رسمی", "نیمه رسمی", "کژوال", "آزاد", "تم خاص"] },
-            { name: 'parking', label: 'وضعیت پارکینگ', options: ["پارکینگ اختصاصی رایگان", "پارکینگ اختصاصی پولی", "پارکینگ عمومی نزدیک", "پارکینگ خیابانی", "بدون پارکینگ"] },
-            { name: 'accessibility', label: 'امکانات برای توان‌یابان', options: ["ورودی رمپ دار", "آسانسور", "سرویس بهداشتی ویژه", "فضای مناسب ویلچر", "بدون امکانات ویژه"] },
-            { name: 'ageRestriction', label: 'محدودیت سنی', options: ["بدون محدودیت", "بالای ۱۸ سال", "بالای ۱۵ سال", "مخصوص کودکان", "مخصوص خانواده"] },
-            { name: 'foodAndDrink', label: 'پذیرایی و غذا', options: ["پذیرایی کامل", "میان وعده و نوشیدنی", "فقط نوشیدنی", "امکان خرید غذا در محل", "بدون پذیرایی"] },
-            { name: 'weatherPolicy', label: 'شرایط آب و هوایی', options: ["برگزاری در فضای بسته", "برگزاری در فضای باز", "در صورت بارندگی لغو/تعویق", "دارای سقف متحرک", "برگزاری تحت هر شرایطی"] },
-            { name: 'cancellationPolicy', label: 'قوانین لغو بلیت', options: ["غیرقابل لغو", "لغو تا ۴۸ ساعت قبل", "لغو تا ۲۴ ساعت قبل", "لغو با کسر جریمه", "لغو منعطف"] },
-            { name: 'itemsToBring', label: 'لوازم مورد نیاز', options: ["کارت شناسایی معتبر", "بلیت چاپ شده", "لپ‌تاپ/دفترچه یادداشت", "لباس گرم/مناسب", "نیازی به چیزی نیست"] },
-            { name: 'prohibitedItems', label: 'لوازم ممنوعه', options: ["همراه داشتن حیوانات خانگی", "دوربین عکاسی حرفه‌ای", "خوراکی و نوشیدنی از بیرون", "استعمال دخانیات", "سلاح سرد و گرم"] },
-            { name: 'scheduleDetails', label: 'جزئیات زمان‌بندی', options: ["شروع دقیق و بدون تاخیر", "دارای زمان تنفس", "پایان متغیر", "برنامه‌های جانبی پس از رویداد", "ورود در حین برنامه مجاز"] },
-            { name: 'speakersOrPerformers', label: 'سخنرانان / اجراکنندگان', options: ["یک سخنران/اجراکننده اصلی", "پنل گفتگوی چند نفره", "اجرای گروهی", "مهمانان ویژه", "بدون سخنران مشخص"] },
-            { name: 'networkingOpportunities', label: 'فرصت‌های شبکه‌سازی', options: ["زمان اختصاصی شبکه‌سازی", "گروه مجازی قبل از رویداد", "کافه/فضای استراحت مشترک", "بازی‌ها و فعالیت‌های گروهی", "بدون برنامه شبکه‌سازی"] },
-            { name: 'photographyPolicy', label: 'قوانین عکاسی', options: ["عکاسی آزاد است", "فقط با موبایل مجاز است", "عکاسی کاملا ممنوع است", "عکاس اختصاصی حضور دارد", "نیاز به مجوز قبلی"] },
-            { name: 'merchandise', label: 'فروش محصولات/مرچندایز', options: ["فروشگاه رسمی در محل", "فروش آنلاین با تحویل در محل", "غرفه‌های محصولات مرتبط", "هدایای رایگان (Swag)", "بدون فروش محصولات"] },
-            { name: 'wifiAvailability', label: 'وضعیت اینترنت (Wi-Fi)', options: ["اینترنت رایگان نامحدود", "اینترنت رایگان محدود", "اینترنت پولی", "مخصوص غرفه‌داران", "بدون دسترسی به اینترنت"] },
-            { name: 'restrooms', label: 'سرویس‌های بهداشتی', options: ["سرویس ایرانی و فرنگی", "فقط سرویس ایرانی", "فقط سرویس فرنگی", "سرویس ویژه توان‌یابان", "خارج از سالن اصلی"] },
-            { name: 'securityInfo', label: 'اطلاعات امنیتی', options: ["بازرسی در ورودی", "نیروهای حراست مستقر", "دوربین‌های مداربسته", "محیط کاملا امن و خانوادگی", "نیاز به ارائه کارت شناسایی"] },
-            { name: 'firstAid', label: 'کمک‌های اولیه', options: ["تیم پزشکی مستقر", "جعبه کمک‌های اولیه", "نزدیک به درمانگاه/بیمارستان", "آمبولانس مستقر", "بدون امکانات خاص"] },
-            { name: 'publicTransport', label: 'دسترسی با نقلیه عمومی', options: ["نزدیک ایستگاه مترو", "نزدیک ایستگاه اتوبوس/BRT", "دسترسی آسان با تاکسی", "خارج از محدوده طرح ترافیک", "دسترسی دشوار با نقلیه عمومی"] },
-            { name: 'accommodationOptions', label: 'امکانات اقامتی', options: ["هتل در نزدیکی محل", "خوابگاه/اقامتگاه هماهنگ شده", "امکان چادر زدن", "تخفیف ویژه برای هتل‌های همکار", "بدون امکانات اقامتی"] }
-          ]);
-        }
+        const saved = settingsData.data || {};
+        setCategories(Array.isArray(saved.event_categories) ? saved.event_categories : []);
+        if (Array.isArray(saved.event_bg_icons)) setBgIconsConfig(saved.event_bg_icons);
+        setBasicFieldsConfig(basicFields(saved.event_basic_fields));
+        setAdvancedFieldsConfig(advancedFields(saved.event_advanced_fields));
       }
     } catch (err) {
       console.error(err);
@@ -203,7 +168,7 @@ export default function AdminPanel() {
       const res = await fetch('/api/jobs/crawler', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: crawlerUrl })
+        body: JSON.stringify({ url: crawlerUrl, city: crawlerCity.trim() || undefined })
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
@@ -243,7 +208,6 @@ export default function AdminPanel() {
     try {
       setActionLoading(true);
       setSaveStatus('idle');
-      const categories = catInput.split(',').map(c => c.trim()).filter(Boolean);
       
       const resCat = await fetch('/api/admin/settings', {
         method: 'PUT',
@@ -382,7 +346,7 @@ export default function AdminPanel() {
           }`}
         >
           <Calendar className="w-4 h-4" />
-          مدیریت رویدادها ({toPersianDigits(events.length)})
+          مدیریت رویدادها ({toPersianDigits(stats?.totalEvents ?? 0)})
         </Choice>
 
         <Choice
@@ -494,7 +458,7 @@ export default function AdminPanel() {
                     حافظه و پردازش سرور
                   </span>
                   <span className="text-xs bg-indigo-500/10 text-indigo-500 px-2 py-0.5 rounded-full">
-                    Uptime: {pNum(metricsData?.uptimeSeconds || 0)}s
+                    روشن: {pNum(Math.floor((metricsData?.uptimeSeconds || 0) / 3600))} ساعت
                   </span>
                 </div>
                 <div className="space-y-2 text-sm">
@@ -589,6 +553,17 @@ export default function AdminPanel() {
                   aria-label="آدرس صفحه برای خزش"
                   className="px-3 py-2 rounded-xl text-xs border border-gray-200 dark:border-white/10 glass-soft min-w-[220px]"
                 />
+                <input
+                  type="text"
+                  list="crawler-cities"
+                  value={crawlerCity}
+                  onChange={(e) => setCrawlerCity(e.target.value)}
+                  aria-label="شهر رویدادهای این صفحه"
+                  placeholder="شهر (اختیاری)"
+                  title="برای رویدادهایی که شهرشان در صفحه نوشته نشده است"
+                  className="px-3 py-2 rounded-xl text-xs border border-gray-200 dark:border-white/10 glass-soft w-32"
+                />
+                <datalist id="crawler-cities">{cities.map(c => <option key={c} value={c} />)}</datalist>
                 <button
                   onClick={triggerAsyncCrawler}
                   disabled={actionLoading || (asyncJob && asyncJob.status === 'RUNNING')}
@@ -662,7 +637,7 @@ export default function AdminPanel() {
                             type="text" 
                             value={field.label}
                             onChange={e => {
-                              const newConfig = [...basicFieldsConfig];
+                              const newConfig = basicFieldsConfig.map(x => ({ ...x }));
                               newConfig[index].label = e.target.value;
                               setBasicFieldsConfig(newConfig);
                             }}
@@ -675,7 +650,7 @@ export default function AdminPanel() {
                               type="checkbox"
                               checked={field.enabled}
                               onChange={e => {
-                                const newConfig = [...basicFieldsConfig];
+                                const newConfig = basicFieldsConfig.map(x => ({ ...x }));
                                 newConfig[index].enabled = e.target.checked;
                                 setBasicFieldsConfig(newConfig);
                               }}
@@ -689,10 +664,9 @@ export default function AdminPanel() {
                       {field.name === 'category' && (
                         <div className="mt-2 pt-3 border-t border-gray-200 dark:border-white/10">
                           <label className="block text-xs font-bold text-gray-500 mb-2">گزینه‌های دسته‌بندی (با کاما جدا کنید)</label>
-                          <input
-                            type="text"
-                            value={catInput}
-                            onChange={(e) => setCatInput(e.target.value)}
+                          <ListInput
+                            value={categories}
+                            onChange={setCategories}
                             className="w-full px-4 py-2 border border-gray-300 dark:border-white/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] focus:border-teal-600 dark:border-[#A78BFA] outline-none bg-transparent text-sm"
                             placeholder="مثلا: ورزشی، فرهنگی، آموزشی"
                           />
@@ -734,7 +708,7 @@ export default function AdminPanel() {
                               type="text" 
                               value={field.name}
                               onChange={e => {
-                                const newConfig = [...advancedFieldsConfig];
+                                const newConfig = advancedFieldsConfig.map(x => ({ ...x }));
                                 newConfig[index].name = e.target.value.replace(/\s+/g, '');
                                 setAdvancedFieldsConfig(newConfig);
                               }}
@@ -747,7 +721,7 @@ export default function AdminPanel() {
                               type="text" 
                               value={field.label}
                               onChange={e => {
-                                const newConfig = [...advancedFieldsConfig];
+                                const newConfig = advancedFieldsConfig.map(x => ({ ...x }));
                                 newConfig[index].label = e.target.value;
                                 setAdvancedFieldsConfig(newConfig);
                               }}
@@ -768,16 +742,11 @@ export default function AdminPanel() {
                       
                       <div>
                         <label className="block text-xs font-bold text-gray-500 mb-1">گزینه‌های پیش‌فرض (با کاما جدا کنید)</label>
-                        <input 
-                          type="text" 
-                          value={field.options ? field.options.join(', ') : ''}
-                          onChange={e => {
-                            const newConfig = [...advancedFieldsConfig];
-                            newConfig[index].options = e.target.value.split(',').map(s => s.trim()).filter(Boolean);
-                            setAdvancedFieldsConfig(newConfig);
-                          }}
+                        <ListInput
+                          value={field.options || []}
+                          onChange={options => setAdvancedFieldsConfig(advancedFieldsConfig.map((other, i) => (i === index ? { ...other, options } : other)))}
                           className="w-full px-3 py-2 border rounded-lg text-sm glass text-gray-900 dark:text-white outline-none focus:ring-1 focus:ring-teal-600"
-                          placeholder="مثلا: رسمی, نیمه رسمی, آزاد"
+                          placeholder="مثلا: رسمی، نیمه رسمی، آزاد"
                         />
                         <p className="text-xs text-gray-400 mt-1">در صورت خالی بودن، فقط چک‌باکس و توضیحات نمایش داده می‌شود. گزینه «سایر» به صورت خودکار به انتهای لیست اضافه می‌شود.</p>
                       </div>
@@ -805,7 +774,7 @@ export default function AdminPanel() {
                   <button
                     onClick={updateSettings}
                     disabled={actionLoading}
-                    className="bg-teal-600 hover:bg-teal-700 disabled:bg-teal-400 dark:bg-[#7C3AED] dark:hover:bg-[#bce000] dark:disabled:bg-[#8B5CF6]/50 text-white dark:text-white font-bold py-2 px-8 rounded-xl transition-all flex items-center gap-2"
+                    className="bg-teal-600 hover:bg-teal-700 disabled:bg-teal-400 dark:bg-[#7C3AED] dark:hover:bg-[#6D28D9] dark:disabled:bg-[#8B5CF6]/50 text-white dark:text-white font-bold py-2 px-8 rounded-xl transition-all flex items-center gap-2"
                   >
                     {actionLoading ? 'در حال ذخیره...' : 'ذخیره تمام تنظیمات'}
                   </button>
@@ -814,193 +783,22 @@ export default function AdminPanel() {
             </div>
           </div>
         ) : activeTab === 'events' ? (
-          <div className="space-y-4" dir="rtl">
-            {editingEvent ? (
-              <div className="glass rounded-2xl p-6 shadow-sm border w-full relative">
-                <button
-                  onClick={() => setEditingEvent(null)}
-                  className="absolute top-4 left-4 p-2 glass-soft text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10 rounded-full"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-                <h3 className="font-bold text-lg mb-4 text-[#4C1D95] dark:text-gray-100">ویرایش رویداد: {editingEvent.title}</h3>
-                <EventForm
-                  isAdmin={true}
-                  initialData={editingEvent}
-                  onSuccess={() => {
-                    setEditingEvent(null);
-                    fetchData();
-                  }}
-                />
-              </div>
-            ) : (
-              <div className="glass border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden shadow-sm">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-right">
-                    <thead className="glass-soft text-gray-700 dark:text-gray-300 font-medium border-b border-gray-300 dark:border-white/20">
-                      <tr>
-                        <th className="px-4 py-3">شناسه</th>
-                        <th className="px-4 py-3">عنوان</th>
-                        <th className="px-4 py-3">برگزارکننده</th>
-                        <th className="px-4 py-3">وضعیت</th>
-                        <th className="px-4 py-3 text-center">عملیات</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/10">
-                      {events.map(e => (
-                        <tr key={pNum(e.id)} className="hover:bg-gray-100/50 dark:hover:bg-white/5">
-                          <td className="px-4 py-3 text-gray-400 font-mono">{pNum(e.id)}</td>
-                          <td className="px-4 py-3 font-bold text-gray-900 dark:text-gray-100">{e.title}</td>
-                          <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{e.organizerName || '-'}</td>
-                          <td className="px-4 py-3">
-                            <span className={`px-2 py-1 rounded-md text-xs font-bold ${
-                              e.status === 'PUBLISHED' ? 'bg-teal-600/20 dark:bg-[#8B5CF6]/20 text-teal-600 dark:text-[#C4B5FD]' : 'bg-gray-200 dark:bg-white/5 text-gray-700 dark:text-gray-300'
-                            }`}>
-                              {e.status === 'PUBLISHED' ? 'منتشر شده' : 'پیش‌نویس'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            <button
-                              onClick={() => setEditingEvent(e)}
-                              className="p-1.5 rounded-lg bg-teal-600/10 text-teal-600 dark:bg-[#8B5CF6]/10 dark:text-[#C4B5FD] hover:bg-teal-600/20 dark:hover:bg-[#8B5CF6]/20 mx-auto" title="ویرایش"
-                            >
-                              <Edit className="w-4 h-4" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
+          <AdminEvents onChanged={fetchData} />
         ) : activeTab === 'places' ? (
-          <div className="glass border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden shadow-sm">
-            {editingPlace ? (
-              <div className="glass rounded-2xl p-6 w-full relative">
-                <button
-                  onClick={() => setEditingPlace(null)}
-                  className="absolute top-4 left-4 p-2 glass-soft text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10 rounded-full"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-                <h3 className="font-bold text-lg mb-4 text-[#4C1D95] dark:text-gray-100">ویرایش پاتوق: {editingPlace.name}</h3>
-                <PlaceForm
-                  isAdmin={true}
-                  initialData={editingPlace}
-                  onSuccess={() => {
-                    setEditingPlace(null);
-                    fetchData();
-                  }}
-                />
-              </div>
-            ) : (
-              <table className="w-full text-sm text-right">
-                <thead className="glass-soft text-gray-700 dark:text-gray-300 font-medium">
-                  <tr><th className="px-4 py-3">نام</th><th className="px-4 py-3">نوع</th><th className="px-4 py-3">عملیات</th></tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {places.map(p => (
-                    <tr key={p.id}>
-                      <td className="px-4 py-3">{p.name}</td>
-                      <td className="px-4 py-3">{placeTypeLabel(p.type)}</td>
-                      <td className="px-4 py-3 text-center">
-                        <button onClick={() => setEditingPlace(p)} className="p-1.5 rounded-lg bg-teal-600/10 text-teal-600 mx-auto"><Edit className="w-4 h-4" /></button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+          <AdminContent key="places" kind="places" noun="پاتوق" items={places} onChanged={fetchData} detail={{ title: 'نوع', of: p => placeTypeLabel(p.type) }}
+            form={(item, done) => <PlaceForm isAdmin initialData={item || undefined} onSuccess={done} />} />
         ) : activeTab === 'chains' ? (
-          <div className="glass border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden shadow-sm">
-            {editingChain ? (
-              <div className="glass rounded-2xl p-6 w-full relative">
-                <button onClick={() => setEditingChain(null)} className="absolute top-4 left-4 p-2 glass-soft text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10 rounded-full">
-                  <X className="w-5 h-5" />
-                </button>
-                <h3 className="font-bold text-lg mb-4 text-[#4C1D95] dark:text-gray-100">ویرایش فستیوال: {editingChain.name}</h3>
-                <ChainForm isAdmin={true} initialData={editingChain} onSuccess={() => { setEditingChain(null); fetchData(); }} />
-              </div>
-            ) : (
-              <table className="w-full text-sm text-right">
-                <thead className="glass-soft text-gray-700 dark:text-gray-300 font-medium">
-                  <tr><th className="px-4 py-3">نام</th><th className="px-4 py-3">عملیات</th></tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {chains.map(c => (
-                    <tr key={c.id}>
-                      <td className="px-4 py-3">{c.name}</td>
-                      <td className="px-4 py-3 text-center">
-                        <button onClick={() => setEditingChain(c)} className="p-1.5 rounded-lg bg-teal-600/10 text-teal-600 mx-auto"><Edit className="w-4 h-4" /></button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+          <AdminContent key="chains" kind="chains" noun="فستیوال" items={chains} onChanged={fetchData} detail={{ title: 'رویدادها', of: c => pNum(c.eventIds?.length || 0) }}
+            form={(item, done) => <ChainForm isAdmin initialData={item || undefined} onSuccess={done} />} />
         ) : activeTab === 'vibes' ? (
-          <div className="glass border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden shadow-sm">
-            {editingVibe ? (
-              <div className="glass rounded-2xl p-6 w-full relative">
-                <button onClick={() => setEditingVibe(null)} className="absolute top-4 left-4 p-2 glass-soft text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10 rounded-full">
-                  <X className="w-5 h-5" />
-                </button>
-                <h3 className="font-bold text-lg mb-4 text-[#4C1D95] dark:text-gray-100">ویرایش حال و هوا: {editingVibe.title}</h3>
-                <VibeForm isAdmin={true} initialData={editingVibe} onSuccess={() => { setEditingVibe(null); fetchData(); }} />
-              </div>
-            ) : (
-              <table className="w-full text-sm text-right">
-                <thead className="glass-soft text-gray-700 dark:text-gray-300 font-medium">
-                  <tr><th className="px-4 py-3">عنوان</th><th className="px-4 py-3">محدوده</th><th className="px-4 py-3">عملیات</th></tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {vibes.map(v => (
-                    <tr key={v.id}>
-                      <td className="px-4 py-3">{v.title}</td>
-                      <td className="px-4 py-3">{v.areaName}</td>
-                      <td className="px-4 py-3 text-center">
-                        <button onClick={() => setEditingVibe(v)} className="p-1.5 rounded-lg bg-teal-600/10 text-teal-600 mx-auto"><Edit className="w-4 h-4" /></button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+          <AdminContent key="vibes" kind="vibes" noun="حال و هوا" items={vibes} onChanged={fetchData} detail={{ title: 'محدوده', of: v => v.areaName || '-' }}
+            form={(item, done) => <VibeForm isAdmin initialData={item || undefined} onSuccess={done} />} />
         ) : activeTab === 'flows' ? (
-          <div className="glass border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden shadow-sm">
-            {editingFlow ? (
-              <div className="glass rounded-2xl p-6 w-full relative">
-                <button onClick={() => setEditingFlow(null)} className="absolute top-4 left-4 p-2 glass-soft text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10 rounded-full">
-                  <X className="w-5 h-5" />
-                </button>
-                <h3 className="font-bold text-lg mb-4 text-[#4C1D95] dark:text-gray-100">ویرایش جریان: {editingFlow.title}</h3>
-                <FlowForm isAdmin={true} initialData={editingFlow} onSuccess={() => { setEditingFlow(null); fetchData(); }} />
-              </div>
-            ) : (
-              <table className="w-full text-sm text-right">
-                <thead className="glass-soft text-gray-700 dark:text-gray-300 font-medium">
-                  <tr><th className="px-4 py-3">عنوان</th><th className="px-4 py-3">عملیات</th></tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {flows.map(f => (
-                    <tr key={f.id}>
-                      <td className="px-4 py-3">{f.title}</td>
-                      <td className="px-4 py-3 text-center">
-                        <button onClick={() => setEditingFlow(f)} className="p-1.5 rounded-lg bg-teal-600/10 text-teal-600 mx-auto"><Edit className="w-4 h-4" /></button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+          <AdminContent key="flows" kind="flows" noun="جریان" items={flows} onChanged={fetchData}
+            form={(item, done) => <FlowForm isAdmin initialData={item || undefined} onSuccess={done} />} />
         ) : null}
       </div>
+      {isBgIconsModalOpen && <BgIconsDialog value={bgIconsConfig} onChange={setBgIconsConfig} onClose={() => setIsBgIconsModalOpen(false)} />}
     </div>
   );
 }

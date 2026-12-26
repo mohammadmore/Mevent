@@ -289,6 +289,7 @@ export type Pick = {
   reason: string;
   vibes: VibeTag[];
   cost: number | null;
+  currency?: string | null;
   free: boolean;
   startTime: Date | null;
   distanceKm: number | null;
@@ -381,7 +382,7 @@ async function eventCandidates(opts: SuggestOptions, frame: ReturnType<typeof ti
     score += 1; // a real plan beats a generic place, all else being equal
     return {
       kind: 'event', id: e.id, title: e.title, subtitle: e.address || e.city, imageUrl: e.imageUrl, url: `/events/${e.id}`,
-      reason: '', vibes: tags, cost: e.cost, free: e.cost === 0, startTime: e.startTime, distanceKm: d,
+      reason: '', vibes: tags, cost: e.cost, currency: e.currency, free: e.cost === 0, startTime: e.startTime, distanceKm: d,
       score, group: `org:${e.organizerId}`, fragments,
     } satisfies Candidate;
   });

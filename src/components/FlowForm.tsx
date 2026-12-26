@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useAuth } from '../lib/AuthContext';
 import { useToast } from './Toast';
 import { Sparkles } from 'lucide-react';
+import { ImageInput } from './ImageInput';
+import { saveContent } from '../lib/saveContent';
 
 export default function FlowForm({ onSuccess, initialData, isAdmin }: any) {
   const { user } = useAuth();
@@ -20,26 +22,15 @@ export default function FlowForm({ onSuccess, initialData, isAdmin }: any) {
     if (!formData.title || !formData.tag) return addToast('عنوان و تگ الزامی است', 'error');
     setLoading(true);
     try {
-      const res = await fetch(initialData ? `/api/admin/flows/${initialData.id}` : '/api/flows', {
-        method: initialData ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: formData.title || formData.name,
-          description: formData.description,
-          tag: formData.tag,
-          coverImage: formData.coverImage || formData.imageUrl,
-          status: formData.status,
-        }),
-      });
-      if (res.ok) {
-        addToast('جریان با موفقیت ثبت شد', 'success');
-        if (onSuccess) onSuccess();
-      } else {
-        const data = await res.json().catch(() => null);
-        addToast(data?.error || 'خطا در ثبت', 'error');
-      }
-    } catch (err) {
-      addToast('خطا در ثبت', 'error');
+      await saveContent('flows', {
+        title: formData.title || formData.name,
+        description: formData.description,
+        tag: formData.tag,
+        coverImage: formData.coverImage || formData.imageUrl,
+        status: formData.status,
+      }, { id: initialData?.id, isAdmin });
+      onSuccess?.();
+    } catch { /* toast shown */
     } finally {
       setLoading(false);
     }
@@ -66,7 +57,7 @@ export default function FlowForm({ onSuccess, initialData, isAdmin }: any) {
         </div>
         <div>
           <label className="block text-sm text-gray-400 mb-1">آدرس تصویر کاور</label>
-          <input type="url" value={formData.coverImage} onChange={e => setFormData({ ...formData, coverImage: e.target.value })} className="w-full px-3 py-2 border border-gray-200 dark:border-white/10 rounded-xl bg-white/50 dark:bg-black/50 text-gray-800 dark:text-gray-100 text-left" dir="ltr" />
+          <ImageInput label="آدرس تصویر کاور" value={formData.coverImage || ''} onChange={(coverImage) => setFormData((prev: any) => ({ ...prev, coverImage }))} />
         </div>
         <button type="submit" disabled={loading} className="w-full py-3 bg-teal-600 text-white dark:bg-[#7C3AED] dark:text-white rounded-xl font-bold hover:bg-teal-700 dark:hover:bg-[#6D28D9] transition-colors disabled:opacity-50">
           {loading ? 'در حال ثبت...' : 'ثبت جریان'}

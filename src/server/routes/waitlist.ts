@@ -9,8 +9,8 @@ import { waitlistStatus, nudgeWaitlist } from '../waitlist.ts';
 import { notify } from '../../lib/notifications.ts';
 import { queueSms } from '../../lib/smsOutbox.ts';
 import { normalizeIranMobile, maskMobile } from '../../lib/phone.ts';
-import { changePoints } from '../../lib/points.ts';
-import { ticketCode, RSVP_POINTS } from './commerce.ts';
+import { revokeInteraction } from '../../lib/points.ts';
+import { ticketCode } from './commerce.ts';
 
 // Waiting list (join / leave) and ticket transfers between people.
 
@@ -126,14 +126,12 @@ export function registerWaitlistRoutes(app: Express) {
       await tx.update(tickets).set({ userId: me.id, code: ticketCode(), transferredFromId: transfer.fromUserId, transferredAt: new Date(), holderLabel: 'انتقالی' }).where(eq(tickets.id, ticket.id));
       await tx.update(ticketTransfers).set({ status: 'ACCEPTED', toUserId: me.id, respondedAt: new Date() }).where(eq(ticketTransfers.id, id));
       // Attendance follows the ticket (no points for a received ticket).
-      const has = await tx.select({ id: interactions.id }).from(interactions)
-        .where(and(eq(interactions.userId, me.id), eq(interactions.eventId, event.id), eq(interactions.type, 'RSVP'))).limit(1);
-      if (!has.length) await tx.insert(interactions).values({ userId: me.id, eventId: event.id, type: 'RSVP' });
+      await tx.insert(interactions).values({ userId: me.id, eventId: event.id, type: 'RSVP' }).onConflictDoNothing();
       const [{ left }] = await tx.select({ left: sql<number>`count(*)::int` }).from(tickets)
         .where(and(eq(tickets.userId, transfer.fromUserId), eq(tickets.eventId, event.id), eq(tickets.status, 'ACTIVE')));
       if (Number(left) === 0) {
-        const removed = await tx.delete(interactions).where(and(eq(interactions.userId, transfer.fromUserId), eq(interactions.eventId, event.id), eq(interactions.type, 'RSVP'))).returning({ id: interactions.id });
-        if (removed.length) await changePoints(tx, transfer.fromUserId, -RSVP_POINTS, 'RSVP_CANCELLED', { type: 'EVENT', id: event.id });
+        await tx.delete(interactions).where(and(eq(interactions.userId, transfer.fromUserId), eq(interactions.eventId, event.id), eq(interactions.type, 'RSVP')));
+        await revokeInteraction(tx, transfer.fromUserId, 'RSVP', event.id, 'RSVP_CANCELLED');
       }
       return { status: 200, body: { success: true, message: 'بلیت به حساب شما منتقل شد.' }, notifySender: transfer.fromUserId, eventTitle: event.title };
     });

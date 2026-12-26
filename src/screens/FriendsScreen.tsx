@@ -3,6 +3,7 @@ import { Check, Copy, MessageCircle, Share2, UserMinus, UserPlus, Users, X } fro
 import { api, showToast } from '../lib/apiClient';
 import { navigate, absoluteUrl } from '../lib/router';
 import { confirmDialog, promptDialog } from '../lib/dialog';
+import { toLatinDigits } from '../lib/phone';
 import { pNum, timeAgo } from '../lib/format';
 import { GeneratedAvatar } from '../components/Avatar';
 
@@ -38,7 +39,7 @@ export function FriendsScreen() {
     e.preventDefault();
     setSending(true);
     try {
-      const res = await api<{ message: string }>('/api/friends/request', { body: { phone } });
+      const res = await api<{ message: string }>('/api/friends/request', { body: { phone: toLatinDigits(phone) } });
       showToast(res.message, 'success');
       setPhone('');
       load();
@@ -145,14 +146,24 @@ export function TogetherScreen({ id }: { id: number }) {
   const [sending, setSending] = useState(false);
   const end = React.useRef<HTMLDivElement>(null);
 
-  const load = () => api<{ data: any }>(`/api/together/${id}`, { silent: true }).then(d => setData(d.data)).catch(() => navigate('/friends', { replace: true }));
+  const [older, setOlder] = useState<{ messages: any[]; more: boolean } | null>(null);
+  const load = () => api<{ data: any }>(`/api/together/${id}`, { silent: true }).then(d => setData(d.data))
+    .catch(err => { if (err?.status === 404) navigate('/friends', { replace: true }); });
   useEffect(() => {
+    setOlder(null);
     load();
     // Light polling while the chat is open; push notifications cover the rest.
     const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 5000);
     return () => clearInterval(t);
   }, [id]);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [data?.messages?.length]);
+  // Older pages in front of the latest one, without the messages both hold.
+  const messages: any[] = data ? [...(older?.messages || []).filter(m => m.id < (data.messages[0]?.id ?? Infinity)), ...data.messages] : [];
+  const last = messages[messages.length - 1]?.id;
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [last]);
+  const loadOlder = async () => {
+    const page = (await api<{ data: any }>(`/api/together/${id}?before=${messages[0].id}`).catch(() => null))?.data;
+    if (page) setOlder({ messages: [...page.messages, ...messages], more: page.hasOlder });
+  };
   if (!data) return <div className="max-w-2xl mx-auto w-full h-40 rounded-2xl glass-soft animate-pulse" />;
 
   const send = async (e: React.FormEvent) => {
@@ -194,8 +205,9 @@ export function TogetherScreen({ id }: { id: number }) {
       </div>
       <p className="text-[11px] text-gray-500 bg-amber-50 dark:bg-white/5 rounded-xl p-3">اولین بار توی خود رویداد یا یه جای شلوغ همدیگه رو ببینید. لازم نیست شماره یا آدرست رو بدی.</p>
       <ol className="space-y-2 min-h-[120px]">
-        {data.messages.length === 0 && <li className="text-sm text-gray-500 text-center py-6">سلام کن و قرارتون رو بذارید 👋</li>}
-        {data.messages.map((m: any) => (
+        {(older ? older.more : data.hasOlder) && <li className="text-center"><button onClick={loadOlder} className="text-xs font-bold px-4 min-h-[36px] rounded-full glass-soft">پیام‌های قدیمی‌تر</button></li>}
+        {messages.length === 0 && <li className="text-sm text-gray-500 text-center py-6">سلام کن و قرارتون رو بذارید 👋</li>}
+        {messages.map((m: any) => (
           <li key={m.id} className={`max-w-[85%] w-fit rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap ${m.mine ? 'ml-auto bg-teal-600 text-white dark:bg-[#7C3AED] dark:text-white' : 'mr-auto glass-soft text-gray-900 dark:text-gray-100'}`}>
             {m.body}
             <span className="block text-[10px] opacity-60 mt-1">{timeAgo(m.createdAt)}</span>

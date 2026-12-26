@@ -1,3 +1,4 @@
+import { Overlay } from './Overlay';
 import React, { useEffect, useState } from 'react';
 import { Check, HandHeart, MessageCircle, Send, UserPlus, Users, X } from 'lucide-react';
 import { api, ApiError, showToast } from '../lib/apiClient';
@@ -53,7 +54,7 @@ function InviteFriends({ eventId, onClose }: { eventId: number; onClose: () => v
     } catch { /* toast shown */ } finally { setSending(false); }
   };
   return (
-    <div className="fixed inset-0 z-[120] bg-black/50 flex items-end sm:items-center justify-center p-4" onClick={onClose}>
+    <Overlay className="fixed inset-0 z-[120] bg-black/50 flex items-end sm:items-center justify-center p-4" onClick={onClose}>
       <div role="dialog" aria-label="دعوت دوستان" className="w-full max-w-sm glass-strong rounded-2xl p-4 space-y-3 max-h-[80vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <div className="flex justify-between items-center">
           <h3 className="font-bold text-gray-900 dark:text-gray-100">کیا رو با خودت می‌بری؟</h3>
@@ -81,7 +82,7 @@ function InviteFriends({ eventId, onClose }: { eventId: number; onClose: () => v
           </>
         )}
       </div>
-    </div>
+    </Overlay>
   );
 }
 

@@ -6,8 +6,9 @@ import { absoluteUrl } from '../lib/router';
 import { pNum, timeAgo, formatToman } from '../lib/format';
 
 const REASONS: Record<string, string> = {
-  RSVP: 'ثبت‌نام در رویداد', RSVP_REMOVED: 'لغو ثبت‌نام', RSVP_CANCELLED: 'لغو بلیت',
+  RSVP: 'ثبت‌نام در رویداد', RSVP_REMOVED: 'لغو ثبت‌نام', RSVP_CANCELLED: 'لغو ثبت‌نام',
   SAVE: 'نشان کردن رویداد', SAVE_REMOVED: 'حذف نشان', VIEW: 'مشاهده رویداد', SHARE: 'اشتراک‌گذاری رویداد',
+  SHARE_REMOVED: 'حذف امتیاز اشتراک‌گذاری', FRIEND_TICKET_REMOVED: 'لغو بلیت دوست',
   FRIEND_TICKET: 'خرید بلیت برای دوست', TICKET_DISCOUNT: 'تخفیف بلیت', POINTS_REFUND: 'بازگشت امتیاز',
   INVITE_ACCEPTED: 'عضویت دوست دعوت‌شده', INVITE_JOINED: 'هدیه عضویت با دعوت', ADMIN_ADJUSTMENT: 'تنظیم توسط مدیر',
 };

@@ -1,3 +1,5 @@
+import { pressable } from '../lib/pressable';
+import { eventTimeLabel } from '../lib/format';
 import React, { useState, useEffect } from 'react';
 import { api } from '../lib/apiClient';
 import { ArrowRight, Link as LinkIcon, Calendar } from 'lucide-react';
@@ -61,9 +63,9 @@ export function ChainDetail({ chain, onBack, onEventClick }: ChainDetailProps) {
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {c.events.map((ev: Event) => (
-                <div key={ev.id} onClick={() => onEventClick(ev)} className="p-4 glass-soft rounded-2xl cursor-pointer hover:bg-gray-100 dark:hover:bg-white/5 transition-colors border border-transparent hover:border-teal-200 dark:hover:border-white/10">
+                <div key={ev.id} {...pressable(() => onEventClick(ev))} className="p-4 glass-soft rounded-2xl cursor-pointer hover:bg-gray-100 dark:hover:bg-white/5 transition-colors border border-transparent hover:border-teal-200 dark:hover:border-white/10">
                   <h4 className="font-bold text-gray-900 dark:text-gray-100 mb-1">{ev.title}</h4>
-                  <p className="text-sm text-gray-500">{ev.fuzzyTime?.startsWith('{') ? JSON.parse(ev.fuzzyTime).label : ev.fuzzyTime}</p>
+                  <p className="text-sm text-gray-500">{eventTimeLabel(ev)}</p>
                 </div>
               ))}
             </div>

@@ -29,6 +29,13 @@ export function formatEventDate(value: string | Date | null | undefined) {
   return datePart ? `${datePart} • ${timePart}` : 'زمان نامشخص';
 }
 
+/** When an event ends, next to its start: only the time on the same Tehran day. */
+export function formatEnd(start: string | Date | null | undefined, end: string | Date | null | undefined) {
+  const to = formatDateParts(end);
+  if (!to.datePart) return '';
+  return to.datePart === formatDateParts(start).datePart ? `تا ساعت ${to.timePart}` : `تا ${to.datePart}، ساعت ${to.timePart}`;
+}
+
 export function formatShortDate(value: string | Date | null | undefined) {
   const d = toDate(value);
   return d ? shortDate.format(d) : '';
@@ -69,14 +76,22 @@ export function timeAgo(value: string | Date | null | undefined) {
   return relativeFormat.format(Math.round(seconds / 86400), 'day');
 }
 
-export function formatToman(amount: number) {
-  return `${pNum(amount.toLocaleString('en-US'))} تومان`;
+const CURRENCY_LABELS: Record<string, string> = { IRT: 'تومان', IRR: 'ریال', USD: 'دلار', EUR: 'یورو' };
+
+/** An exact amount in the event's own currency ("۲۰ دلار"); without a currency, toman. */
+export function formatMoney(amount: number, currency?: string | null) {
+  return `${pNum(amount.toLocaleString('en-US'))} ${CURRENCY_LABELS[currency || 'IRT'] || currency}`;
 }
 
+export const formatToman = (amount: number) => formatMoney(amount);
+
 /** Price as a quiet aside ("مجانی", "۶۰ هزار تومان"), for cards where the plan matters more than the cost. */
-export function softPrice(cost: number) {
+export function softPrice(cost: number, currency?: string | null) {
   if (!cost) return 'مجانی';
-  if (cost < 1_000_000) return `${pNum(Math.round(cost / 1000))} هزار تومان`;
+  if (currency === 'IRR') cost /= 10;
+  else if (currency && currency !== 'IRT') return formatMoney(cost, currency);
+  if (cost < 1000) return formatMoney(cost);
+  if (cost < 999_500) return `${pNum(Math.round(cost / 1000))} هزار تومان`;
   return `${pNum(parseFloat((cost / 1_000_000).toFixed(1)))} میلیون تومان`;
 }
 

@@ -20,7 +20,9 @@ export function readCookie(req: Request, name: string): string | null {
   if (!header) return null;
   for (const part of header.split(';')) {
     const i = part.indexOf('=');
-    if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0 || part.slice(0, i).trim() !== name) continue;
+    // A malformed cookie ("%zz") is the same as none.
+    try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return null; }
   }
   return null;
 }

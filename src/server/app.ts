@@ -10,6 +10,7 @@ import { sendUpload } from '../lib/storage.ts';
 import { captureError } from '../lib/monitoring.ts';
 import { auditAdminChanges } from './audit.ts';
 import { installBasePathPayloads, installBasePathPrefix } from './basePath.ts';
+import { InputError } from './helpers.ts';
 import { registerOpsRoutes } from './routes/ops.ts';
 import { registerSupportRoutes } from './routes/support.ts';
 import { registerRecommendRoutes } from './routes/recommend.ts';
@@ -28,6 +29,11 @@ import { registerKycRoutes } from './routes/kyc.ts';
 import { registerCouponRoutes } from './routes/coupons.ts';
 import { registerWaitlistRoutes } from './routes/waitlist.ts';
 
+// Payment references, invite keys and search texts do not belong in log files: only the names of the
+// query parameters are kept.
+morgan.token('safe-url', req => String((req as Request).originalUrl || req.url).replace(/([?&][^=&]*)=[^&]*/g, '$1=…'));
+const LOG_FORMAT = ':remote-addr - [:date[iso]] ":method :safe-url HTTP/:http-version" :status :res[content-length] ":user-agent" :response-time ms';
+
 /** The API and uploads, without the website itself (see server.ts) and without background jobs. */
 export function createApp() {
   const app = express();
@@ -41,12 +47,12 @@ export function createApp() {
   installBasePathPrefix(app);
 
   app.use(helmet({
-    // The SPA loads map tiles and remote images from many origins.
+    // The website's own pages get a policy in server.ts.
     contentSecurityPolicy: false,
     crossOriginEmbedderPolicy: false,
     crossOriginResourcePolicy: { policy: 'cross-origin' },
-    // The app is embedded in an iframe by AI Studio.
-    frameguard: false,
+    // FRAME_ANCESTORS (see csp.ts) allows other sites to embed the app; browsers prefer it over this.
+    frameguard: process.env.FRAME_ANCESTORS ? false : { action: 'sameorigin' },
     // Map tile servers (OpenStreetMap) require a Referer header.
     referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   }));
@@ -54,7 +60,7 @@ export function createApp() {
   // Same-origin by default; set CORS_ORIGINS (comma separated) to allow other front-ends.
   const corsOrigins = (process.env.CORS_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean);
   if (corsOrigins.length > 0) app.use(cors({ origin: corsOrigins }));
-  app.use(morgan('combined', { skip: (req) => req.path.startsWith('/api/health') || req.path.startsWith('/@vite') }));
+  app.use(morgan(LOG_FORMAT, { skip: (req) => req.path.startsWith('/api/health') || req.path.startsWith('/@vite') }));
   app.use(metricsMiddleware);
   app.use(express.json({ limit: '1mb' }));
   installBasePathPayloads(app);
@@ -107,6 +113,13 @@ export function createApp() {
     if (res.headersSent) return next(err);
     if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'بدنه درخواست JSON معتبر نیست' });
     if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'حجم درخواست بیش از حد مجاز است' });
+    // Refusals with a message for the person (InputError), and addresses that cannot be decoded.
+    if (err instanceof InputError) return res.status(400).json({ error: err.message });
+    if (err?.status >= 400 && err.status < 500) return res.status(err.status).json({ error: 'درخواست نامعتبر است' });
+    // Values the database cannot take: a reference to nothing, a number out of range, a wrong format, a NUL.
+    if (['23503', '22003', '22P02', '22P05', '22021', '22007', '22008'].includes(err?.code ?? err?.cause?.code)) {
+      return res.status(400).json({ error: 'یکی از مقدارهای فرستاده‌شده معتبر نیست یا دیگر وجود ندارد.' });
+    }
     console.error('Unhandled API error:', err);
     captureError(err, { source: 'server', path: `${req.method} ${req.path}`, userId: (req as any).dbUser?.id });
     res.status(500).json({ error: 'خطای داخلی سرور' });

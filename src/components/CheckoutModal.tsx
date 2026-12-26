@@ -4,9 +4,10 @@ import { X, Users, CreditCard, Star, AlertTriangle, ShieldCheck, TicketPercent }
 import { useAppData } from '../lib/appData';
 import { api, ApiError, showToast } from '../lib/apiClient';
 import { navigate } from '../lib/router';
-import { formatToman, pNum } from '../lib/format';
+import { useEscape } from '../lib/useEscape';
+import { formatMoney, pNum } from '../lib/format';
 
-interface PaymentConfig { mode: 'zarinpal' | 'simulated' | 'none'; pointValueToman: number; maxPointsShare: number; friendDiscount: number }
+interface PaymentConfig { mode: 'zarinpal' | 'simulated' | 'none'; pointValueToman: number; maxPointsShare: number; friendDiscount: number; minPayableToman: number }
 
 export function CheckoutModal() {
   const { checkoutEvent: event, closeCheckout, refreshLists, refreshProfile } = useAppData();
@@ -31,6 +32,9 @@ export function CheckoutModal() {
     api<{ data: { points: number } }>('/api/users/me/points', { silent: true }).then(d => setPoints(d.data.points)).catch(() => {});
   }, [event?.id]);
 
+  useEscape(Boolean(event), closeCheckout);
+  const couponRequest = React.useRef(0);
+
   // The discount depends on the subtotal: check the code again when "+1" changes.
   useEffect(() => {
     if (coupon && event) applyCoupon(coupon.code);
@@ -38,17 +42,20 @@ export function CheckoutModal() {
 
   const applyCoupon = async (code = couponInput) => {
     if (!event || !code.trim()) return;
+    const id = ++couponRequest.current; // toggling "+1" quickly: only the last answer counts
     setCheckingCoupon(true);
     setCouponError(null);
     try {
       const res = await api<{ data: { code: string; discount: number } }>('/api/coupons/preview', { body: { code, eventId: event.id, plusOne }, silent: true });
+      if (id !== couponRequest.current) return;
       setCoupon(res.data);
       setCouponInput(res.data.code);
     } catch (err) {
+      if (id !== couponRequest.current) return;
       setCoupon(null);
       setCouponError(err instanceof ApiError ? err.message : 'بررسی کد انجام نشد.');
     } finally {
-      setCheckingCoupon(false);
+      if (id === couponRequest.current) setCheckingCoupon(false);
     }
   };
 
@@ -57,11 +64,19 @@ export function CheckoutModal() {
   // Same arithmetic as the server (which is the source of truth for the charged amount).
   const friendPrice = Math.round(event.cost * (1 - (config?.friendDiscount ?? 0.1)));
   const subtotal = event.cost + (plusOne ? friendPrice : 0);
-  const couponDiscount = coupon ? Math.min(coupon.discount, subtotal) : 0;
-  const pointValue = config?.pointValueToman ?? 10;
-  const usablePoints = Math.max(0, Math.min(points, Math.floor(((subtotal - couponDiscount) * (config?.maxPointsShare ?? 0.5)) / pointValue)));
+  const rial = (event as any).currency === 'IRR' ? 10 : 1;
+  const formatPrice = (amount: number) => formatMoney(amount, (event as any).currency);
+  const minPayable = (config?.minPayableToman ?? 1000) * rial;
+  const couponOff = coupon ? Math.min(coupon.discount, subtotal) : 0;
+  const afterCoupon = subtotal - couponOff;
+  const pointValue = (config?.pointValueToman ?? 10) * rial;
+  const usablePoints = Math.max(0, Math.min(points,
+    Math.floor((afterCoupon * (config?.maxPointsShare ?? 0.5)) / pointValue), Math.floor((afterCoupon - minPayable) / pointValue)));
+  // The gateway takes no less than its minimum: what a code leaves below it is waived.
+  const couponDiscount = afterCoupon < minPayable ? subtotal : couponOff;
   const discount = usePoints ? usablePoints * pointValue : 0;
   const total = subtotal - couponDiscount - discount;
+  const friendSeat = typeof event.seatsLeft !== 'number' || event.seatsLeft > 1;
   const unavailable = config?.mode === 'none';
 
   const pay = async () => {
@@ -73,7 +88,8 @@ export function CheckoutModal() {
         window.location.href = res.paymentUrl;
         return;
       }
-      showToast(plusOne ? 'بلیت شما و دوستتان صادر شد!' : 'بلیت شما صادر شد!', 'success');
+      if (res.message) showToast(res.message, 'success'); // an earlier payment turned out to be paid
+      else showToast(plusOne ? 'بلیت شما و دوستتان صادر شد!' : 'بلیت شما صادر شد!', 'success');
       refreshLists();
       refreshProfile();
       closeCheckout();
@@ -81,6 +97,8 @@ export function CheckoutModal() {
     } catch (err) {
       // error toast already shown; a code that stopped being valid is cleared
       if (err instanceof ApiError && err.data?.code === 'COUPON_INVALID') { setCoupon(null); setCouponError(err.message); }
+      // An earlier payment is still being checked: its result shows up with the tickets.
+      if (err instanceof ApiError && err.data?.code === 'PAYMENT_CHECKING') { closeCheckout(); navigate('/tickets'); }
     } finally {
       setSubmitting(false);
     }
@@ -100,20 +118,20 @@ export function CheckoutModal() {
           <h4 className="font-bold text-gray-900 dark:text-gray-100 mb-2 truncate">{event.title}</h4>
           <div className="flex justify-between text-sm">
             <span className="text-gray-600 dark:text-gray-400">قیمت هر بلیت:</span>
-            <span className="font-bold text-teal-600 dark:text-[#C4B5FD]">{formatToman(event.cost)}</span>
+            <span className="font-bold text-teal-600 dark:text-[#C4B5FD]">{formatPrice(event.cost)}</span>
           </div>
           {typeof event.seatsLeft === 'number' && (
             <p className="text-xs text-gray-500 mt-2">{pNum(event.seatsLeft)} جای خالی باقی مانده</p>
           )}
         </div>
 
-        <label className="flex items-start gap-3 cursor-pointer bg-teal-600/10 dark:bg-[#8B5CF6]/10 border border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-2xl p-4 mb-3">
+        {friendSeat && <label className="flex items-start gap-3 cursor-pointer bg-teal-600/10 dark:bg-[#8B5CF6]/10 border border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-2xl p-4 mb-3">
           <input type="checkbox" className="mt-1 w-5 h-5" checked={plusOne} onChange={(e) => setPlusOne(e.target.checked)} />
           <span>
             <span className="font-bold text-gray-900 dark:text-white flex items-center gap-2"><Users className="w-4 h-4" /> خرید برای دوست (+۱)</span>
             <span className="block text-xs text-teal-700 dark:text-[#C4B5FD] mt-1 leading-relaxed">بلیت دوم {pNum(Math.round((config?.friendDiscount ?? 0.1) * 100))}٪ تخفیف دارد و ۲۰ امتیاز جایزه می‌گیرید.</span>
           </span>
-        </label>
+        </label>}
 
         <label className={`flex items-start gap-3 rounded-2xl p-4 mb-5 border ${usablePoints > 0 ? 'cursor-pointer bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/20' : 'opacity-60 border-gray-200 dark:border-white/10'}`}>
           <input type="checkbox" className="mt-1 w-5 h-5" disabled={usablePoints === 0} checked={usePoints && usablePoints > 0} onChange={(e) => setUsePoints(e.target.checked)} />
@@ -121,8 +139,8 @@ export function CheckoutModal() {
             <span className="font-bold text-gray-900 dark:text-white flex items-center gap-2"><Star className="w-4 h-4 text-amber-500" /> استفاده از امتیازها</span>
             <span className="block text-xs text-gray-600 dark:text-gray-400 mt-1 leading-relaxed">
               {usablePoints > 0
-                ? `${pNum(usablePoints)} امتیاز = ${formatToman(usablePoints * pointValue)} تخفیف (موجودی: ${pNum(points)})`
-                : `موجودی امتیاز شما ${pNum(points)} است. هر امتیاز ${pNum(pointValue)} تومان ارزش دارد.`}
+                ? `${pNum(usablePoints)} امتیاز = ${formatPrice(usablePoints * pointValue)} تخفیف (موجودی: ${pNum(points)})`
+                : `موجودی امتیاز شما ${pNum(points)} است. هر امتیاز ${pNum(config?.pointValueToman ?? 10)} تومان ارزش دارد.`}
             </span>
           </span>
         </label>
@@ -131,7 +149,7 @@ export function CheckoutModal() {
           <div className="flex gap-2">
             <input
               value={couponInput}
-              onChange={(e) => { setCouponInput(e.target.value.toUpperCase()); setCouponError(null); if (coupon) setCoupon(null); }}
+              onChange={(e) => { couponRequest.current++; setCheckingCoupon(false); setCouponInput(e.target.value.toUpperCase()); setCouponError(null); if (coupon) setCoupon(null); }}
               placeholder="کد تخفیف"
               aria-label="کد تخفیف"
               dir="ltr"
@@ -142,16 +160,16 @@ export function CheckoutModal() {
             </button>
           </div>
           {couponError && <p className="text-xs text-red-600 mt-1.5" role="alert">{couponError}</p>}
-          {coupon && <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-1.5">کد {coupon.code} اعمال شد: {formatToman(couponDiscount)} تخفیف</p>}
+          {coupon && <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-1.5">کد {coupon.code} اعمال شد: {formatPrice(couponDiscount)} تخفیف</p>}
         </form>
 
         <div className="space-y-1.5 text-sm mb-5 px-1">
-          <div className="flex justify-between"><span className="text-gray-600 dark:text-gray-400">جمع</span><span>{formatToman(subtotal)}</span></div>
-          {couponDiscount > 0 && <div className="flex justify-between text-emerald-600"><span>کد تخفیف</span><span>−{formatToman(couponDiscount)}</span></div>}
-          {discount > 0 && <div className="flex justify-between text-amber-600"><span>تخفیف امتیاز</span><span>−{formatToman(discount)}</span></div>}
+          <div className="flex justify-between"><span className="text-gray-600 dark:text-gray-400">جمع</span><span>{formatPrice(subtotal)}</span></div>
+          {couponDiscount > 0 && <div className="flex justify-between text-emerald-600"><span>کد تخفیف</span><span>−{formatPrice(couponDiscount)}</span></div>}
+          {discount > 0 && <div className="flex justify-between text-amber-600"><span>تخفیف امتیاز</span><span>−{formatPrice(discount)}</span></div>}
           <div className="flex justify-between items-center pt-2 border-t border-gray-100 dark:border-white/10">
             <span className="font-medium text-gray-700 dark:text-gray-300">مبلغ قابل پرداخت</span>
-            <span className="text-2xl font-black text-gray-900 dark:text-gray-100">{total === 0 ? 'رایگان' : formatToman(total)}</span>
+            <span className="text-2xl font-black text-gray-900 dark:text-gray-100">{total === 0 ? 'رایگان' : formatPrice(total)}</span>
           </div>
         </div>
 

@@ -1,5 +1,6 @@
 import * as cheerio from 'cheerio';
 import type { AnyNode } from 'domhandler';
+import { parseTehran } from '../lib/time.ts';
 
 // Pulls event listings out of a web page without any AI service:
 //   1. schema.org Event data (JSON-LD and microdata), which most ticketing/calendar sites publish;
@@ -11,6 +12,7 @@ export interface ExtractedEvent {
   title: string;
   description?: string;
   startTime?: string;
+  endTime?: string;
   address?: string;
   lat?: number;
   lng?: number;
@@ -75,7 +77,17 @@ function tehranInstant(y: number, m: number, d: number, hh = 10, mm = 0) {
 
 const monthAlternation = JALALI_MONTHS.join('|');
 const RE_NUMERIC_JALALI = /\b(1[34]\d{2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{1,2})\b/;
-const RE_NAMED_JALALI = new RegExp(`(\\d{1,2})\\s*(?:ام|م)?\\s*(${monthAlternation})(?:\\s*(?:ماه)?\\s*(1[34]\\d{2}))?`);
+// The month must end there: «۵ دیدار» is not the fifth of Dey.
+const RE_NAMED_JALALI = new RegExp(`(?<!\\d)(\\d{1,2})\\s*(?:ام|م)?\\s*(${monthAlternation})(?=ماه|[^\\p{L}\\p{M}]|$)(?:\\s*(?:ماه)?\\s*(1[34]\\d{2}))?`, 'u');
+
+/** Whether a Jalali date exists (31 days in the first six months, 30 in the next five, 29 or 30 in Esfand). */
+export function isJalaliDate(jy: number, jm: number, jd: number) {
+  if (jm < 1 || jm > 12 || jd < 1) return false;
+  if (jm <= 6) return jd <= 31;
+  if (jm <= 11) return jd <= 30;
+  const day = (p: [number, number, number]) => Date.UTC(p[0], p[1] - 1, p[2]) / 86400_000;
+  return jd <= day(jalaliToGregorian(jy + 1, 1, 1)) - day(jalaliToGregorian(jy, 12, 1));
+}
 const RE_ISO = /\b(20\d{2})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/;
 const RE_TIME = /(?:ساعت\s*)?\b([01]?\d|2[0-3]):([0-5]\d)\b/;
 
@@ -87,7 +99,7 @@ export function findDate(text: string, now = new Date()): { iso: string; match: 
   let m = t.match(RE_NUMERIC_JALALI);
   if (m) {
     const [jy, jm, jd] = [Number(m[1]), Number(m[2]), Number(m[3])];
-    if (jm >= 1 && jm <= 12 && jd >= 1 && jd <= 31) {
+    if (isJalaliDate(jy, jm, jd)) {
       const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd);
       return { iso: tehranInstant(gy, gm, gd, hh, mm).toISOString(), match: m[0] };
     }
@@ -95,7 +107,7 @@ export function findDate(text: string, now = new Date()): { iso: string; match: 
   m = t.match(RE_NAMED_JALALI);
   if (m) {
     const jd = Number(m[1]), jm = JALALI_MONTHS.indexOf(m[2]) + 1;
-    if (jd >= 1 && jd <= 31) {
+    if (jd >= 1 && jd <= (jm <= 6 ? 31 : 30)) {
       let jy = m[3] ? Number(m[3]) : currentJalaliYear(now);
       let [gy, gm, gd] = jalaliToGregorian(jy, jm, jd);
       // No year on the page: a date already well in the past means next year.
@@ -122,9 +134,16 @@ const num = (v: unknown) => { const n = typeof v === 'number' ? v : parseFloat(l
 function isoOrUndefined(v: unknown) {
   if (!v) return undefined;
   const s = String(v);
-  const d = new Date(s);
-  if (!isNaN(d.getTime())) return d.toISOString();
+  // A date or time without a zone is a Tehran time ("2026-05-01" is that day in Iran).
+  const d = parseTehran(s);
+  if (d) return d.toISOString();
   return findDate(s)?.iso;
+}
+
+/** An end given as a day only means the end of that day. */
+function endOf(v: unknown) {
+  const s = String(v ?? '').trim();
+  return isoOrUndefined(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T23:59` : v);
 }
 
 // ---------- 1. schema.org ----------
@@ -140,6 +159,7 @@ function fromSchemaOrg(item: any): ExtractedEvent | null {
     title,
     description: clean(item.description) || undefined,
     startTime: isoOrUndefined(item.startDate),
+    endTime: endOf(item.endDate),
     address,
     lat: num(loc?.geo?.latitude),
     lng: num(loc?.geo?.longitude),
@@ -166,7 +186,7 @@ function extractSchemaOrg($: cheerio.CheerioAPI): ExtractedEvent[] {
       const p = scope.find(`[itemprop="${name}"]`).first();
       return p.attr('content') || p.attr('datetime') || p.text();
     };
-    items.push({ name: prop('name'), description: prop('description'), startDate: prop('startDate'), location: { name: prop('location'), address: prop('address') }, offers: { price: prop('price') } });
+    items.push({ name: prop('name'), description: prop('description'), startDate: prop('startDate'), endDate: prop('endDate'), location: { name: prop('location'), address: prop('address') }, offers: { price: prop('price') } });
   });
   return items.map(fromSchemaOrg).filter((e): e is ExtractedEvent => !!e);
 }
@@ -181,15 +201,17 @@ export function extractIcs(text: string): ExtractedEvent[] {
     const unescape = (s?: string) => s?.replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1');
     const title = clean(unescape(field('SUMMARY')));
     if (!title) continue;
-    const dt = field('DTSTART');
-    let startTime: string | undefined;
-    const m = dt?.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?/);
-    if (m) {
-      const [y, mo, d, hh = '10', mi = '00'] = [m[1], m[2], m[3], m[4], m[5]];
-      startTime = (m[7] ? new Date(Date.UTC(+y, +mo - 1, +d, +hh, +mi)) : tehranInstant(+y, +mo, +d, +hh, +mi)).toISOString();
-    }
+    const read = (value: string | undefined, isEnd: boolean) => {
+      const m = value?.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?/);
+      if (!m) return undefined;
+      const [y, mo, d] = [+m[1], +m[2], +m[3]];
+      // A whole-day event ends on the day before DTEND, which is exclusive.
+      if (!m[4]) return (isEnd ? tehranInstant(y, mo, d - 1, 23, 59) : tehranInstant(y, mo, d)).toISOString();
+      return (m[7] ? new Date(Date.UTC(y, mo - 1, d, +m[4], +m[5])) : tehranInstant(y, mo, d, +m[4], +m[5])).toISOString();
+    };
+    const startTime = read(field('DTSTART'), false), endTime = read(field('DTEND'), true);
     const geo = field('GEO')?.split(';');
-    out.push({ title, description: clean(unescape(field('DESCRIPTION'))) || undefined, startTime, address: clean(unescape(field('LOCATION'))) || undefined, lat: num(geo?.[0]), lng: num(geo?.[1]) });
+    out.push({ title, description: clean(unescape(field('DESCRIPTION'))) || undefined, startTime, endTime, address: clean(unescape(field('LOCATION'))) || undefined, lat: num(geo?.[0]), lng: num(geo?.[1]) });
   }
   return out;
 }

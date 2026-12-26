@@ -1,9 +1,10 @@
 import crypto from 'crypto';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { credentials, users } from '../db/schema.ts';
+import { credentials, sessions, users } from '../db/schema.ts';
 import type { PasswordMethod } from '../lib/identifiers.ts';
 import { createUserWithInvite } from './accounts.ts';
+import { clearRateLimit, hitRateLimit, rateLimitCount } from '../lib/sharedStore.ts';
 
 // Accounts that sign in with an e-mail or a username and a password.
 //
@@ -12,7 +13,10 @@ import { createUserWithInvite } from './accounts.ts';
 
 type User = typeof users.$inferSelect;
 
+// Wrong passwords. One address may be wrong 10 times in 10 minutes. Many addresses together lock the
+// account only for addresses it was never used from, so nobody can keep its owner out.
 const MAX_FAILED = 10;
+const MAX_FAILED_ALL = 100;
 const LOCK_MS = 10 * 60_000;
 
 const SCRYPT = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
@@ -62,32 +66,39 @@ export async function registerAccount(input: { method: PasswordMethod; identifie
   }
 }
 
-export async function passwordLogin(identifier: string | null, password: string): Promise<{ user: User } | { error: 'WRONG' | 'LOCKED' }> {
+export async function passwordLogin(identifier: string | null, password: string, ip: string): Promise<{ user: User } | { error: 'WRONG' | 'LOCKED' }> {
   const [row] = identifier
     ? await db.select({ user: users, cred: credentials }).from(credentials)
       .innerJoin(users, eq(credentials.userId, users.id)).where(eq(credentials.identifier, identifier))
     : [];
-  if (row?.cred.lockedUntil && row.cred.lockedUntil > new Date()) return { error: 'LOCKED' };
+  const failKey = row ? `login-fail:${row.user.id}:${ip}` : '';
+  if (row) {
+    if (await rateLimitCount(failKey) >= MAX_FAILED) return { error: 'LOCKED' };
+    if (row.cred.lockedUntil && row.cred.lockedUntil > new Date()) {
+      const [known] = await db.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.userId, row.user.id), eq(sessions.ip, ip))).limit(1);
+      if (!known) return { error: 'LOCKED' };
+    }
+  }
   const correct = await verifyPassword(password, row?.cred.passwordHash ?? DUMMY_HASH);
   if (!row) return { error: 'WRONG' };
   if (!correct) {
     // Counted in the database, so parallel guesses and several servers share one limit.
+    await hitRateLimit(failKey, LOCK_MS);
     const [{ failed }] = await db.update(credentials).set({ failedAttempts: sql`${credentials.failedAttempts} + 1` })
       .where(eq(credentials.userId, row.user.id)).returning({ failed: credentials.failedAttempts });
-    if (failed >= MAX_FAILED) {
+    if (failed >= MAX_FAILED_ALL) {
       await db.update(credentials).set({ failedAttempts: 0, lockedUntil: new Date(Date.now() + LOCK_MS) }).where(eq(credentials.userId, row.user.id));
     }
     return { error: 'WRONG' };
   }
-  if (row.cred.failedAttempts || row.cred.lockedUntil) {
-    await db.update(credentials).set({ failedAttempts: 0, lockedUntil: null }).where(eq(credentials.userId, row.user.id));
-  }
+  if (row.cred.failedAttempts) await db.update(credentials).set({ failedAttempts: 0 }).where(eq(credentials.userId, row.user.id));
   return { user: row.user };
 }
 
 /** Sets a new password and replaces the recovery code. The caller ends the other sessions. */
 async function replacePassword(userId: number, password: string) {
   const recoveryCode = newRecoveryCode();
+  await clearRateLimit(`login-fail:${userId}:`);
   await db.update(credentials)
     .set({ passwordHash: await hashPassword(password), recoveryHash: hashRecovery(recoveryCode), failedAttempts: 0, lockedUntil: null })
     .where(eq(credentials.userId, userId));

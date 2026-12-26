@@ -1,3 +1,5 @@
+import { pressable } from '../lib/pressable';
+import { eventTimeLabel } from '../lib/format';
 import React, { useState, useEffect } from 'react';
 import { api } from '../lib/apiClient';
 import { ArrowRight, ListFilter, Play } from 'lucide-react';
@@ -55,14 +57,14 @@ export function FlowDetail({ flow, onBack, onEventClick }: FlowDetailProps) {
         {events.length > 0 ? (
           <div className="space-y-4">
             {events.map((ev: Event) => (
-              <div key={ev.id} onClick={() => onEventClick(ev)} className="flex gap-4 p-4 glass-soft rounded-2xl border border-gray-100 dark:border-white/5 cursor-pointer shadow-sm hover:shadow-md transition-all">
+              <div key={ev.id} {...pressable(() => onEventClick(ev))} className="flex gap-4 p-4 glass-soft rounded-2xl border border-gray-100 dark:border-white/5 cursor-pointer shadow-sm hover:shadow-md transition-all">
                 {ev.imageUrl && (
                   <img loading="lazy" src={ev.imageUrl} alt={ev.title} className="w-24 h-24 rounded-xl object-cover" />
                 )}
                 <div className="flex-1">
                   <h4 className="font-bold text-gray-900 dark:text-white">{ev.title}</h4>
                   <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 line-clamp-2">{ev.description}</p>
-                  <p className="text-xs font-medium text-teal-600 dark:text-[#C4B5FD] mt-2">{ev.fuzzyTime?.startsWith('{') ? JSON.parse(ev.fuzzyTime).label : ev.fuzzyTime}</p>
+                  <p className="text-xs font-medium text-teal-600 dark:text-[#C4B5FD] mt-2">{eventTimeLabel(ev)}</p>
                 </div>
               </div>
             ))}

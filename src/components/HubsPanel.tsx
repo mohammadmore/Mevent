@@ -1,16 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { Choice, SlideGroup } from './Slide';
-import { Users, PlusCircle, ArrowRight, Activity, Calendar, Check, Share2, Flag } from 'lucide-react';
+import { Users, PlusCircle, ArrowRight, Activity, Calendar, Check, Share2, Flag, Edit, Trash2 } from 'lucide-react';
 import { getEventBackgroundIcon } from '../lib/icons';
 import { useAuth } from '../lib/AuthContext';
 import { useAppData } from '../lib/appData';
 import { api, showToast } from '../lib/apiClient';
-import { promptDialog } from '../lib/dialog';
-import { absoluteUrl } from '../lib/router';
+import { confirmDialog, promptDialog } from '../lib/dialog';
+import { uploadImage } from '../lib/upload';
+import { absoluteUrl, useLocation } from '../lib/router';
+import { StatusBadge } from './StatusBadge';
 import { pNum } from '../lib/format';
 import { REPORT_REASONS } from './EventDetail';
 
-interface Hub { id: number; name: string; description?: string; type: string; imageUrl?: string; followersCount: number; isMember?: boolean; isOwner?: boolean }
+interface Hub { id: number; name: string; description?: string; type: string; imageUrl?: string; followersCount: number; isMember?: boolean; isOwner?: boolean; isPrivate?: boolean; status?: string; joinKey?: string | null }
 
 interface Props {
   selectedHubId: number | null;
@@ -23,6 +25,11 @@ export const HubsPanel = ({ selectedHubId, onOpenHub, onBack }: Props) => {
   const { requireLogin, openEvent } = useAppData();
   const [hubs, setHubs] = useState<Hub[] | null>(null);
   const [creating, setCreating] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  // The open group is asked for on its own: a private one is in nobody's list, its link carries the key.
+  const [opened, setOpened] = useState<Hub | null | undefined>(undefined);
+  const { query } = useLocation();
+  const linkKey = query.get('key') || '';
   const [hubEvents, setHubEvents] = useState<any[] | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -36,26 +43,45 @@ export const HubsPanel = ({ selectedHubId, onOpenHub, onBack }: Props) => {
   const fetchHubs = () => api<{ data: Hub[] }>('/api/hubs', { silent: true }).then(d => setHubs(d.data)).catch(() => setHubs([]));
   useEffect(() => { fetchHubs(); }, [dbUserId]);
 
-  const selectedHub = hubs?.find(h => h.id === selectedHubId) || null;
+  const selectedHub = opened;
+  const keyParam = linkKey ? `?key=${encodeURIComponent(linkKey)}` : '';
 
   useEffect(() => {
     if (!selectedHubId) return;
+    let stale = false;
     setHubEvents(null);
-    api<{ data: any[] }>(`/api/hubs/${selectedHubId}/events`, { silent: true }).then(d => setHubEvents(d.data)).catch(() => setHubEvents([]));
-  }, [selectedHubId]);
+    setOpened(hubs?.find(h => h.id === selectedHubId));
+    api<{ data: Hub }>(`/api/hubs/${selectedHubId}${keyParam}`, { silent: true }).then(d => { if (!stale) setOpened(d.data); }).catch(() => { if (!stale) setOpened(null); });
+    api<{ data: any[] }>(`/api/hubs/${selectedHubId}/events${keyParam}`, { silent: true }).then(d => { if (!stale) setHubEvents(d.data); }).catch(() => { if (!stale) setHubEvents([]); });
+    return () => { stale = true; };
+  }, [selectedHubId, keyParam, dbUserId]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const formData = new FormData();
-    formData.append('file', file);
     setIsUploading(true);
     try {
-      const data = await api<{ url: string }>('/api/upload', { body: formData });
-      setImageUrl(data.url);
+      setImageUrl(await uploadImage(file));
     } catch { /* toast shown */ } finally {
       setIsUploading(false);
     }
+  };
+
+  const startEdit = (hub: Hub) => {
+    setName(hub.name); setDescription(hub.description || ''); setType(hub.type); setImageUrl(hub.imageUrl || '');
+    setEditingId(hub.id);
+    setCreating(true);
+  };
+  const closeForm = () => { setCreating(false); setEditingId(null); setName(''); setDescription(''); setImageUrl(''); setType('عمومی'); };
+
+  const deleteHub = async (hub: Hub) => {
+    if (!(await confirmDialog({ title: `حذف اکیپ «${hub.name}»`, message: 'اکیپ و فهرست اعضایش برای همیشه حذف می‌شود. رویدادها سر جایشان می‌مانند.', confirmText: 'حذف', danger: true }))) return;
+    try {
+      const res = await api<{ message: string }>(`/api/hubs/${hub.id}`, { method: 'DELETE' });
+      showToast(res.message, 'success');
+      fetchHubs();
+      onBack();
+    } catch { /* toast shown */ }
   };
 
   const handleCreateHub = async (e: React.FormEvent) => {
@@ -63,10 +89,10 @@ export const HubsPanel = ({ selectedHubId, onOpenHub, onBack }: Props) => {
     if (!name.trim()) return;
     setBusy(true);
     try {
-      const res = await api<{ data: Hub }>('/api/hubs', { body: { name, description, type, imageUrl } });
-      showToast('اکیپ ساخته شد.', 'success');
-      setCreating(false);
-      setName(''); setDescription(''); setImageUrl('');
+      const res = await api<{ data: Hub; message?: string }>(editingId ? `/api/hubs/${editingId}` : '/api/hubs', { method: editingId ? 'PUT' : 'POST', body: { name, description, type, imageUrl } });
+      showToast(res.message || (res.data.status === 'PENDING' ? 'اکیپ ساخته شد و پس از بررسی مدیر برای همه دیده می‌شود.' : 'اکیپ ساخته شد.'), 'success');
+      closeForm();
+      setOpened(res.data);
       await fetchHubs();
       onOpenHub(res.data.id);
     } catch { /* toast shown */ } finally {
@@ -78,8 +104,10 @@ export const HubsPanel = ({ selectedHubId, onOpenHub, onBack }: Props) => {
     if (!requireLogin()) return;
     setBusy(true);
     try {
-      const res = await api<{ isMember: boolean; followersCount: number }>(`/api/hubs/${hub.id}/join`, { method: hub.isMember ? 'DELETE' : 'POST' });
+      const res = await api<{ isMember: boolean; followersCount: number }>(`/api/hubs/${hub.id}/join`, { method: hub.isMember ? 'DELETE' : 'POST', body: hub.isMember ? undefined : { key: linkKey || undefined } });
+      setOpened(prev => (prev && prev.id === hub.id ? { ...prev, isMember: res.isMember, followersCount: res.followersCount } : prev));
       setHubs(prev => (prev || []).map(h => h.id === hub.id ? { ...h, isMember: res.isMember, followersCount: res.followersCount } : h));
+      if (hub.isPrivate) fetchHubs();
       showToast(res.isMember ? `به اکیپ «${hub.name}» پیوستید.` : `از اکیپ «${hub.name}» خارج شدید.`, 'success');
     } catch { /* toast shown */ } finally {
       setBusy(false);
@@ -87,7 +115,8 @@ export const HubsPanel = ({ selectedHubId, onOpenHub, onBack }: Props) => {
   };
 
   const shareHub = (hub: Hub) => {
-    const url = absoluteUrl(`/hubs/${hub.id}`);
+    const key = hub.isPrivate ? hub.joinKey || linkKey : '';
+    const url = absoluteUrl(`/hubs/${hub.id}${key ? `?key=${encodeURIComponent(key)}` : ''}`);
     if (navigator.share) navigator.share({ title: hub.name, url }).catch(() => {});
     else navigator.clipboard?.writeText(url).then(() => showToast('لینک اکیپ کپی شد.', 'success'));
   };
@@ -105,13 +134,13 @@ export const HubsPanel = ({ selectedHubId, onOpenHub, onBack }: Props) => {
   if (creating) {
     return (
       <div className={`${panel} max-w-2xl`}>
-        <button onClick={() => setCreating(false)} aria-label="بازگشت" className="absolute top-6 left-6 p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/5">
+        <button onClick={closeForm} aria-label="بازگشت" className="absolute top-6 left-6 p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/5">
           <ArrowRight className="w-5 h-5 text-gray-700 dark:text-gray-300" />
         </button>
         <div className="flex items-center gap-3 mb-8">
           <div className="w-12 h-12 bg-teal-600/20 dark:bg-[#8B5CF6]/20 rounded-xl flex items-center justify-center text-teal-600 dark:text-[#C4B5FD]"><PlusCircle className="w-6 h-6" /></div>
           <div>
-            <h2 className="text-2xl font-bold text-[#4C1D95] dark:text-gray-100">ایجاد اکیپ جدید</h2>
+            <h2 className="text-2xl font-bold text-[#4C1D95] dark:text-gray-100">{editingId ? 'ویرایش اکیپ' : 'ایجاد اکیپ جدید'}</h2>
             <p className="text-sm text-gray-500 mt-1">اکیپ خود را بسازید و افراد هم‌فکر را دور هم جمع کنید.</p>
           </div>
         </div>
@@ -143,9 +172,10 @@ export const HubsPanel = ({ selectedHubId, onOpenHub, onBack }: Props) => {
                 <Choice key={t} onClick={() => setType(t)} aria-pressed={type === t} selected={type === t} pill="rounded-xl bg-teal-600/10 dark:bg-[#8B5CF6]/15 border border-teal-600 dark:border-[#A78BFA]" className={`p-4 rounded-xl border text-sm font-medium ${type === t ? 'border-transparent text-teal-600 dark:text-[#C4B5FD]' : 'border-gray-300 dark:border-white/20 text-gray-700 dark:text-gray-300'}`}>{t}</Choice>
               ))}
             </div></SlideGroup>
+            <p className="text-xs text-gray-500 mt-2">{type === 'خصوصی' ? 'در فهرست‌ها دیده نمی‌شود؛ فقط کسی که لینکش را از شما گرفته باشد می‌تواند ببیند و عضو شود.' : 'پس از بررسی مدیر برای همه دیده می‌شود.'}</p>
           </div>
           <button type="submit" disabled={busy || isUploading} className="w-full bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white font-bold py-3.5 rounded-xl disabled:opacity-50">
-            {busy ? 'در حال ایجاد...' : 'ایجاد اکیپ'}
+            {busy ? 'در حال ذخیره...' : editingId ? 'ذخیره' : 'ایجاد اکیپ'}
           </button>
         </form>
       </div>
@@ -153,7 +183,7 @@ export const HubsPanel = ({ selectedHubId, onOpenHub, onBack }: Props) => {
   }
 
   if (selectedHubId) {
-    if (hubs === null) return <div className={`${panel} h-60 animate-pulse`} />;
+    if (selectedHub === undefined) return <div className={`${panel} h-60 animate-pulse`} />;
     if (!selectedHub) {
       return (
         <div className={`${panel} text-center py-16`}>
@@ -175,6 +205,7 @@ export const HubsPanel = ({ selectedHubId, onOpenHub, onBack }: Props) => {
             <div className="flex items-center gap-3 mb-2 flex-wrap">
               <h2 className="text-3xl font-bold text-[#4C1D95] dark:text-gray-100">{selectedHub.name}</h2>
               <span className="text-xs font-semibold text-teal-600 dark:text-[#C4B5FD] bg-teal-600/10 dark:bg-[#8B5CF6]/10 px-2.5 py-1 rounded-full">{selectedHub.type}</span>
+              {selectedHub.status && selectedHub.status !== 'PUBLISHED' && <StatusBadge status={selectedHub.status} />}
             </div>
             <p className="text-gray-600 dark:text-gray-400 leading-relaxed mb-4">{selectedHub.description || 'بدون توضیحات'}</p>
             <div className="flex items-center gap-6 text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -193,7 +224,9 @@ export const HubsPanel = ({ selectedHubId, onOpenHub, onBack }: Props) => {
               </button>
             )}
             <button onClick={() => shareHub(selectedHub)} aria-label="اشتراک‌گذاری" className="p-3 rounded-xl glass-soft"><Share2 className="w-5 h-5" /></button>
-            <button onClick={() => reportHub(selectedHub)} aria-label="گزارش تخلف" className="p-3 rounded-xl glass-soft"><Flag className="w-5 h-5" /></button>
+            {selectedHub.isOwner && selectedHub.status !== 'HIDDEN' && <button onClick={() => startEdit(selectedHub)} aria-label="ویرایش اکیپ" title="ویرایش" className="p-3 rounded-xl glass-soft"><Edit className="w-5 h-5" /></button>}
+            {selectedHub.isOwner && <button onClick={() => deleteHub(selectedHub)} aria-label="حذف اکیپ" title="حذف" className="p-3 rounded-xl glass-soft text-red-600 dark:text-red-400"><Trash2 className="w-5 h-5" /></button>}
+            {!selectedHub.isOwner && <button onClick={() => reportHub(selectedHub)} aria-label="گزارش تخلف" className="p-3 rounded-xl glass-soft"><Flag className="w-5 h-5" /></button>}
           </div>
         </div>
 
@@ -260,6 +293,8 @@ export const HubsPanel = ({ selectedHubId, onOpenHub, onBack }: Props) => {
                   </button>
                 )}
                 {hub.isOwner && <span className="text-xs text-gray-500">سازنده</span>}
+                {hub.status && hub.status !== 'PUBLISHED' && <StatusBadge status={hub.status} />}
+                {hub.isPrivate && <span className="text-xs text-gray-500">خصوصی</span>}
               </div>
             </div>
           ))}

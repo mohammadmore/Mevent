@@ -84,7 +84,7 @@ function useOnline() {
 }
 
 function Shell() {
-  const { user, dbUserId, loading } = useAuth();
+  const { user, dbUserId, loading, config } = useAuth();
   const { profile, profileLoaded, unreadCount, requireLogin } = useAppData();
   const { pathname } = useLocation();
   const online = useOnline();
@@ -102,6 +102,8 @@ function Shell() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDarkMode);
+    // The browser's bar follows the theme chosen here, not the device's.
+    document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', isDarkMode ? '#0f0f11' : '#F5F3FF'));
     try { localStorage.setItem('mevent_theme', isDarkMode ? 'dark' : 'light'); } catch {}
   }, [isDarkMode]);
 
@@ -135,7 +137,8 @@ function Shell() {
   useEffect(() => {
     if (!invite || loading) return;
     rememberInviteCode(invite.code);
-    if (!dbUserId) showToast('به می‌ونت خوش آمدید! با تأیید شماره موبایل، ۵۰ امتیاز هدیه می‌گیرید.', 'success');
+    if (!dbUserId) showToast(config?.signupMethods.includes('phone')
+      ? 'به می‌ونت خوش آمدید! با تأیید شماره موبایل، ۵۰ امتیاز هدیه می‌گیرید.' : 'به می‌ونت خوش آمدید! برای شروع حساب بسازید.', 'success');
     // Already a member: a friend's link makes you friends.
     else api<{ message: string }>('/api/friends/by-code', { body: { code: invite.code }, silent: true })
       .then(r => showToast(r.message, 'success')).catch(() => {});
@@ -280,7 +283,7 @@ function Shell() {
             </div>
           )}
           {!bare && (
-            <header className="pt-10 md:pt-6 pb-3 px-4 sm:px-6 glass-strong border-b z-10 sticky top-0">
+            <header className="pt-10 pb-3 px-4 sm:px-6 glass-strong border-b z-10 sticky top-0 md:mt-4 md:mx-4 md:pt-4 md:rounded-3xl md:border">
               <div className="flex justify-between items-center w-full">
                 <div>
                   <button onClick={() => navigate('/')} aria-label="می‌ونت، صفحه اصلی"><Brand /></button>

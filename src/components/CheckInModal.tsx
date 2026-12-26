@@ -1,13 +1,36 @@
+import { Overlay } from './Overlay';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X, QrCode, CheckCircle, XCircle, Camera, WifiOff, RefreshCw, AlertTriangle } from 'lucide-react';
 import { api, ApiError } from '../lib/apiClient';
 import { loadCheckin, saveCheckin, ticketHash, normalizeTicketCode, CheckinState } from '../lib/checkinStore';
+import { useEscape } from '../lib/useEscape';
 import { pNum } from '../lib/format';
 
 // Door check-in for organizers: scans the ticket QR with the camera where the browser supports
-// BarcodeDetector (Chrome/Android), and always allows typing the code printed under the QR.
+// BarcodeDetector (Chrome/Android) and with a JavaScript decoder elsewhere (iPhone), and always allows typing the code printed under the QR.
 // Works offline: the event's ticket list (hashes) is kept on the device, scans are checked
 // locally and uploaded when the connection is back.
+
+/** Reads a QR code from a video frame: the browser's own detector, or jsQR where there is none (Safari, Firefox). */
+async function qrReader(): Promise<(video: HTMLVideoElement) => Promise<string | undefined>> {
+  const Detector = (window as any).BarcodeDetector;
+  if (Detector && (await Detector.getSupportedFormats?.().catch(() => []))?.includes('qr_code')) {
+    const detector = new Detector({ formats: ['qr_code'] });
+    return async video => (await detector.detect(video))[0]?.rawValue;
+  }
+  const { default: jsQR } = await import('jsqr');
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  return async video => {
+    if (!video.videoWidth) return undefined;
+    const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    return jsQR(data, canvas.width, canvas.height)?.data || undefined;
+  };
+}
 
 interface Result { ok: boolean; message: string; holder?: string }
 
@@ -20,12 +43,14 @@ export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { ev
   const [cameraOn, setCameraOn] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const lastScanned = useRef('');
-  const canScan = typeof window !== 'undefined' && 'BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia;
+  const canScan = typeof window !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
   const [local, setLocal] = useState<CheckinState | null>(null);
   const localRef = useRef<CheckinState | null>(null);
   const [online, setOnline] = useState(navigator.onLine);
   const [syncing, setSyncing] = useState(false);
   const [duplicates, setDuplicates] = useState<string[]>([]);
+
+  useEscape(true, onClose);
 
   const persist = async (next: CheckinState) => {
     localRef.current = next;
@@ -146,9 +171,9 @@ export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { ev
     if (!cameraOn) return;
     let stream: MediaStream | null = null;
     let stopped = false;
-    const detector = new (window as any).BarcodeDetector({ formats: ['qr_code'] });
     (async () => {
       try {
+        const read = await qrReader();
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
         if (!videoRef.current) return;
         videoRef.current.srcObject = stream;
@@ -156,8 +181,7 @@ export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { ev
         const tick = async () => {
           if (stopped || !videoRef.current) return;
           try {
-            const codes = await detector.detect(videoRef.current);
-            const raw = codes[0]?.rawValue;
+            const raw = await read(videoRef.current);
             // The same QR stays in front of the camera for a while; submit it only once.
             if (raw && raw !== lastScanned.current) {
               lastScanned.current = raw;
@@ -176,7 +200,7 @@ export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { ev
   }, [cameraOn]);
 
   return (
-    <div className="fixed inset-0 z-[200] bg-black/80 flex items-center justify-center p-4" role="dialog" aria-modal="true" dir="rtl">
+    <Overlay className="fixed inset-0 z-[200] bg-black/80 flex items-center justify-center p-4" role="dialog" aria-modal="true" dir="rtl">
       <div className="glass-strong rounded-2xl w-full max-w-sm overflow-hidden flex flex-col">
         <div className="flex justify-between items-center p-4 border-b border-gray-200 dark:border-white/10">
           <div>
@@ -210,7 +234,7 @@ export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { ev
               <Camera className="w-10 h-10" /> <span className="text-sm font-bold">اسکن QR با دوربین</span>
             </button>
           ) : (
-            <div className="flex items-center gap-2 text-xs text-gray-500"><QrCode className="w-5 h-5" /> مرورگر شما اسکن مستقیم را پشتیبانی نمی‌کند؛ کد زیر QR را وارد کنید.</div>
+            <div className="flex items-center gap-2 text-xs text-gray-500"><QrCode className="w-5 h-5" /> دوربین در این مرورگر در دسترس نیست؛ کد زیر QR را وارد کنید.</div>
           )}
 
           <form onSubmit={(e) => { e.preventDefault(); submit(code); }} className="flex gap-2">
@@ -233,6 +257,6 @@ export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { ev
           )}
         </div>
       </div>
-    </div>
+    </Overlay>
   );
 }

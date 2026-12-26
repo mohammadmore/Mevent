@@ -4,6 +4,8 @@ import { Event } from '../types';
 import { useAuth } from './AuthContext';
 import { api, ApiError, showToast } from './apiClient';
 import { navigate } from './router';
+import { cleanUrl } from './links';
+import { isEventOver } from './time';
 
 // State shared by all screens: the signed-in user's profile, their saved/attending events,
 // unread notifications, and the actions that change them.
@@ -36,7 +38,8 @@ interface AppData {
   toggleRsvp: (event: Event) => Promise<void>;
   recordView: (event: Event) => void;
   /** Opens checkout for paid events, or RSVPs for free ones. */
-  attend: (event: Event) => void;
+  /** Resolves once a free sign-up (or its cancellation) is saved. */
+  attend: (event: Event) => Promise<void> | void;
   checkoutEvent: Event | null;
   closeCheckout: () => void;
   unreadCount: number;
@@ -179,14 +182,17 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     api('/api/interactions', { body: { eventId: event.id, type: 'VIEW' }, silent: true }).catch(() => {});
   }, [dbUserId]);
 
-  const attend = useCallback((event: Event) => {
+  const attend = useCallback((event: Event): Promise<void> | void => {
+    if (isEventOver(event)) { showToast('این رویداد برگزار شده است.', 'info'); return; }
     if (event.ticketUrl) {
-      window.open(event.ticketUrl, '_blank', 'noopener');
+      const url = cleanUrl(event.ticketUrl);
+      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+      else showToast('نشانی خرید بلیت این رویداد درست نیست.', 'error');
       return;
     }
     if (!requireLogin({ type: 'ATTEND', eventId: event.id })) return;
     if (event.cost > 0) setCheckoutEvent(event);
-    else toggleRsvp(event);
+    else return toggleRsvp(event);
   }, [requireLogin, toggleRsvp]);
 
   const openEvent = useCallback((event: Event) => {

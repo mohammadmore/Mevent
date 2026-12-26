@@ -3,6 +3,7 @@ import { LifeBuoy, Plus, ArrowRight, Send, CheckCircle2 } from 'lucide-react';
 import { api, showToast } from '../lib/apiClient';
 import { navigate } from '../lib/router';
 import { useAppData } from '../lib/appData';
+import { toLatinDigits } from '../lib/phone';
 import { timeAgo, pNum } from '../lib/format';
 
 // Support requests: list, new request, and the conversation with staff. Admins use the same
@@ -88,7 +89,7 @@ function NewRequest({ onCreated }: { onCreated: (id: number) => void }) {
     e.preventDefault();
     setSending(true);
     try {
-      const res = await api<{ data: { id: number }; message: string }>('/api/support', { body: { ...f, orderId: f.orderId || undefined } });
+      const res = await api<{ data: { id: number }; message: string }>('/api/support', { body: { ...f, orderId: toLatinDigits(f.orderId).replace(/\D/g, '') || undefined } });
       showToast(res.message, 'success');
       onCreated(res.data.id);
     } catch { /* toast shown */ } finally {

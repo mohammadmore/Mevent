@@ -1,12 +1,107 @@
 import multer from 'multer';
 import { eq, and, inArray } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { users, events, chains } from '../db/schema.ts';
+import { users, events, chains, hubs, places } from '../db/schema.ts';
+import { minPayable } from '../lib/payments.ts';
 import { cleanVibeTags, effectiveVibes, inferEventVibes, inferPlaceVibes } from '../lib/moods.ts';
-import { tehranParts } from '../lib/time.ts';
+import { parseTehran, tehranParts } from '../lib/time.ts';
+import { cleanHandle, cleanImageUrl, cleanUrl } from '../lib/links.ts';
+import { toLatinDigits } from '../lib/phone.ts';
 
 // Shared helpers for the API routes: payload whitelisting, normalisation of rows
 // for the client, and small geo/text utilities.
+
+/** Something the client sent is not usable. The API answers 400 with the message. */
+export class InputError extends Error {
+  status = 400;
+}
+
+const MAX_INT = 2_147_483_647;
+
+/** Text as it is stored: trimmed, null when empty. Refuses other types and texts that are too long. */
+export function textField(value: unknown, label: string, max: number): string | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value !== 'string') throw new InputError(`${label} نامعتبر است.`);
+  const text = value.trim();
+  if (text.length > max) throw new InputError(`${label} نباید بیشتر از ${max.toLocaleString('fa-IR')} نویسه باشد.`);
+  return text || null;
+}
+
+/** A whole number (Persian digits too) within the limits. */
+export function intField(value: unknown, label: string, min: number, max: number, empty: number): number {
+  if (value === null || value === undefined || value === '') return empty;
+  const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(toLatinDigits(value).replace(/[,٬\s]/g, '')) : NaN;
+  if (!Number.isFinite(n)) throw new InputError(`${label} نامعتبر است.`);
+  const whole = Math.round(n);
+  if (whole < min || whole > max) throw new InputError(`${label} باید بین ${min.toLocaleString('fa-IR')} و ${max.toLocaleString('fa-IR')} باشد.`);
+  return whole;
+}
+
+/** The id of another row, or null. */
+export function idField(value: unknown, label: string): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > MAX_INT) throw new InputError(`${label} نامعتبر است.`);
+  return n;
+}
+
+/** A point on the map or null; both numbers or neither. */
+function pointFields(lat: unknown, lng: unknown): { lat: number | null; lng: number | null } {
+  const a = toNumberOrNull(lat), b = toNumberOrNull(lng);
+  if (a === null || b === null) return { lat: null, lng: null };
+  if (Math.abs(a) > 90 || Math.abs(b) > 180) throw new InputError('مختصات نقشه نامعتبر است.');
+  return { lat: a, lng: b };
+}
+
+function dateField(value: unknown, label: string): Date | null {
+  if (value === null || value === undefined || value === '') return null;
+  const date = parseTehran(value);
+  if (!date || date.getUTCFullYear() < 1950 || date.getUTCFullYear() > 2200) throw new InputError(`${label} معتبر نیست.`);
+  return date;
+}
+
+function urlField(value: unknown, label: string): string | null {
+  const text = textField(value, label, 2000);
+  if (text === null) return null;
+  const url = cleanUrl(text);
+  if (!url) throw new InputError(`${label} باید یک آدرس اینترنتی درست باشد (نمونه: https://example.ir).`);
+  return url;
+}
+
+function imageField(value: unknown, label: string): string | null {
+  const text = textField(value, label, 2000);
+  if (text === null) return null;
+  const url = cleanImageUrl(text);
+  if (!url) throw new InputError(`نشانی ${label} درست نیست.`);
+  return url;
+}
+
+const galleryField = (value: unknown) =>
+  [...new Set(parseJsonArray(value).map(cleanImageUrl).filter((u): u is string => Boolean(u)))].slice(0, 30);
+
+const tagsField = (value: unknown) =>
+  [...new Set(parseJsonArray(value).filter(t => typeof t === 'string').map(t => t.trim().slice(0, 50)).filter(Boolean))].slice(0, 20);
+
+/** Free-form details of the forms: an object of a sensible size. */
+function detailsField(value: unknown): Record<string, any> {
+  if (value === null) return {};
+  if (typeof value !== 'object' || Array.isArray(value)) throw new InputError('جزئیات تکمیلی نامعتبر است.');
+  if (JSON.stringify(value).length > 60_000) throw new InputError('جزئیات تکمیلی بیش از حد طولانی است.');
+  return value as Record<string, any>;
+}
+
+/** Website and social fields shared by events and profiles. Handles are stored as the bare name. */
+export function linkFields(body: any): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  if (body.website !== undefined) out.website = urlField(body.website, 'نشانی وب‌سایت');
+  for (const [key, label] of [['instagram', 'اینستاگرام'], ['telegram', 'تلگرام'], ['twitter', 'توییتر']] as const) {
+    if (body[key] === undefined) continue;
+    const text = textField(body[key], label, 300);
+    out[key] = text === null ? null : cleanHandle(key, text);
+    if (text !== null && out[key] === null) throw new InputError(`شناسه ${label} درست نیست؛ فقط نام کاربری را بنویسید.`);
+  }
+  return out;
+}
 
 export const ALLOWED_IMAGE_TYPES: Record<string, string> = {
   'image/jpeg': '.jpg',
@@ -112,7 +207,7 @@ export function toNumberOrNull(value: unknown): number | null {
 }
 
 export function toIdArray(value: unknown): number[] {
-  return parseJsonArray(value).map(v => parseInt(v, 10)).filter(v => Number.isInteger(v));
+  return [...new Set(parseJsonArray(value).map(Number).filter(v => Number.isInteger(v) && v > 0 && v <= MAX_INT))].slice(0, 100);
 }
 
 export const EVENT_STATUSES = ['PUBLISHED', 'DRAFT'];
@@ -121,25 +216,23 @@ export const CONTENT_STATUSES = ['PUBLISHED', 'DRAFT', 'PENDING', 'REJECTED', 'H
 // Builds a place row from the place form payload; only known columns are copied.
 export function buildPlacePayload(data: any, partial: boolean) {
   const payload: any = {};
-  const set = (key: string, value: any) => {
-    if (!partial || value !== undefined) payload[key] = value;
-  };
-  set('name', partial ? data.name : (data.name || 'پاتوق جدید'));
-  set('city', partial ? data.city : (data.city || 'تهران'));
-  set('description', partial ? data.description : (data.description || ''));
-  set('type', partial ? data.type : (data.type || 'CAFE'));
-  set('address', partial ? data.address : (data.address || ''));
-  set('lat', data.lat === undefined && partial ? undefined : toNumberOrNull(data.lat));
-  set('lng', data.lng === undefined && partial ? undefined : toNumberOrNull(data.lng));
-  set('imageUrl', partial ? data.imageUrl : (data.imageUrl || ''));
-  if (data.moods !== undefined || !partial) payload.moods = cleanVibeTags(data.moods);
-  if (data.galleryUrls !== undefined || !partial) payload.galleryUrls = parseJsonArray(data.galleryUrls);
-  if (data.status !== undefined || !partial) {
-    payload.status = CONTENT_STATUSES.includes(data.status) ? data.status : 'PUBLISHED';
+  const has = (key: string) => !partial || data[key] !== undefined;
+  if (has('name')) {
+    payload.name = textField(data.name, 'نام پاتوق', 200);
+    if (!payload.name) throw new InputError('نام پاتوق الزامی است.');
   }
+  if (has('city')) payload.city = textField(data.city, 'شهر', 50) || 'تهران';
+  if (has('description')) payload.description = textField(data.description, 'توضیحات', 10_000) || '';
+  if (has('type')) payload.type = textField(data.type, 'نوع پاتوق', 50) || 'CAFE';
+  if (has('address')) payload.address = textField(data.address, 'آدرس', 500) || '';
+  if (has('lat') || has('lng')) Object.assign(payload, pointFields(data.lat, data.lng));
+  if (has('imageUrl')) payload.imageUrl = imageField(data.imageUrl, 'تصویر') || '';
+  if (has('moods')) payload.moods = cleanVibeTags(data.moods);
+  if (has('galleryUrls')) payload.galleryUrls = galleryField(data.galleryUrls);
+  if (has('status')) payload.status = CONTENT_STATUSES.includes(data.status) ? data.status : 'PUBLISHED';
   const adv = data.advancedDetails;
   if (adv && typeof adv === 'object') {
-    payload.advancedDetails = adv;
+    payload.advancedDetails = detailsField(adv);
     if (adv.regularTimeSlots) payload.workingHours = formatTimeSlots(adv.regularTimeSlots);
     if (adv.regularHolidays) payload.holidays = formatHolidays(adv.regularHolidays);
     if (adv.features) payload.amenities = parseJsonArray(adv.features);
@@ -147,58 +240,95 @@ export function buildPlacePayload(data: any, partial: boolean) {
   return payload;
 }
 
+/** Prices the site itself can collect: toman and rial. Anything else is only shown, with a sale link. */
+export const SOLD_CURRENCIES = ['IRT', 'IRR'];
+const CURRENCIES = [...SOLD_CURRENCIES, 'USD', 'EUR'];
+/** The city of an imported event whose page does not name one; it must be set before publishing. */
+export const UNKNOWN_CITY = 'نامشخص';
+
 // Whitelists the event columns a client may set. Ownership fields are decided by the caller.
 export function buildEventPayload(body: any, partial: boolean) {
   const payload: any = {};
-  const textFields = ['title', 'city', 'description', 'fuzzyTime', 'website', 'instagram', 'telegram', 'twitter', 'currency', 'imageUrl', 'ticketUrl', 'bgIcon'];
-  for (const key of textFields) {
-    if (body[key] !== undefined) payload[key] = body[key] === '' && key !== 'title' ? null : body[key];
+  if (!body || typeof body !== 'object') return payload;
+  if (body.title !== undefined) {
+    payload.title = textField(body.title, 'عنوان رویداد', 200);
+    if (!payload.title) throw new InputError('عنوان رویداد الزامی است');
   }
-  if (body.startTime !== undefined) payload.startTime = body.startTime ? new Date(body.startTime) : null;
-  if (body.endTime !== undefined) payload.endTime = body.endTime ? new Date(body.endTime) : null;
-  if (body.cost !== undefined) payload.cost = Math.max(0, parseInt(body.cost, 10) || 0);
-  if (body.capacity !== undefined) payload.capacity = Math.max(1, parseInt(body.capacity, 10) || 100);
-  if (body.tags !== undefined) payload.tags = parseJsonArray(body.tags);
+  if (body.city !== undefined) {
+    const city = textField(body.city, 'شهر', 50);
+    if (city) payload.city = city; // the column is required: an empty value keeps the old one
+  }
+  if (body.description !== undefined) payload.description = textField(body.description, 'توضیحات', 20_000);
+  if (body.fuzzyTime !== undefined) payload.fuzzyTime = textField(body.fuzzyTime, 'زمان تقریبی', 200);
+  if (body.bgIcon !== undefined) payload.bgIcon = textField(body.bgIcon, 'آیکن', 50);
+  if (body.imageUrl !== undefined) payload.imageUrl = imageField(body.imageUrl, 'تصویر');
+  if (body.ticketUrl !== undefined) payload.ticketUrl = urlField(body.ticketUrl, 'لینک خرید بلیت');
+  Object.assign(payload, linkFields(body));
+  if (body.currency !== undefined) {
+    payload.currency = textField(body.currency, 'واحد پول', 10)?.toUpperCase() || 'IRT';
+    if (!CURRENCIES.includes(payload.currency)) throw new InputError('واحد پول نامعتبر است.');
+  }
+  if (body.startTime !== undefined) payload.startTime = dateField(body.startTime, 'زمان شروع');
+  if (body.endTime !== undefined) payload.endTime = dateField(body.endTime, 'زمان پایان');
+  if (body.cost !== undefined) payload.cost = intField(body.cost, 'قیمت بلیت', 0, 200_000_000, 0);
+  if (body.capacity !== undefined) payload.capacity = intField(body.capacity, 'ظرفیت', 1, 1_000_000, 100);
+  if (body.tags !== undefined) payload.tags = tagsField(body.tags);
   if (body.moods !== undefined) payload.moods = cleanVibeTags(body.moods);
-  if (body.galleryUrls !== undefined) payload.galleryUrls = parseJsonArray(body.galleryUrls);
+  if (body.galleryUrls !== undefined) payload.galleryUrls = galleryField(body.galleryUrls);
   if (body.hubIds !== undefined) payload.hubIds = toIdArray(body.hubIds);
   if (body.coOrganizerIds !== undefined) payload.coOrganizerIds = toIdArray(body.coOrganizerIds);
-  if (body.hubId !== undefined) payload.hubId = toNumberOrNull(body.hubId);
-  if (body.placeId !== undefined) payload.placeId = toNumberOrNull(body.placeId);
-  if (body.chainId !== undefined) payload.chainId = toNumberOrNull(body.chainId);
-  if (body.advancedDetails !== undefined && typeof body.advancedDetails === 'object') payload.advancedDetails = body.advancedDetails || {};
+  if (body.hubId !== undefined) payload.hubId = idField(body.hubId, 'اکیپ');
+  if (body.placeId !== undefined) payload.placeId = idField(body.placeId, 'پاتوق');
+  if (body.chainId !== undefined) payload.chainId = idField(body.chainId, 'زنجیره');
+  if (body.advancedDetails !== undefined) payload.advancedDetails = detailsField(body.advancedDetails);
   if (body.status !== undefined && EVENT_STATUSES.includes(body.status)) payload.status = body.status;
   if (body.location && typeof body.location === 'object') {
-    payload.address = body.location.address || null;
-    payload.lat = toNumberOrNull(body.location.lat);
-    payload.lng = toNumberOrNull(body.location.lng);
+    payload.address = textField(body.location.address, 'آدرس', 500);
+    Object.assign(payload, pointFields(body.location.lat, body.location.lng));
   }
-  if (payload.startTime && isNaN(payload.startTime.getTime())) payload.startTime = null;
-  if (payload.endTime && isNaN(payload.endTime.getTime())) payload.endTime = null;
   if (!partial && !payload.status) payload.status = 'PUBLISHED';
   return payload;
+}
+
+/** Rules that need the whole event: what is being saved together with what it already had. */
+export async function checkEvent(event: any, changed: any) {
+  if (event.startTime && event.endTime && event.endTime <= event.startTime) throw new InputError('زمان پایان باید بعد از زمان شروع باشد.');
+  if (event.status === 'PUBLISHED' && event.city === UNKNOWN_CITY) throw new InputError('پیش از انتشار، شهر رویداد را مشخص کنید.');
+  if (event.cost > 0 && !event.ticketUrl && (changed.cost !== undefined || changed.currency !== undefined || changed.ticketUrl !== undefined)) {
+    if (!SOLD_CURRENCIES.includes(event.currency || 'IRT')) {
+      throw new InputError('خرید داخل سایت فقط با تومان ممکن است؛ برای قیمت ارزی، لینک خرید بلیت را وارد کنید.');
+    }
+    if (event.cost < minPayable(event.currency)) throw new InputError(`قیمت بلیت باید صفر یا دست‌کم ${minPayable(event.currency).toLocaleString('fa-IR')} ${event.currency === 'IRR' ? 'ریال' : 'تومان'} باشد.`);
+  }
+  const refs: [id: unknown, table: any, label: string][] = [[changed.placeId, places, 'پاتوق'], [changed.chainId, chains, 'زنجیره'], [changed.hubId, hubs, 'اکیپ']];
+  for (const [id, table, label] of refs) {
+    if (typeof id !== 'number') continue;
+    const [row] = await db.select({ id: table.id }).from(table).where(eq(table.id, id));
+    if (!row) throw new InputError(`${label} انتخاب‌شده وجود ندارد.`);
+  }
 }
 
 export function buildVibePayload(body: any, partial: boolean) {
   const payload: any = {};
   const title = body.title || body.name;
-  if (title !== undefined || !partial) payload.title = title || 'حال و هوای جدید';
-  for (const key of ['description', 'areaName', 'bestTimeToExperience']) {
-    if (body[key] !== undefined) payload[key] = body[key] || null;
+  if (title !== undefined || !partial) payload.title = textField(title, 'عنوان', 200) || 'حال و هوای جدید';
+  for (const [key, label, max] of [['description', 'توضیحات', 10_000], ['areaName', 'نام محدوده', 200], ['bestTimeToExperience', 'بهترین زمان', 200]] as const) {
+    if (body[key] !== undefined) payload[key] = textField(body[key], label, max);
   }
-  if (body.city !== undefined || !partial) payload.city = body.city || 'تهران';
+  if (body.city !== undefined || !partial) payload.city = textField(body.city, 'شهر', 50) || 'تهران';
   // The form edits a single cover (imageUrl), which is always the first entry of imageUrls.
   if (typeof body.imageUrl === 'string') {
-    const rest = parseJsonArray(body.imageUrls).slice(1);
-    payload.imageUrls = body.imageUrl ? [body.imageUrl, ...rest] : rest;
+    const rest = galleryField(body.imageUrls).slice(1);
+    const cover = imageField(body.imageUrl, 'تصویر');
+    payload.imageUrls = cover ? [cover, ...rest] : rest;
   } else if (body.imageUrls !== undefined) {
-    payload.imageUrls = parseJsonArray(body.imageUrls);
+    payload.imageUrls = galleryField(body.imageUrls);
   }
-  if (body.tags !== undefined) payload.tags = parseJsonArray(body.tags);
+  if (body.tags !== undefined) payload.tags = tagsField(body.tags);
   if (body.status !== undefined && CONTENT_STATUSES.includes(body.status)) payload.status = body.status;
   const adv = body.advancedDetails;
   if (adv && typeof adv === 'object') {
-    payload.advancedDetails = adv;
+    payload.advancedDetails = detailsField(adv);
     const waypoints = parseJsonArray(adv.waypoints).filter(w => Number.isFinite(w?.lat) && Number.isFinite(w?.lng));
     if (waypoints.length > 0) {
       payload.polygon = waypoints;
@@ -216,28 +346,32 @@ export function buildVibePayload(body: any, partial: boolean) {
 export function buildFlowPayload(body: any, partial: boolean) {
   const payload: any = {};
   const title = body.title || body.name;
-  if (title !== undefined || !partial) payload.title = title || '';
-  if (body.description !== undefined) payload.description = body.description || null;
-  if (body.city !== undefined || !partial) payload.city = body.city || 'تهران';
+  if (title !== undefined || !partial) payload.title = textField(title, 'عنوان', 200) || '';
+  if (body.description !== undefined) payload.description = textField(body.description, 'توضیحات', 10_000);
+  if (body.city !== undefined || !partial) payload.city = textField(body.city, 'شهر', 50) || 'تهران';
   const cover = body.coverImage ?? body.imageUrl;
-  if (cover !== undefined) payload.coverImage = cover || null;
-  if (body.tags !== undefined) payload.tags = parseJsonArray(body.tags);
-  else if (body.tag !== undefined) payload.tags = body.tag ? [String(body.tag).trim()] : [];
+  if (cover !== undefined) payload.coverImage = imageField(cover, 'تصویر');
+  if (body.tags !== undefined) payload.tags = tagsField(body.tags);
+  else if (body.tag !== undefined) payload.tags = tagsField([body.tag]);
   else if (!partial) payload.tags = [];
-  if (body.activeFrom !== undefined) payload.activeFrom = body.activeFrom ? new Date(body.activeFrom) : null;
-  if (body.activeTo !== undefined) payload.activeTo = body.activeTo ? new Date(body.activeTo) : null;
+  if (body.activeFrom !== undefined) payload.activeFrom = dateField(body.activeFrom, 'تاریخ شروع');
+  if (body.activeTo !== undefined) payload.activeTo = dateField(body.activeTo, 'تاریخ پایان');
   if (body.status !== undefined && CONTENT_STATUSES.includes(body.status)) payload.status = body.status;
   return payload;
 }
 
-// Inserts or updates a chain and (re)links the editor's selected events to it.
+// Inserts or updates a chain and (re)links the chosen events to it. An organizer links their own
+// events; an admin any event.
 export async function saveChain(chainId: number | null, body: any, editor: typeof users.$inferSelect) {
   const payload: any = {};
-  if (body.name !== undefined) payload.name = body.name;
-  if (body.city !== undefined) payload.city = body.city || 'تهران';
-  if (body.description !== undefined) payload.description = body.description || null;
-  if (body.coverImage !== undefined) payload.coverImage = body.coverImage || null;
-  if (body.tags !== undefined) payload.tags = parseJsonArray(body.tags);
+  if (body.name !== undefined) {
+    payload.name = textField(body.name, 'نام زنجیره', 200);
+    if (!payload.name) throw new InputError('نام زنجیره الزامی است');
+  }
+  if (body.city !== undefined) payload.city = textField(body.city, 'شهر', 50) || 'تهران';
+  if (body.description !== undefined) payload.description = textField(body.description, 'توضیحات', 10_000);
+  if (body.coverImage !== undefined) payload.coverImage = imageField(body.coverImage, 'تصویر');
+  if (body.tags !== undefined) payload.tags = tagsField(body.tags);
   if (body.status !== undefined && CONTENT_STATUSES.includes(body.status)) payload.status = body.status;
 
   let row: typeof chains.$inferSelect | undefined;
@@ -251,34 +385,49 @@ export async function saveChain(chainId: number | null, body: any, editor: typeo
   if (!row) return null;
 
   if (body.eventIds !== undefined) {
-    // The form only lists the editor's own events, so only those are (un)linked here.
     const ids = toIdArray(body.eventIds);
-    await db.update(events).set({ chainId: null }).where(and(eq(events.chainId, row.id), eq(events.organizerId, editor.id)));
-    if (ids.length > 0) {
-      await db.update(events).set({ chainId: row.id }).where(and(inArray(events.id, ids), eq(events.organizerId, editor.id)));
-    }
+    const allowed = editor.role === 'ADMIN' ? undefined : eq(events.organizerId, editor.id);
+    await db.update(events).set({ chainId: null }).where(and(eq(events.chainId, row.id), allowed));
+    if (ids.length > 0) await db.update(events).set({ chainId: row.id }).where(and(inArray(events.id, ids), allowed));
   }
   return row;
 }
 
-// Maps an extracted (crawled) event onto known columns only; page content is untrusted.
-export function crawledEventToRow(eventData: any, sourceUrl: string, organizerId: number) {
-  const startTime = eventData.startTime ? new Date(eventData.startTime) : new Date();
+const CRAWLED_TAGS: [RegExp, string][] = [
+  [/نمایشگاه/, '#نمایشگاه'], [/کنسرت|موسیقی/, '#موسیقی'], [/تئاتر|نمایش(?!گاه)/, '#تئاتر'], [/کارگاه|دوره|آموزش|وبینار/, '#آموزشی'],
+  [/همایش|کنفرانس|سمینار|کنگره/, '#همایش'], [/جشنواره/, '#جشنواره'], [/ورزش|مسابقه|دو[ی]? همگانی|کوه‌?نوردی/, '#ورزشی'], [/سینما|فیلم/, '#سینما'],
+];
+
+/**
+ * Maps an extracted (crawled) event onto known columns only; page content is untrusted. It is saved
+ * as a draft: an admin looks at it, completes what the page did not say, and publishes it.
+ */
+export function crawledEventToRow(eventData: any, sourceUrl: string, organizerId: number, cities: string[]) {
+  const title = String(eventData.title).trim().slice(0, 200);
+  const text = normalizePersianText(`${title} ${eventData.address || ''} ${eventData.description || ''}`);
+  const start = parseTehran(eventData.startTime), end = parseTehran(eventData.endTime);
+  const found = cities.map(c => ({ c, at: ` ${text} `.search(new RegExp(`(?<![\\p{L}])${escapeRegExp(normalizePersianText(c))}(?![\\p{L}])`, 'u')) }))
+    .filter(x => x.at >= 0).sort((a, b) => a.at - b.at)[0];
+  const cost = Number(eventData.cost);
   return {
-    title: String(eventData.title).slice(0, 300),
+    title,
     description: eventData.description ? String(eventData.description).slice(0, 5000) : null,
-    address: eventData.address ? String(eventData.address) : null,
+    city: found?.c || UNKNOWN_CITY,
+    address: eventData.address ? String(eventData.address).slice(0, 500) : null,
     lat: toNumberOrNull(eventData.lat),
     lng: toNumberOrNull(eventData.lng),
-    cost: Math.max(0, parseInt(eventData.cost, 10) || 0),
-    capacity: Math.max(1, parseInt(eventData.capacity, 10) || 100),
-    ticketUrl: sourceUrl,
-    startTime: isNaN(startTime.getTime()) ? new Date() : startTime,
+    cost: Number.isFinite(cost) ? Math.min(200_000_000, Math.max(0, Math.round(cost))) : 0,
+    ticketUrl: cleanUrl(sourceUrl),
+    startTime: start,
+    endTime: start && end && end > start ? end : null,
+    status: 'DRAFT',
     source: 'CRAWLER',
-    tags: ['#نمایشگاه', '#تهران', '#خزشگر'],
-    organizerId
+    tags: CRAWLED_TAGS.filter(([re]) => re.test(title)).map(([, tag]) => tag).slice(0, 3),
+    organizerId,
   };
 }
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number) {
   const p = 0.017453292519943295;
@@ -301,7 +450,8 @@ export function normalizePersianText(str: string | null | undefined): string {
 
 /** Adds the public organizer profile and a `location` object, as the client expects. */
 export async function formatEvents<T extends { organizerId: number; address: string | null; lat: number | null; lng: number | null }>(rows: T[]) {
-  const orgIds = [...new Set(rows.map(e => e.organizerId))];
+  const team = (e: T) => parseJsonArray((e as any).coOrganizerIds).filter(Number.isInteger) as number[];
+  const orgIds = [...new Set(rows.flatMap(e => [e.organizerId, ...team(e)]))];
   const organizers = orgIds.length ? await db.select(PUBLIC_USER_FIELDS).from(users).where(inArray(users.id, orgIds)) : [];
   const orgMap = new Map(organizers.map(o => [o.id, o]));
   return rows.map(e => ({
@@ -311,6 +461,7 @@ export async function formatEvents<T extends { organizerId: number; address: str
     vibes: eventVibes(e as any),
     location: { address: e.address, lat: e.lat, lng: e.lng },
     organizer: orgMap.get(e.organizerId) || null,
+    coOrganizers: team(e).map(id => orgMap.get(id)).filter(Boolean),
   }));
 }
 

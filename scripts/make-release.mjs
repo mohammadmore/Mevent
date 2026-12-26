@@ -39,20 +39,22 @@ fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 fs.cpSync(path.join(root, 'dist'), path.join(out, 'dist'), { recursive: true, filter: src => !src.endsWith('.map') });
 fs.writeFileSync(path.join(out, 'package.json'), JSON.stringify({
-  name: main.name === 'react-example' ? 'mevent' : main.name,
+  name: main.name,
   version: main.version,
   private: true,
   scripts: { start: 'node app.js' },
-  engines: { node: '>=20.18.1' },
+  engines: { node: '>=20.19.0' },
   dependencies,
+  // The same corrected versions of indirect packages as in development.
+  overrides: main.overrides,
 }, null, 2) + '\n');
 // The startup file for the host ("Application startup file: app.js", cPanel's default). Written in
 // old-style JavaScript so that even a very old Node.js can run it and explain what is wrong,
 // instead of failing on the modern syntax of dist/server.cjs with a confusing error.
-fs.writeFileSync(path.join(out, 'app.js'), `// Mevent startup file. Needs Node.js 20.18 or newer (22 recommended).
+fs.writeFileSync(path.join(out, 'app.js'), `// Mevent startup file. Needs Node.js 20.19 or newer (22 recommended).
 var v = process.versions.node.split('.').map(Number);
-if (v[0] < 20 || (v[0] === 20 && v[1] < 18)) {
-  console.error('Mevent needs Node.js 22 (at least 20.18), but this app runs on Node.js ' + process.version + '.');
+if (v[0] < 20 || (v[0] === 20 && v[1] < 19)) {
+  console.error('Mevent needs Node.js 22 (at least 20.19), but this app runs on Node.js ' + process.version + '.');
   console.error('cPanel > Setup Node.js App > Edit > "Node.js version": choose 22, Save, then Run NPM Install and Restart.');
   process.exit(1);
 }

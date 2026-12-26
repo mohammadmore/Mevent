@@ -13,6 +13,8 @@ export function registerServiceWorker() {
 /** Removes cached personal API responses (called on logout). */
 export function clearCachedUserData() {
   navigator.serviceWorker?.controller?.postMessage('CLEAR_USER_DATA');
+  // Also from here: the page may not be controlled by the worker yet.
+  if ('caches' in window) caches.keys().then(keys => keys.filter(k => k.startsWith('mevent-api-')).forEach(k => caches.delete(k))).catch(() => {});
 }
 
 export function pushSupported() {
@@ -52,7 +54,7 @@ export async function enablePush(): Promise<boolean> {
 
 export async function disablePush() {
   const reg = await navigator.serviceWorker?.getRegistration();
-  const sub = await reg?.pushManager.getSubscription();
+  const sub = await reg?.pushManager?.getSubscription();
   if (sub) {
     await api('/api/push/unsubscribe', { body: { endpoint: sub.endpoint }, silent: true }).catch(() => {});
     await sub.unsubscribe();

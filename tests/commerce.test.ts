@@ -1,8 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { coupons, events, orders, refunds, tickets, users, waitlistEntries } from '../src/db/schema.ts';
-import { expireStaleOrders } from '../src/server/routes/commerce.ts';
+import { expireStaleOrders, settleGatewayOrders } from '../src/server/routes/commerce.ts';
 import { Client, DAY, db, emptyDatabase, eventually, member, newEvent, points, startApp, stopApp } from './helpers.ts';
+import { reportSuccess } from '../src/lib/dependencies.ts';
+import { PAYMENT_DEPENDENCY } from '../src/lib/payments.ts';
 import { startZarinpal } from './zarinpal.ts';
 
 let gateway: Awaited<ReturnType<typeof startZarinpal>>;
@@ -11,6 +13,7 @@ let olga: Client, buyer: Client, boss: Client;
 beforeAll(async () => { gateway = await startZarinpal(); await startApp(); });
 afterAll(async () => { await stopApp(); await gateway.close(); });
 beforeEach(async () => {
+  reportSuccess(PAYMENT_DEPENDENCY); // a test that broke the gateway must not affect the next one
   await emptyDatabase();
   Object.assign(gateway, { requests: [], verified: [], refuseRequests: false, onVerify: async () => true });
   [olga, buyer, boss] = await Promise.all([member('olga', 'ORGANIZER', { kycStatus: 'VERIFIED' }), member('buyer'), member('boss', 'ADMIN')]);
@@ -109,7 +112,11 @@ describe('buying', () => {
     expect(pointsUsed).toBe(1000);
     expect(await points(buyer.id)).toBe(0);
     await db.update(orders).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(orders.id, orderId));
+    // The gateway is asked first: the buyer may have paid and closed the browser.
     await expireStaleOrders();
+    expect((await orderOf(orderId)).status).toBe('PENDING');
+    gateway.onVerify = async () => false;
+    await settleGatewayOrders();
     expect((await orderOf(orderId)).status).toBe('EXPIRED');
     expect([await seats(event.id), await points(buyer.id), (await db.select().from(coupons))[0].usedCount]).toEqual([10, 1000, 0]);
   });
@@ -222,10 +229,10 @@ describe('cancelling and refunds', () => {
     const { orderId } = await buy(event.id, {}, { pay: false });
     // The event is cancelled while the gateway is confirming the money.
     gateway.onVerify = async () => { await olga.post(`/organizer/events/${event.id}/cancel`, { reason: 'بیماری هنرمند' }); return true; };
-    expect((await comeBack(await authorityOf(orderId))).location).toContain('payment=failed');
+    expect((await comeBack(await authorityOf(orderId))).location).toContain('payment=refund');
     expect((await ticketsOf(orderId))[0].status).toBe('CANCELLED');
     expect(await orderOf(orderId)).toMatchObject({ status: 'REFUND_REQUESTED', refId: '777' });
-    expect(await db.select().from(refunds)).toMatchObject([{ amount: 100_000, status: 'REQUESTED', reason: 'LATE_PAYMENT' }]);
+    expect(await db.select().from(refunds)).toMatchObject([{ amount: 100_000, status: 'REQUESTED', reason: 'EVENT_CANCELLED' }]);
   });
 
   it('keeps events with payment records from being deleted', async () => {
@@ -271,5 +278,87 @@ describe('at the door', () => {
     for (const o of [unpaid, cancelled]) {
       expect((await olga.post(`/organizer/events/${event.id}/checkin`, { code: (await ticketsOf(o.orderId))[0].code })).status).toBe(400);
     }
+  });
+});
+
+describe('payments the gateway is slow or silent about', () => {
+  const overdue = (orderId: number) => db.update(orders).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(orders.id, orderId));
+
+  it('keeps the seat while the answer is unknown, and issues the ticket once it is known', async () => {
+    const event = await paidEvent({ capacity: 1 });
+    const { orderId } = await buy(event.id, {}, { pay: false });
+    gateway.onVerify = async () => 'DOWN';
+    const authority = await authorityOf(orderId);
+    expect((await comeBack(authority)).location).toContain('payment=pending');
+    expect((await orderOf(orderId)).status).toBe('VERIFYING');
+    expect(await seats(event.id)).toBe(0);
+    expect((await buyer.post('/orders', { eventId: event.id })).body.code).toBe('PAYMENT_CHECKING');
+    expect((await buyer.del('/users/me', { password: 'correct horse' })).status).toBe(409);
+    await settleGatewayOrders();
+    expect((await orderOf(orderId)).status).toBe('VERIFYING');
+    gateway.onVerify = async () => true;
+    await settleGatewayOrders();
+    expect((await orderOf(orderId)).status).toBe('PAID');
+    expect((await ticketsOf(orderId))[0].status).toBe('ACTIVE');
+    expect((await comeBack(authority)).location).toContain('payment=success');
+  });
+
+  it('finds the payment of a buyer who never came back', async () => {
+    const event = await paidEvent();
+    const { orderId } = await buy(event.id, {}, { pay: false });
+    await overdue(orderId);
+    await settleGatewayOrders();
+    expect((await orderOf(orderId)).status).toBe('PAID');
+  });
+
+  it('refunds a late payment when the seat was sold meanwhile', async () => {
+    const event = await paidEvent({ capacity: 1 });
+    const late = await buy(event.id, {}, { pay: false });
+    await overdue(late.orderId);
+    const second = await member('second');
+    await buy(event.id, {}, { client: second });
+    expect((await comeBack(await authorityOf(late.orderId))).location).toContain('payment=refund');
+    expect(await db.select().from(refunds)).toMatchObject([{ userId: buyer.id, amount: 100_000, reason: 'LATE_PAYMENT' }]);
+    expect(await seats(event.id)).toBe(0);
+  });
+
+  it('gives up after a day and tells the admins', async () => {
+    const { orderId } = await buy((await paidEvent()).id, {}, { pay: false });
+    await db.update(orders).set({ status: 'VERIFYING' }).where(eq(orders.id, orderId));
+    await overdue(orderId);
+    gateway.onVerify = async () => 'DOWN';
+    await settleGatewayOrders();
+    expect((await orderOf(orderId)).status).toBe('FAILED');
+    const seen = await eventually(async () => (await boss.get('/notifications')).body.data as any[], list => list.some(n => n.type === 'SYSTEM'));
+    expect(seen.some(n => n.type === 'SYSTEM')).toBe(true);
+  });
+
+  it('replaces an unfinished checkout and limits how many can be open', async () => {
+    gateway.onVerify = async () => false;
+    const event = await paidEvent({ capacity: 2 });
+    const first = await buy(event.id, { plusOne: true }, { pay: false });
+    const again = await buy(event.id, {}, { pay: false });
+    expect([(await orderOf(first.orderId)).status, (await orderOf(again.orderId)).status, await seats(event.id)]).toEqual(['FAILED', 'PENDING', 1]);
+    for (let i = 0; i < 2; i++) await buy((await paidEvent()).id, {}, { pay: false });
+    expect((await buyer.post('/orders', { eventId: (await paidEvent()).id })).status).toBe(429);
+  });
+
+  it('never asks the gateway for less than it accepts', async () => {
+    await db.update(users).set({ points: 5000 }).where(eq(users.id, buyer.id));
+    await olga.post('/organizer/coupons', { code: 'ALMOST', type: 'AMOUNT', value: 99_500, scope: 'ORGANIZER' });
+    expect(await buy((await paidEvent({ cost: 1_500 })).id, { usePoints: true })).toMatchObject({ amount: 1_000, pointsUsed: 50 });
+    expect(await buy((await paidEvent()).id, { couponCode: 'ALMOST' })).toMatchObject({ amount: 0, status: 'PAID' });
+    expect((await buyer.post('/orders', { eventId: (await paidEvent({ currency: 'USD' })).id })).status).toBe(400);
+  });
+
+  it('returns the money of a ticket that was given away to whoever paid', async () => {
+    const { orderId } = await buy((await paidEvent()).id);
+    const friend = await member('friend_a');
+    const [ticket] = await ticketsOf(orderId);
+    await db.update(tickets).set({ userId: friend.id, transferredFromId: buyer.id }).where(eq(tickets.id, ticket.id));
+    const list = (await friend.get(`/users/${friend.id}/tickets`)).body.data;
+    expect(list[0].canCancel).toBe(true);
+    expect((await friend.post(`/tickets/${ticket.id}/cancel`)).body.refund).toBe('REQUESTED');
+    expect(await db.select().from(refunds)).toMatchObject([{ userId: buyer.id, amount: 100_000 }]);
   });
 });

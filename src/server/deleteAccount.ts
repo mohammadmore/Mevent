@@ -6,7 +6,7 @@ import {
   orders, otpCodes, pointTransactions, pushSubscriptions, refunds, sessions, smsMessages, supportTickets, ticketTransfers, tickets, trips,
   userBlocks, users, waitlistEntries,
 } from '../db/schema.ts';
-import { deletePrivateFile } from '../lib/storage.ts';
+import { documentsIn, removeDocuments } from './uploads.ts';
 import { DELETED_PREFIX } from './accounts.ts';
 
 /**
@@ -27,13 +27,16 @@ export async function deleteAccount(userId: number): Promise<{ error: string } |
     }
     const [running] = await tx.select({ id: events.id }).from(events)
       .where(and(eq(events.organizerId, userId), eq(events.status, 'PUBLISHED'), upcoming)).limit(1);
-    if (running) return { error: 'رویداد منتشرشده‌ای دارید که هنوز برگزار نشده است. ابتدا آن را لغو کنید یا پیش‌نویس کنید.' };
+    if (running) return { error: 'رویداد منتشرشده‌ای دارید که هنوز برگزار نشده است. اگر کسی ثبت‌نام کرده آن را لغو کنید، وگرنه پیش‌نویس کنید.' };
     const [sold] = await tx.select({ id: orders.id }).from(orders).innerJoin(events, eq(orders.eventId, events.id))
       .where(and(eq(events.organizerId, userId), gt(orders.amount, 0), sql`${orders.paidAt} IS NOT NULL`)).limit(1);
     if (sold) return { error: 'برای رویدادهای شما بلیت فروخته شده است و حذف حساب باید با پشتیبانی هماهنگ شود.' };
     const [holding] = await tx.select({ id: tickets.id }).from(tickets).innerJoin(events, eq(tickets.eventId, events.id))
       .where(and(eq(tickets.userId, userId), inArray(tickets.status, ['ACTIVE', 'PENDING_PAYMENT']), eq(events.status, 'PUBLISHED'), upcoming)).limit(1);
     if (holding) return { error: 'بلیت معتبر یا پرداخت نیمه‌کاره دارید. ابتدا بلیت‌ها را از بخش «بلیت‌های من» لغو یا منتقل کنید تا پولتان از بین نرود.' };
+    const [checking] = await tx.select({ id: orders.id }).from(orders)
+      .where(and(eq(orders.userId, userId), sql`(${orders.status} = 'VERIFYING' OR (${orders.status} = 'PENDING' AND ${orders.authority} IS NOT NULL))`)).limit(1);
+    if (checking) return { error: 'پرداختی دارید که درگاه هنوز نتیجه‌ی آن را اعلام نکرده است. چند دقیقه دیگر دوباره تلاش کنید.' };
     const [owed] = await tx.select({ id: refunds.id }).from(refunds).where(and(eq(refunds.userId, userId), eq(refunds.status, 'REQUESTED'))).limit(1);
     if (owed) return { error: 'بازپرداختی در انتظار دارید. پس از واریز آن می‌توانید حساب را حذف کنید.' };
 
@@ -77,12 +80,10 @@ export async function deleteAccount(userId: number): Promise<{ error: string } |
       inviteCode: null, referredById: null, organizerStatus: 'NONE', organizerRequestNote: null,
       kycStatus: 'NONE', kycType: null, kycData: null, kycNote: null, kycSubmittedAt: null, kycReviewedAt: null, kycReviewedById: null,
     }).where(eq(users.id, userId));
-    const documents = Object.values((me.kycData as Record<string, unknown> | null) || {}).filter((v): v is string => typeof v === 'string' && v.startsWith(`${userId}-`));
+    const documents = documentsIn(me.kycData);
     return { freedEvents: [...new Set([...freed, ...waiting].map(r => r.id))], documents };
   });
   if ('error' in result) return { error: result.error! };
-  for (const name of result.documents) {
-    await deletePrivateFile(name).catch(err => console.error('identity document was not deleted:', name, err?.message));
-  }
+  await removeDocuments(userId, [], result.documents);
   return { freedEvents: result.freedEvents };
 }

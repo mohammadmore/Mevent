@@ -10,7 +10,7 @@ import { signupMethods } from '../signup.ts';
 import { nudgeWaitlist } from '../waitlist.ts';
 import { invalidateCachePattern } from '../../lib/sharedStore.ts';
 import { signIn } from './auth.ts';
-import { expireStaleOrders } from './commerce.ts';
+import { expireStaleOrders, settleGatewayOrders } from './commerce.ts';
 
 // Accounts with a password (e-mail or username), and deleting an account of any kind.
 
@@ -45,10 +45,10 @@ export function registerAccountRoutes(app: Express) {
   app.post('/api/auth/login', loginLimiter, asyncRoute(async (req, res) => {
     const password = req.body?.password;
     if (typeof password !== 'string' || !password || password.length > MAX_PASSWORD) return res.status(400).json({ error: 'رمز عبور را وارد کنید.' });
-    const result = await passwordLogin(normalizeIdentifier(text(req.body?.identifier, 250)), password);
+    const result = await passwordLogin(normalizeIdentifier(text(req.body?.identifier, 250)), password, req.ip || 'unknown');
     if ('error' in result) {
       return result.error === 'LOCKED'
-        ? res.status(429).json({ error: 'به خاطر تلاش‌های نادرست، ورود به این حساب ۱۰ دقیقه بسته شده است.' })
+        ? res.status(429).json({ error: 'به خاطر تلاش‌های نادرست، ورود به این حساب ۱۰ دقیقه بسته شده است. اگر رمز را فراموش کرده‌اید از کد بازیابی استفاده کنید.' })
         : res.status(401).json({ error: 'ایمیل/نام کاربری یا رمز عبور درست نیست.' });
     }
     if (!(await signIn(req, res, result.user))) return;
@@ -79,6 +79,7 @@ export function registerAccountRoutes(app: Express) {
       return res.status(400).json({ error: 'رمز عبور درست نیست.', code: 'PASSWORD_REQUIRED' });
     }
     await expireStaleOrders();
+    await settleGatewayOrders();
     const result = await deleteAccount(me.id);
     if ('error' in result) return res.status(409).json({ error: result.error });
     await destroySession(req, res);

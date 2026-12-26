@@ -5,8 +5,8 @@ export async function startZarinpal() {
   const gateway = {
     requests: [] as { authority: string; amount: number }[],
     verified: [] as { authority: string; amount: number }[],
-    /** Called before each verify is answered; return false to refuse the payment. */
-    onVerify: async (_authority: string): Promise<boolean> => true,
+    /** Called before each verify is answered; return false to refuse the payment, 'DOWN' for a server error. */
+    onVerify: async (_authority: string): Promise<boolean | 'DOWN'> => true,
     refuseRequests: false,
     close: () => new Promise(resolve => server.close(resolve)),
   };
@@ -23,8 +23,9 @@ export async function startZarinpal() {
     }
     if (req.url?.endsWith('verify.json')) {
       const ok = await gateway.onVerify(body.authority);
+      if (ok === 'DOWN') { res.statusCode = 502; return res.end('<html>Bad gateway</html>'); }
       const known = gateway.requests.find(r => r.authority === body.authority);
-      if (!ok || known?.amount !== body.amount) return send({ data: [], errors: { message: 'not paid' } });
+      if (!ok || known?.amount !== body.amount) return send({ data: [], errors: { code: -51, message: 'not paid' } });
       gateway.verified.push({ authority: body.authority, amount: body.amount });
       return send({ data: { code: 100, ref_id: 777 }, errors: [] });
     }

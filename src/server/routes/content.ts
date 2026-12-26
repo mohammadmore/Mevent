@@ -1,6 +1,6 @@
 import { Express, Response } from 'express';
 import crypto from 'crypto';
-import { eq, and, inArray, sql, desc } from 'drizzle-orm';
+import { eq, and, inArray, sql, desc, or } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { users, events, interactions, tickets, orders, places, chains, vibes, flows, hubs, reports, companionPosts } from '../../db/schema.ts';
 import { createEvent } from '../../db/events.ts';
@@ -8,9 +8,12 @@ import { AuthRequest, requireAuth, requireRole, requireAdmin, isAdmin } from '..
 import { asyncRoute, limiters } from '../infra.ts';
 import {
   upload, ALLOWED_IMAGE_TYPES, normalizePlace, normalizeTaggedItem, normalizeVibe, normalizeFlow,
-  buildPlacePayload, buildEventPayload, buildVibePayload, buildFlowPayload, saveChain, eventUrl
+  buildPlacePayload, buildEventPayload, buildVibePayload, buildFlowPayload, saveChain, eventUrl, checkEvent, idField, normalizePersianText, haversineKm, parseJsonArray
 } from '../helpers.ts';
 import { saveUpload } from '../../lib/storage.ts';
+import { recordUpload, uploadRefusal } from '../uploads.ts';
+import { attendeeIds, seatsTaken } from '../seats.ts';
+import { isEventOver } from '../../lib/time.ts';
 import { stripImageMetadata } from '../../lib/imageMetadata.ts';
 import { canRunEvent, checkTeam, ownsEvent } from '../eventAccess.ts';
 import { audit } from '../audit.ts';
@@ -32,18 +35,48 @@ function moderatedStatus(req: AuthRequest, requested: string | undefined) {
   return requested === 'DRAFT' ? 'DRAFT' : 'PENDING';
 }
 
-async function notifyAdmins(title: string, body: string, url = '/admin') {
+export async function notifyAdmins(title: string, body: string, url = '/admin') {
   const admins = await db.select({ id: users.id }).from(users).where(eq(users.role, 'ADMIN'));
   for (const a of admins) notify(a.id, { type: 'MODERATION', title, body, url }).catch(() => {});
 }
 
-const MODERATED_TABLES = { PLACE: places, VIBE: vibes, FLOW: flows, CHAIN: chains } as const;
+interface ModerationItem {
+  type: string; id: number; title: string; description: string | null; createdById: number | null; createdAt: Date | null; city: string;
+  address?: string | null; lat?: number | null; lng?: number | null; images: (string | null)[]; tags: string[]; hours?: string | null;
+  from?: Date | null; to?: Date | null; events?: { id: number; title: string }[];
+}
+
+const MODERATED_TABLES = { PLACE: places, VIBE: vibes, FLOW: flows, CHAIN: chains, HUB: hubs } as const;
 type ModeratedType = keyof typeof MODERATED_TABLES;
 
 // Report target -> table holding a `status` column that moderation can change.
 const REPORTABLE = { EVENT: events, PLACE: places, VIBE: vibes, FLOW: flows, CHAIN: chains, HUB: hubs } as const;
 type ReportableType = keyof typeof REPORTABLE;
 const AUTO_HIDE_REPORTS = 5;
+
+/**
+ * Reports from people who are likely real: not blocked, an account of at least three days with a
+ * verified mobile number, or one that has been around for a month. Anyone can make five accounts in
+ * a minute; those reach the admins but do not take anything down by themselves.
+ */
+async function trustedReports(type: string, id: number) {
+  const [{ n }] = await db.select({ n: sql<number>`count(DISTINCT ${reports.reporterId})::int` }).from(reports)
+    .innerJoin(users, eq(reports.reporterId, users.id))
+    .where(and(eq(reports.targetType, type), eq(reports.targetId, id), eq(reports.status, 'OPEN'), sql`${users.blockedAt} IS NULL`,
+      or(sql`${users.phone} IS NOT NULL AND ${users.createdAt} < now() - interval '3 days'`, sql`${users.createdAt} < now() - interval '30 days'`)));
+  return Number(n);
+}
+
+async function notifyHidden(type: ReportableType, id: number, reason: string) {
+  const ownerId = await ownerOf(type, id);
+  if (!ownerId) return;
+  await notify(ownerId, {
+    type: 'MODERATION',
+    title: (type as string) === 'USER' ? 'درخواست‌های همراهی شما به دلیل گزارش تخلف بسته شد' : 'محتوای شما به دلیل گزارش تخلف پنهان شد',
+    body: `دلیل: ${reason}. برای پیگیری با پشتیبانی تماس بگیرید.`,
+    url: type === 'EVENT' ? eventUrl(id) : undefined,
+  });
+}
 
 async function ownerOf(type: ReportableType, id: number): Promise<number | null> {
   if ((type as string) === 'USER') return id;
@@ -60,13 +93,20 @@ async function setTargetStatus(type: ReportableType, id: number, status: string)
     if (status === 'HIDDEN') await db.update(companionPosts).set({ status: 'CLOSED' }).where(eq(companionPosts.userId, id));
     return;
   }
-  if (type === 'HUB') return; // hubs have no status column; admins delete them instead
   const table: any = REPORTABLE[type];
-  await db.update(table).set({ status }).where(eq(table.id, id));
+  // Only what the public can see is hidden, and only what was hidden comes back, as it was: a draft
+  // stays a draft and a cancelled event stays cancelled.
+  if (status === 'HIDDEN') {
+    await db.update(table).set({ status }).where(and(eq(table.id, id), inArray(table.status, ['PUBLISHED', 'CANCELLED'])));
+  } else if (type === 'EVENT') {
+    await db.update(events).set({ status: sql`CASE WHEN ${events.cancelledAt} IS NULL THEN 'PUBLISHED' ELSE 'CANCELLED' END` }).where(and(eq(events.id, id), eq(events.status, 'HIDDEN')));
+  } else {
+    await db.update(table).set({ status }).where(and(eq(table.id, id), eq(table.status, 'HIDDEN')));
+  }
 }
 
 export function registerContentRoutes(app: Express) {
-  app.post('/api/upload', limiters.upload, requireAuth, (req, res) => {
+  app.post('/api/upload', limiters.upload, requireAuth, (req: AuthRequest, res) => {
     upload.single('file')(req, res, async (err: any) => {
       if (err) {
         const message = err.code === 'LIMIT_FILE_SIZE' ? 'حجم فایل نباید بیشتر از ۵ مگابایت باشد' : 'آپلود فایل با خطا مواجه شد';
@@ -79,8 +119,11 @@ export function registerContentRoutes(app: Express) {
         // Phone photos carry the place and time they were taken; none of that is published.
         const clean = stripImageMetadata(req.file.buffer, req.file.mimetype);
         if (!clean) return res.status(400).json({ error: 'این فایل تصویر سالمی نیست.' });
+        const refusal = await uploadRefusal(req.dbUser!, clean.length);
+        if (refusal) return res.status(429).json({ error: refusal });
         const name = crypto.randomUUID() + ALLOWED_IMAGE_TYPES[req.file.mimetype];
         await saveUpload(name, clean, req.file.mimetype);
+        await recordUpload(name, req.dbUser!.id, clean.length);
         res.json({ url: `/uploads/${name}` });
       } catch (e) {
         console.error('upload failed:', e);
@@ -92,20 +135,21 @@ export function registerContentRoutes(app: Express) {
   // ---------------- Events ----------------
   app.post('/api/events', limiters.contentWrite, requireRole('ORGANIZER', 'ADMIN'), asyncRoute(async (req: AuthRequest, res) => {
     const payload = buildEventPayload(req.body, false);
-    if (!payload.title || !String(payload.title).trim()) {
-      return res.status(400).json({ error: 'عنوان رویداد الزامی است' });
-    }
+    if (!payload.title) return res.status(400).json({ error: 'عنوان رویداد الزامی است' });
+    if (payload.status === 'PUBLISHED' && isEventOver(payload)) return res.status(400).json({ error: 'زمان این رویداد گذشته است. تاریخ را درست کنید یا آن را پیش‌نویس ذخیره کنید.' });
+    await checkEvent({ currency: 'IRT', cost: 0, ...payload }, payload);
     if (!assertCanSellPaid(req, payload.cost, res)) return;
     // The organizer is the signed-in user; only admins may create events on behalf of someone else.
     let organizerId = req.dbUser!.id;
     if (isAdmin(req) && req.body.organizerId) {
-      const requested = parseInt(req.body.organizerId, 10);
-      if (Number.isInteger(requested)) organizerId = requested;
+      organizerId = idField(req.body.organizerId, 'برگزارکننده') ?? organizerId;
+      const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.id, organizerId));
+      if (!owner) return res.status(400).json({ error: 'برگزارکننده انتخاب‌شده وجود ندارد.' });
     }
     const team = await checkTeam(payload.coOrganizerIds || [], organizerId, []);
     if (!team) return res.status(400).json({ error: NOT_ORGANIZER });
     const newEvent = await createEvent({
-      city: 'تهران', currency: 'IRT', capacity: 100, cost: 0, tags: [], hubIds: [],
+      city: req.dbUser!.city || 'تهران', currency: 'IRT', capacity: 100, cost: 0, tags: [], hubIds: [],
       galleryUrls: [], advancedDetails: {}, bgIcon: '',
       ...payload,
       coOrganizerIds: team,
@@ -126,6 +170,24 @@ export function registerContentRoutes(app: Express) {
         type: 'EVENT_CHANGE', title: 'همکار یک رویداد شدید',
         body: `«${title}» به پنل برگزارکننده شما اضافه شد: ویرایش اطلاعات، آمار، فهرست شرکت‌کنندگان و ثبت ورود.`,
         url: '/organizer', dedupeKey: `event-team:${eventId}:${id}`,
+      }).catch(() => {});
+    }
+  }
+
+  /** People who are coming hear about a new place or name; other edits are not worth a message. */
+  function tellAttendees(before: typeof events.$inferSelect, after: typeof events.$inferSelect, ids: number[]) {
+    const same = (a: string | null, b: string | null) => normalizePersianText(a).replace(/[\s\u200c،,.-]+/g, '') === normalizePersianText(b).replace(/[\s\u200c،,.-]+/g, '');
+    const moved = !same(before.city, after.city) || !same(before.address, after.address)
+      || (before.lat != null && after.lat != null && before.lng != null && after.lng != null && haversineKm(before.lat, before.lng, after.lat, after.lng) > 0.2);
+    const renamed = !same(before.title, after.title);
+    if (!moved && !renamed) return;
+    const where = [after.city, after.address].filter(Boolean).join('، ');
+    for (const id of ids) {
+      notify(id, {
+        type: 'EVENT_CHANGE',
+        title: moved ? `مکان «${after.title}» تغییر کرد` : `نام «${before.title}» تغییر کرد`,
+        body: [renamed && moved ? `نام پیشین: ${before.title}.` : renamed ? `نام جدید: ${after.title}.` : '', moved ? `مکان جدید: ${where}.` : ''].filter(Boolean).join(' '),
+        url: eventUrl(after.id),
       }).catch(() => {});
     }
   }
@@ -156,6 +218,10 @@ export function registerContentRoutes(app: Express) {
       delete req.body.status;
     }
     const updatedData = buildEventPayload(req.body, true);
+    // The edit form sends everything it shows; only real changes are looked at below.
+    for (const key of ['startTime', 'endTime'] as const) {
+      if (updatedData[key] !== undefined && (updatedData[key]?.getTime() ?? null) === (event[key]?.getTime() ?? null)) delete updatedData[key];
+    }
     let newTeam: number[] = [];
     if (updatedData.coOrganizerIds !== undefined) {
       const before = Array.isArray(event.coOrganizerIds) ? event.coOrganizerIds as number[] : [];
@@ -173,29 +239,48 @@ export function registerContentRoutes(app: Express) {
         return res.status(403).json({ error: 'قیمت، وضعیت انتشار و همکاران را فقط برگزارکننده اصلی تغییر می‌دهد.' });
       }
     }
+    const merged = { ...event, ...updatedData };
+    await checkEvent(merged, Object.fromEntries(Object.entries(updatedData).filter(([key, value]) => value !== (event as any)[key])));
+    const attendees = await attendeeIds(db, event.id);
     // Moving an event that people already signed up for goes through "change time", which notifies
     // them and lets ticket holders cancel with a full refund.
-    if (updatedData.startTime !== undefined && event.startTime && new Date(updatedData.startTime).getTime() !== event.startTime.getTime()) {
-      const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(tickets).where(and(eq(tickets.eventId, event.id), inArray(tickets.status, ['ACTIVE', 'PENDING_PAYMENT'])));
-      const [{ r }] = await db.select({ r: sql<number>`count(*)::int` }).from(interactions).where(and(eq(interactions.eventId, event.id), eq(interactions.type, 'RSVP')));
-      if (Number(n) + Number(r) > 0) {
-        return res.status(409).json({ error: 'این رویداد شرکت‌کننده دارد؛ برای تغییر زمان از دکمه «تغییر زمان» در پنل برگزارکننده استفاده کنید تا به همه اطلاع داده شود.', code: 'USE_POSTPONE' });
+    if (updatedData.startTime !== undefined && event.startTime && attendees.length) {
+      return res.status(409).json({ error: 'این رویداد شرکت‌کننده دارد؛ برای تغییر زمان از دکمه «تغییر زمان» در پنل برگزارکننده استفاده کنید تا به همه اطلاع داده شود.', code: 'USE_POSTPONE' });
+    }
+    const publishing = updatedData.status === 'PUBLISHED' && event.status !== 'PUBLISHED';
+    if ((publishing || (event.status === 'PUBLISHED' && (updatedData.startTime || updatedData.endTime))) && isEventOver(merged)) {
+      return res.status(400).json({ error: 'زمان این رویداد گذشته است؛ تاریخ تازه‌ای انتخاب کنید.' });
+    }
+    // Unpublishing would leave people with a ticket to a page they cannot open.
+    if (updatedData.status === 'DRAFT' && event.status === 'PUBLISHED' && attendees.length && !isEventOver(event)) {
+      return res.status(409).json({
+        error: `این رویداد ${attendees.length.toLocaleString('fa-IR')} شرکت‌کننده دارد و پیش‌نویس نمی‌شود. برای برگزار نشدن، «لغو رویداد» را بزنید تا به همه خبر داده و پول‌ها بازگردانده شود؛ برای توقف ثبت‌نام، ظرفیت را کم کنید.`,
+        code: 'HAS_ATTENDEES',
+      });
+    }
+    if (updatedData.capacity !== undefined && updatedData.capacity < event.capacity) {
+      const taken = await seatsTaken(db, event);
+      if (updatedData.capacity < taken) {
+        return res.status(400).json({ error: `تا الان ${taken.toLocaleString('fa-IR')} جا پر شده است؛ ظرفیت نمی‌تواند از آن کمتر باشد.`, code: 'CAPACITY_TOO_LOW' });
       }
     }
     // Turning a free event into a paid one (or raising the price) needs a verified organizer too.
     if (updatedData.cost !== undefined && Number(updatedData.cost) > event.cost && !assertCanSellPaid(req, updatedData.cost, res)) return;
     if (isAdmin(req)) {
-      if (req.body.organizerId !== undefined) {
-        const organizerId = parseInt(req.body.organizerId, 10);
-        if (Number.isInteger(organizerId)) updatedData.organizerId = organizerId;
+      const organizerId = idField(req.body.organizerId, 'برگزارکننده');
+      if (organizerId && organizerId !== event.organizerId) {
+        const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.id, organizerId));
+        if (!owner) return res.status(400).json({ error: 'برگزارکننده انتخاب‌شده وجود ندارد.' });
+        updatedData.organizerId = organizerId;
       }
-      if (['HIDDEN', 'PUBLISHED', 'DRAFT'].includes(req.body.status)) updatedData.status = req.body.status;
+      if (req.body.status === 'HIDDEN') updatedData.status = 'HIDDEN';
     }
     if (Object.keys(updatedData).length > 0) {
       await db.update(events).set(updatedData).where(eq(events.id, event.id));
       welcomeTeam(event.id, updatedData.title || event.title, newTeam);
       // More seats (or publishing again) may let people from the waiting list in.
       if (updatedData.capacity !== undefined || updatedData.status !== undefined) nudgeWaitlist(event.id);
+      if (event.status === 'PUBLISHED' && !isEventOver(event)) tellAttendees(event, merged, attendees.filter(id => id !== req.dbUser!.id));
     }
     invalidateEventCaches();
     res.json({ success: true, message: 'رویداد با موفقیت ویرایش شد.' });
@@ -208,20 +293,28 @@ export function registerContentRoutes(app: Express) {
     const [{ active }] = await db.select({ active: sql<number>`count(*)::int` }).from(tickets)
       .where(and(eq(tickets.eventId, event.id), inArray(tickets.status, ['ACTIVE', 'PENDING_PAYMENT']), sql`${tickets.amount} > 0`));
     if (Number(active) > 0) {
-      return res.status(409).json({ error: 'این رویداد بلیت فروخته‌شده دارد. ابتدا رویداد را به پیش‌نویس تغییر دهید یا بلیت‌ها را لغو کنید.' });
+      return res.status(409).json({ error: 'این رویداد بلیت فروخته‌شده دارد. ابتدا «لغو رویداد» را بزنید تا پول خریداران بازگردانده شود.' });
     }
     // Neither may an event that was ever paid for: refunds and payment records belong to its orders.
     const [{ paid }] = await db.select({ paid: sql<number>`count(*)::int` }).from(orders)
       .where(and(eq(orders.eventId, event.id), sql`${orders.amount} > 0 AND ${orders.paidAt} IS NOT NULL`));
     if (Number(paid) > 0) {
-      return res.status(409).json({ error: 'این رویداد سابقه پرداخت دارد و برای حفظ سوابق مالی حذف نمی‌شود؛ آن را پیش‌نویس یا لغو کنید.' });
+      return res.status(409).json({ error: 'این رویداد سابقه پرداخت دارد و برای حفظ سوابق مالی حذف نمی‌شود. اگر هنوز برگزار نشده، می‌توانید آن را لغو کنید.' });
     }
+    const attendees = event.status === 'PUBLISHED' && !isEventOver(event) ? await attendeeIds(db, event.id) : [];
     await db.transaction(async (tx) => {
       await tx.delete(interactions).where(eq(interactions.eventId, event.id));
       await tx.delete(tickets).where(eq(tickets.eventId, event.id));
       await tx.delete(orders).where(eq(orders.eventId, event.id));
       await tx.delete(events).where(eq(events.id, event.id));
     });
+    for (const id of attendees) {
+      if (id === req.dbUser!.id) continue;
+      notify(id, {
+        type: 'EVENT_CHANGE', title: `رویداد «${event.title}» برگزار نمی‌شود`, body: 'برگزارکننده این رویداد را حذف کرد.',
+        dedupeKey: `event-deleted:${event.id}:${id}`, sms: { kind: 'EVENT_CANCELLED', params: { title: event.title } },
+      }).catch(() => {});
+    }
     if (event.organizerId !== req.dbUser!.id) audit(req, 'event.delete', String(event.id), { title: event.title });
     invalidateEventCaches();
     res.json({ success: true, message: 'رویداد با موفقیت حذف شد.' });
@@ -292,22 +385,85 @@ export function registerContentRoutes(app: Express) {
     res.json(normalizeFlow(flow));
   }));
 
+  // ---------------- What an organizer added themselves ----------------
+  app.get('/api/organizer/content', requireAuth, asyncRoute(async (req: AuthRequest, res) => {
+    const me = req.dbUser!.id;
+    const [p, v, f, c, linked] = await Promise.all([
+      db.select().from(places).where(eq(places.createdById, me)).orderBy(desc(places.id)),
+      db.select().from(vibes).where(eq(vibes.createdById, me)).orderBy(desc(vibes.id)),
+      db.select().from(flows).where(eq(flows.createdById, me)).orderBy(desc(flows.id)),
+      db.select().from(chains).where(eq(chains.organizerId, me)).orderBy(desc(chains.id)),
+      db.select({ id: events.id, chainId: events.chainId }).from(events).where(and(eq(events.organizerId, me), sql`${events.chainId} IS NOT NULL`)),
+    ]);
+    res.json({
+      data: {
+        places: p.map(normalizePlace), vibes: v.map(normalizeVibe), flows: f.map(normalizeFlow),
+        chains: c.map(x => ({ ...normalizeTaggedItem(x), eventIds: linked.filter(e => e.chainId === x.id).map(e => e.id) })),
+      },
+    });
+  }));
+
+  // The owner edits their own item; anything but a draft is reviewed again before it is public.
+  const OWN_CONTENT = {
+    places: { table: places, owner: places.createdById, type: 'پاتوق', build: buildPlacePayload },
+    vibes: { table: vibes, owner: vibes.createdById, type: 'حال و هوا', build: buildVibePayload },
+    flows: { table: flows, owner: flows.createdById, type: 'جریان', build: buildFlowPayload },
+    chains: { table: chains, owner: chains.organizerId, type: 'زنجیره', build: null },
+  } as const;
+  app.put('/api/organizer/content/:kind/:id', limiters.contentWrite, requireAuth, asyncRoute(async (req: AuthRequest, res) => {
+    const kind = OWN_CONTENT[req.params.kind as keyof typeof OWN_CONTENT];
+    if (!kind) return res.status(404).json({ error: 'مسیر API یافت نشد' });
+    const id = parseInt(req.params.id, 10);
+    const table: any = kind.table;
+    const [row] = await db.select({ status: table.status }).from(table).where(and(eq(table.id, id), eq(kind.owner, req.dbUser!.id)));
+    if (!row) return res.status(404).json({ error: 'مورد یافت نشد' });
+    if (row.status === 'HIDDEN' && !isAdmin(req)) return res.status(403).json({ error: 'این مورد پس از گزارش تخلف پنهان شده است؛ برای پیگیری با پشتیبانی تماس بگیرید.' });
+    const status = moderatedStatus(req, req.body?.status);
+    if (kind.build) {
+      await db.update(table).set({ ...kind.build(req.body || {}, true), status }).where(eq(table.id, id));
+    } else {
+      await saveChain(id, { ...req.body, status }, req.dbUser!);
+    }
+    if (status === 'PENDING') notifyAdmins(`ویرایش ${kind.type} در انتظار بررسی`, String(req.body?.name || req.body?.title || `#${id}`).slice(0, 200));
+    invalidateEventCaches();
+    res.json({ success: true, status, message: status === 'PENDING' ? 'تغییرات ثبت شد و پس از بررسی مدیر منتشر می‌شود.' : 'ذخیره شد.' });
+  }));
+
   // ---------------- Moderation queue ----------------
   app.get('/api/admin/moderation', requireAdmin, asyncRoute(async (req, res) => {
-    const [pendingPlaces, pendingVibes, pendingFlows, pendingChains] = await Promise.all([
+    const [pendingPlaces, pendingVibes, pendingFlows, pendingChains, pendingHubs] = await Promise.all([
       db.select().from(places).where(eq(places.status, 'PENDING')),
       db.select().from(vibes).where(eq(vibes.status, 'PENDING')),
       db.select().from(flows).where(eq(flows.status, 'PENDING')),
       db.select().from(chains).where(eq(chains.status, 'PENDING')),
+      db.select().from(hubs).where(eq(hubs.status, 'PENDING')),
     ]);
-    res.json({
-      data: [
-        ...pendingPlaces.map(p => ({ type: 'PLACE', id: p.id, title: p.name, description: p.description, createdById: p.createdById, createdAt: p.createdAt })),
-        ...pendingVibes.map(v => ({ type: 'VIBE', id: v.id, title: v.title, description: v.description, createdById: v.createdById, createdAt: v.createdAt })),
-        ...pendingFlows.map(f => ({ type: 'FLOW', id: f.id, title: f.title, description: f.description, createdById: f.createdById, createdAt: f.createdAt })),
-        ...pendingChains.map(c => ({ type: 'CHAIN', id: c.id, title: c.name, description: c.description, createdById: c.organizerId, createdAt: c.createdAt })),
-      ]
-    });
+    const chainIds = pendingChains.map(c => c.id);
+    const chainEvents = chainIds.length ? await db.select({ id: events.id, title: events.title, chainId: events.chainId }).from(events).where(inArray(events.chainId, chainIds)) : [];
+    const items: ModerationItem[] = [
+      ...pendingPlaces.map(normalizePlace).map(p => ({
+        type: 'PLACE', id: p.id, title: p.name, description: p.description, createdById: p.createdById, createdAt: p.createdAt, city: p.city,
+        address: p.address, lat: p.lat, lng: p.lng, images: [p.imageUrl, ...parseJsonArray(p.galleryUrls)], tags: [p.type, ...parseJsonArray(p.amenities)], hours: p.workingHours,
+      })),
+      ...pendingVibes.map(normalizeVibe).map(v => ({
+        type: 'VIBE', id: v.id, title: v.title, description: v.description, createdById: v.createdById, createdAt: v.createdAt, city: v.city,
+        address: v.areaName, lat: v.centerLat, lng: v.centerLng, images: parseJsonArray(v.imageUrls), tags: parseJsonArray(v.tags), hours: v.bestTimeToExperience,
+      })),
+      ...pendingFlows.map(f => ({
+        type: 'FLOW', id: f.id, title: f.title, description: f.description, createdById: f.createdById, createdAt: f.createdAt, city: f.city,
+        images: [f.coverImage], tags: parseJsonArray(f.tags), from: f.activeFrom, to: f.activeTo,
+      })),
+      ...pendingChains.map(c => ({
+        type: 'CHAIN', id: c.id, title: c.name, description: c.description, createdById: c.organizerId, createdAt: c.createdAt, city: c.city,
+        images: [c.coverImage], tags: parseJsonArray(c.tags), events: chainEvents.filter(e => e.chainId === c.id).map(e => ({ id: e.id, title: e.title })),
+      })),
+      ...pendingHubs.map(h => ({
+        type: 'HUB', id: h.id, title: h.name, description: h.description, createdById: h.ownerId, createdAt: h.createdAt, city: h.city, images: [h.imageUrl], tags: [h.type],
+      })),
+    ];
+    const names = new Map((await db.select({ id: users.id, name: users.name }).from(users)
+      .where(inArray(users.id, [0, ...items.map(i => i.createdById).filter((id): id is number => Boolean(id))]))).map(u => [u.id, u.name]));
+    res.json({ data: items.map(i => ({ ...i, images: i.images.filter(Boolean), createdByName: names.get(i.createdById!) || null })) });
   }));
 
   app.post('/api/admin/moderation/:type/:id', requireAdmin, asyncRoute(async (req, res) => {
@@ -319,9 +475,10 @@ export function registerContentRoutes(app: Express) {
     }
     const table: any = MODERATED_TABLES[type];
     const status = action === 'approve' ? 'PUBLISHED' : 'REJECTED';
-    const [row] = await db.update(table).set({ status }).where(eq(table.id, id)).returning();
-    if (!row) return res.status(404).json({ error: 'مورد یافت نشد' });
-    const ownerId = type === 'CHAIN' ? row.organizerId : row.createdById;
+    const [row] = await db.update(table).set({ status }).where(and(eq(table.id, id), eq(table.status, 'PENDING'))).returning();
+    if (!row) return res.status(404).json({ error: 'این مورد دیگر در انتظار بررسی نیست.' });
+    invalidateEventCaches();
+    const ownerId = type === 'CHAIN' ? row.organizerId : type === 'HUB' ? row.ownerId : row.createdById;
     const title = row.name || row.title;
     if (ownerId) {
       notify(ownerId, {
@@ -336,9 +493,9 @@ export function registerContentRoutes(app: Express) {
   // ---------------- Reports ----------------
   app.post('/api/reports', limiters.social, requireAuth, asyncRoute(async (req: AuthRequest, res) => {
     const targetType = String(req.body?.targetType || '').toUpperCase() as ReportableType;
-    const targetId = parseInt(req.body?.targetId, 10);
+    const targetId = Number(req.body?.targetId);
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 100) : '';
-    if (!(targetType in REPORTABLE) || !Number.isInteger(targetId) || !reason) {
+    if (!(targetType in REPORTABLE) || !Number.isInteger(targetId) || targetId < 1 || targetId > 2147483647 || !reason) {
       return res.status(400).json({ error: 'اطلاعات گزارش ناقص است' });
     }
     const table: any = REPORTABLE[targetType];
@@ -354,14 +511,20 @@ export function registerContentRoutes(app: Express) {
     }).onConflictDoNothing().returning();
     if (!inserted[0]) return res.json({ success: true, message: 'گزارش شما قبلاً ثبت شده است.' });
 
-    // Many independent reports take the item down until an admin reviews it.
-    const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(reports)
-      .where(and(eq(reports.targetType, targetType), eq(reports.targetId, targetId), eq(reports.status, 'OPEN')));
-    if (Number(count) >= AUTO_HIDE_REPORTS) {
-      await setTargetStatus(targetType, targetId, 'HIDDEN');
-      invalidateEventCaches();
+    // Many independent reports take the item down until an admin reviews it. An event people hold
+    // tickets for is left to the admins.
+    let hidden = false, held = false;
+    if (await trustedReports(targetType, targetId) >= AUTO_HIDE_REPORTS) {
+      held = targetType === 'EVENT' && (await attendeeIds(db, targetId)).length > 0;
+      const [now] = await db.select({ status: table.status }).from(table).where(eq(table.id, targetId));
+      if (!held && now?.status === 'PUBLISHED') {
+        hidden = true;
+        await setTargetStatus(targetType, targetId, 'HIDDEN');
+        invalidateEventCaches();
+        notifyHidden(targetType, targetId, 'چند گزارش از کاربران، تا بررسی مدیر').catch(() => {});
+      }
     }
-    notifyAdmins('گزارش تخلف جدید', `${reason} (${targetType} #${targetId})`);
+    notifyAdmins(held ? 'رویداد با شرکت‌کننده چند گزارش دارد' : 'گزارش تخلف جدید', `${reason} (${targetType} #${targetId})${hidden ? ' — تا بررسی شما پنهان شد.' : held ? ' — پنهان نشد؛ لطفاً زود بررسی کنید.' : ''}`);
     res.status(201).json({ success: true, message: 'گزارش شما ثبت شد. ممنون که به سالم ماندن می‌ونت کمک می‌کنید.' });
   }));
 
@@ -391,17 +554,7 @@ export function registerContentRoutes(app: Express) {
       .where(and(eq(reports.targetType, report.targetType), eq(reports.targetId, report.targetId), eq(reports.status, 'OPEN')));
     invalidateEventCaches();
 
-    if (action === 'hide') {
-      const ownerId = await ownerOf(type, report.targetId);
-      if (ownerId) {
-        notify(ownerId, {
-          type: 'MODERATION',
-          title: (type as string) === 'USER' ? 'درخواست‌های همراهی شما به دلیل گزارش تخلف بسته شد' : 'محتوای شما به دلیل گزارش تخلف پنهان شد',
-          body: `دلیل: ${report.reason}. برای پیگیری با پشتیبانی تماس بگیرید.`,
-          url: type === 'EVENT' ? eventUrl(report.targetId) : undefined,
-        }).catch(() => {});
-      }
-    }
+    if (action === 'hide') notifyHidden(type, report.targetId, report.reason).catch(() => {});
     res.json({ success: true });
   }));
 }

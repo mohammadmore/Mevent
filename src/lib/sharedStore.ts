@@ -1,4 +1,4 @@
-import { sql, lt, like } from 'drizzle-orm';
+import { and, eq, gt, sql, lt, like } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { cacheEntries, rateLimits } from '../db/schema.ts';
 
@@ -81,6 +81,20 @@ export async function hitRateLimit(key: string, windowMs: number): Promise<{ cou
   } catch (err) {
     return null;
   }
+}
+
+/** How many hits a window has so far, without adding one. */
+export async function rateLimitCount(key: string): Promise<number> {
+  try {
+    const [row] = await db.select({ count: rateLimits.count }).from(rateLimits).where(and(eq(rateLimits.key, key), gt(rateLimits.resetAt, new Date())));
+    return row?.count ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function clearRateLimit(prefix: string): Promise<void> {
+  await db.delete(rateLimits).where(sql`starts_with(${rateLimits.key}, ${prefix})`).catch(() => {});
 }
 
 /** Removes expired cache entries and rate-limit windows. */

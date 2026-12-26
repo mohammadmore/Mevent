@@ -31,6 +31,9 @@ export function toRial(amount: number, currency: string | null | undefined): num
   throw new Error(`پرداخت با واحد پول ${cur} پشتیبانی نمی‌شود.`);
 }
 
+/** The least Zarinpal accepts (1,000 toman), in the event's own currency. */
+export const minPayable = (currency: string | null | undefined) => ((currency || 'IRT').toUpperCase() === 'IRR' ? 10_000 : 1_000);
+
 export const PAYMENT_DEPENDENCY = 'zarinpal';
 if (gatewayMode === 'zarinpal') registerDependency(PAYMENT_DEPENDENCY, 'درگاه پرداخت زرین‌پال', httpProbe(`${HOST}/`));
 
@@ -52,19 +55,20 @@ async function post(path: string, body: unknown) {
     throw err;
   }
   // Any answer (even a refusal) means the gateway is reachable.
-  if (res.status >= 500) reportFailure(PAYMENT_DEPENDENCY, new Error(`HTTP ${res.status}`));
+  if (res.status >= 500) { reportFailure(PAYMENT_DEPENDENCY, new Error(`HTTP ${res.status}`)); throw new Error(`HTTP ${res.status}`); }
   else reportSuccess(PAYMENT_DEPENDENCY, Date.now() - started);
-  const json: any = await res.json().catch(() => ({}));
+  const json: any = await res.json().catch(() => null);
+  if (json === null || typeof json !== 'object') throw new Error(`HTTP ${res.status} without a usable answer`);
   return json;
 }
 
-export async function requestPayment(opts: { amountRial: number; description: string; callbackUrl: string; mobile?: string; email?: string }) {
+export async function requestPayment(opts: { amountRial: number; description: string; callbackUrl: string; mobile?: string }) {
   const json = await post('/pg/v4/payment/request.json', {
     merchant_id: MERCHANT_ID,
     amount: opts.amountRial,
     callback_url: opts.callbackUrl,
     description: opts.description.slice(0, 250),
-    metadata: { email: opts.email, mobile: opts.mobile },
+    ...(opts.mobile ? { metadata: { mobile: opts.mobile } } : {}),
   });
   const data = json?.data;
   if (!data || data.code !== 100 || !data.authority) {
@@ -74,16 +78,25 @@ export async function requestPayment(opts: { amountRial: number; description: st
   return { authority: String(data.authority), paymentUrl: `${HOST}/pg/StartPay/${data.authority}` };
 }
 
-export async function verifyPayment(opts: { amountRial: number; authority: string }) {
-  const json = await post('/pg/v4/payment/verify.json', {
-    merchant_id: MERCHANT_ID,
-    amount: opts.amountRial,
-    authority: opts.authority,
-  });
+// Answers that mean "this session has no payment": amount mismatch, not paid, another merchant's
+// session, unknown authority. Every other error (a server fault, a blocked IP, ...) says nothing
+// about whether the buyer paid.
+const NOT_PAID_CODES = [-50, -51, -53, -54, -55];
+
+/**
+ * Asks the gateway whether an order was paid. UNKNOWN (no answer, or one that settles nothing) must
+ * never be treated as "not paid": the caller keeps the order and asks again later.
+ */
+export async function verifyPayment(opts: { amountRial: number; authority: string }): Promise<{ state: 'PAID'; refId: string } | { state: 'NOT_PAID' | 'UNKNOWN'; message: string }> {
+  let json: any;
+  try {
+    json = await post('/pg/v4/payment/verify.json', { merchant_id: MERCHANT_ID, amount: opts.amountRial, authority: opts.authority });
+  } catch (err: any) {
+    return { state: 'UNKNOWN', message: err?.message || 'no answer' };
+  }
   const data = json?.data;
   // 100 = verified now, 101 = already verified earlier (e.g. the user refreshed the callback page)
-  if (data && (data.code === 100 || data.code === 101)) {
-    return { ok: true as const, refId: String(data.ref_id ?? '') };
-  }
-  return { ok: false as const, message: json?.errors?.message || 'پرداخت تأیید نشد.' };
+  if (data && (data.code === 100 || data.code === 101)) return { state: 'PAID', refId: String(data.ref_id ?? '') };
+  const code = Number(json?.errors?.code ?? data?.code);
+  return { state: NOT_PAID_CODES.includes(code) ? 'NOT_PAID' : 'UNKNOWN', message: `${json?.errors?.message || 'پرداخت تأیید نشد.'} (${code})` };
 }

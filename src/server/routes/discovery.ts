@@ -1,5 +1,5 @@
 import { Express } from 'express';
-import { eq, and, sql, desc, isNull } from 'drizzle-orm';
+import { eq, and, sql, desc, isNull, inArray } from 'drizzle-orm';
 import { canRunEvent } from '../eventAccess.ts';
 import { db } from '../../db/index.ts';
 import { users, events, interactions, tickets, places, vibes, chains, flows } from '../../db/schema.ts';
@@ -12,14 +12,15 @@ import {
   PUBLIC_USER_FIELDS, parseJsonArray, normalizePlace, normalizeTaggedItem, normalizeVibe, normalizeFlow, formatEvents, toNumberOrNull
 } from '../helpers.ts';
 import { getFromCache, setToCache } from '../../lib/sharedStore.ts';
-import { seatsTaken } from '../seats.ts';
+import { attendeeIds, seatsTaken } from '../seats.ts';
 import { waitlistStatus } from '../waitlist.ts';
+import { parseTehran } from '../../lib/time.ts';
 import { correctQuery } from '../spelling.ts';
+import { openState } from '../openHours.ts';
 
 function parseDate(value: unknown): Date | undefined {
   if (typeof value !== 'string' || !value) return undefined;
-  const d = new Date(value);
-  return isNaN(d.getTime()) ? undefined : d;
+  return parseTehran(value) ?? undefined;
 }
 
 /** Builds the discovery query from the request; personalisation uses the caller's own preferences. */
@@ -101,9 +102,12 @@ export function registerDiscoveryRoutes(app: Express) {
     const eventId = parseInt(req.params.id, 10);
     if (!Number.isInteger(eventId)) return res.status(404).json({ error: 'رویداد مورد نظر یافت نشد.' });
     const [event] = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
-    const canSeeHidden = event && canRunEvent(req, event);
+    // People with a ticket or a sign-up keep their access whatever happens to the event.
+    const blockedOwner = event ? (await db.select({ blockedAt: users.blockedAt }).from(users).where(eq(users.id, event.organizerId)))[0]?.blockedAt : null;
+    const hidden = event && (!['PUBLISHED', 'CANCELLED'].includes(event.status) || blockedOwner);
+    const canSeeHidden = event && (canRunEvent(req, event) || (hidden && req.dbUser && (await attendeeIds(db, event.id)).includes(req.dbUser.id)));
     // Cancelled events stay viewable so ticket holders can see what happened.
-    if (!event || (event.status !== 'PUBLISHED' && event.status !== 'CANCELLED' && !canSeeHidden)) {
+    if (!event || (hidden && !canSeeHidden)) {
       return res.status(404).json({ error: 'رویداد مورد نظر یافت نشد.' });
     }
     const [formatted] = await formatEvents([event]);
@@ -121,10 +125,19 @@ export function registerDiscoveryRoutes(app: Express) {
   app.get('/api/events/:id/nearby-places', asyncRoute(async (req, res) => {
     const eventId = parseInt(req.params.id, 10);
     const [event] = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
-    if (!event) return res.json({ data: [] });
+    if (!event || !['PUBLISHED', 'CANCELLED'].includes(event.status)) return res.json({ data: [] });
     // Without event coordinates we can only offer same-city places; distance is then unknown.
     const nearby = await getPlacesNear({ city: event.city, lat: event.lat, lng: event.lng, radiusKm: 10, limit: 6 });
-    res.json({ data: nearby.map(normalizePlace) });
+    // Which of them are open in the two hours before or after; those that are closed both times are left out.
+    const start = event.startTime?.getTime();
+    const end = event.endTime?.getTime() ?? (start ? start + 2 * 3600_000 : undefined);
+    const openAround = (place: any, at: number, sign: 1 | -1) => [0.5, 1, 1.5, 2].some(h => openState(place, new Date(at + sign * h * 3600_000)).open);
+    const fitting = !start || !end ? [] : nearby.flatMap(place => {
+      const before = openAround(place, start, -1), after = openAround(place, end, 1);
+      // Open both times: no badge (it would sit on every place and say nothing).
+      return before || after ? [{ ...normalizePlace(place), timingTag: before && after ? '' : after ? 'بعدش بریم' : 'قبلش بریم' }] : [];
+    });
+    res.json({ data: fitting });
   }));
 
   app.get('/api/places', asyncRoute(async (req, res) => {
@@ -138,7 +151,7 @@ export function registerDiscoveryRoutes(app: Express) {
   app.get('/api/places/:id/nearby-places', asyncRoute(async (req, res) => {
     const placeId = parseInt(req.params.id, 10);
     const [place] = await db.select().from(places).where(eq(places.id, placeId));
-    if (!place) return res.json([]);
+    if (!place || place.status !== 'PUBLISHED') return res.json([]);
     const nearby = place.lat != null && place.lng != null
       ? await getPlacesNear({ lat: place.lat, lng: place.lng, radiusKm: 50, excludeId: placeId, limit: 5 })
       : await getPlacesNear({ city: place.city, radiusKm: 50, excludeId: placeId, limit: 5 });
@@ -148,7 +161,7 @@ export function registerDiscoveryRoutes(app: Express) {
   app.get('/api/places/:id/nearby-events', asyncRoute(async (req, res) => {
     const placeId = parseInt(req.params.id, 10);
     const [place] = await db.select().from(places).where(eq(places.id, placeId));
-    if (!place) return res.json([]);
+    if (!place || place.status !== 'PUBLISHED') return res.json([]);
     const nearby = await getEventsNearPlace(place, 50, 5);
     res.json((await formatEvents(nearby)).map(e => ({ ...e, _dist: e.distance })));
   }));
@@ -211,7 +224,18 @@ export function registerDiscoveryRoutes(app: Express) {
     const rows = await getOrganizerEvents(userId, !canSeeDrafts);
     // The organizer panel also lists the events its owner helps to run (?team=1).
     if (req.query.team === '1' && req.dbUser?.id === userId && req.dbUser.role !== 'USER') rows.push(...await getCoOrganizedEvents(userId));
-    res.json({ data: await formatEvents(rows) });
+    const data = await formatEvents(rows);
+    if (!canSeeDrafts || !rows.length) return res.json({ data });
+    // How many people are coming, for the panel's list.
+    const ids = rows.map(e => e.id);
+    const [sold, joined] = await Promise.all([
+      db.select({ id: tickets.eventId, n: sql<number>`count(*)::int` }).from(tickets)
+        .where(and(inArray(tickets.eventId, ids), inArray(tickets.status, ['ACTIVE', 'USED']))).groupBy(tickets.eventId),
+      db.select({ id: interactions.eventId, n: sql<number>`count(*)::int` }).from(interactions)
+        .where(and(inArray(interactions.eventId, ids), eq(interactions.type, 'RSVP'))).groupBy(interactions.eventId),
+    ]);
+    const count = (list: { id: number; n: number }[], id: number) => Number(list.find(x => x.id === id)?.n || 0);
+    res.json({ data: data.map(e => ({ ...e, ticketCount: count(sold, e.id), rsvpCount: count(joined, e.id) })) });
   }));
 
   app.get('/api/organizer/events/:id/stats', requireAuth, asyncRoute(async (req: AuthRequest, res) => {
@@ -224,7 +248,7 @@ export function registerDiscoveryRoutes(app: Express) {
     const counts = await db.select({ type: interactions.type, count: sql<number>`count(*)::int` })
       .from(interactions).where(eq(interactions.eventId, eventId)).groupBy(interactions.type);
     const countOf = (t: string) => Number(counts.find(c => c.type === t)?.count || 0);
-    const ticketRows = await db.select({ status: tickets.status, count: sql<number>`count(*)::int`, revenue: sql<number>`coalesce(sum(${tickets.amount}), 0)::int` })
+    const ticketRows = await db.select({ status: tickets.status, count: sql<number>`count(*)::int`, revenue: sql<number>`coalesce(sum(${tickets.amount}), 0)::float8` })
       .from(tickets).where(eq(tickets.eventId, eventId)).groupBy(tickets.status);
     const issued = ticketRows.filter(r => r.status === 'ACTIVE' || r.status === 'USED');
     res.json({

@@ -10,8 +10,9 @@ import { notify } from '../../lib/notifications.ts';
 import { savePrivateFile, sendPrivateFile, PRIVATE_NAME } from '../../lib/storage.ts';
 import { isValidNationalId, isValidCompanyId, isValidSheba, normalizeDigits } from '../../lib/iranIds.ts';
 import { stripImageMetadata } from '../../lib/imageMetadata.ts';
-import { jalaliToGregorian } from '../eventExtractor.ts';
+import { isJalaliDate, jalaliToGregorian } from '../eventExtractor.ts';
 import { maskMobile } from '../../lib/phone.ts';
+import { documentsIn, recordUpload, removeDocuments, uploadRefusal } from '../uploads.ts';
 
 // Organizer identity verification (KYC). Selling paid tickets requires a verified organizer.
 // Documents are private files: only their owner and admins can open them.
@@ -41,9 +42,9 @@ const text = (v: unknown, max = 120) => (typeof v === 'string' ? v.trim().slice(
 function ageFromJalali(value: string): number | null {
   const m = normalizeDigits(value).replace(/-/g, '/').match(/^(1[34]\d{2})\/(\d{1,2})\/(\d{1,2})$/);
   if (!m) return null;
+  if (!isJalaliDate(Number(m[1]), Number(m[2]), Number(m[3]))) return null;
   const [y, mo, d] = jalaliToGregorian(Number(m[1]), Number(m[2]), Number(m[3]));
   const born = new Date(Date.UTC(y, mo - 1, d));
-  if (isNaN(born.getTime()) || Number(m[2]) > 12 || Number(m[3]) > 31) return null;
   return (Date.now() - born.getTime()) / (365.2425 * 86400_000);
 }
 
@@ -110,8 +111,11 @@ export function registerKycRoutes(app: Express) {
       try {
         const clean = file.mimetype === 'application/pdf' ? file.buffer : stripImageMetadata(file.buffer, file.mimetype);
         if (!clean) return res.status(400).json({ error: 'این تصویر خراب است؛ تصویر دیگری انتخاب کنید.' });
+        const refusal = await uploadRefusal(req.dbUser!, clean.length);
+        if (refusal) return res.status(429).json({ error: refusal });
         const name = `${req.dbUser!.id}-${crypto.randomUUID()}${DOC_TYPES[file.mimetype]}`;
         await savePrivateFile(name, clean, file.mimetype);
+        await recordUpload(name, req.dbUser!.id, clean.length, true);
         res.status(201).json({ data: { name } });
       } catch (e) {
         console.error('kyc upload failed:', e);
@@ -141,11 +145,19 @@ export function registerKycRoutes(app: Express) {
       inArray(users.kycStatus, ['PENDING', 'VERIFIED']), ne(users.id, me.id),
       sql`${users.kycData}->>${idField} = ${result.data[idField]}`,
     )).limit(1);
-    if (dup) return res.status(409).json({ error: 'این کد ملی/شناسه قبلاً برای حساب دیگری ثبت شده است. با پشتیبانی تماس بگیرید.' });
+    const taken = () => res.status(409).json({ error: 'این کد ملی/شناسه قبلاً برای حساب دیگری ثبت شده است. با پشتیبانی تماس بگیرید.' });
+    if (dup) return taken();
 
     const [u] = await db.update(users).set({
       kycStatus: 'PENDING', kycType: result.type, kycData: result.data, kycNote: null, kycSubmittedAt: new Date(),
-    }).where(eq(users.id, me.id)).returning();
+    }).where(eq(users.id, me.id)).returning().catch((err: any) => {
+      // Two accounts sent the same identity at the same moment; the database lets one through.
+      if ((err?.code ?? err?.cause?.code) === '23505') return [];
+      throw err;
+    });
+    if (!u) return taken();
+    // Documents of an earlier, rejected submission are not needed any more.
+    removeDocuments(me.id, documentsIn(result.data).map(String), documentsIn(me.kycData)).catch(err => console.error('old identity documents were not removed:', err?.message));
     const admins = await db.select({ id: users.id }).from(users).where(eq(users.role, 'ADMIN'));
     for (const a of admins) {
       notify(a.id, { type: 'KYC', title: 'مدارک احراز هویت جدید', body: `${me.name} مدارک احراز هویت برگزارکننده را فرستاده است.`, url: '/admin' }).catch(() => {});

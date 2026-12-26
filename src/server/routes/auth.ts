@@ -10,7 +10,8 @@ import { sendVerificationCode, smsProvider, SmsError } from '../../lib/sms.ts';
 import { createSession, destroySession, destroyAllSessions } from '../session.ts';
 import { announceInviteReward, createUserWithInvite, grantInviteReward, selfView } from '../accounts.ts';
 import { OTP_SECRET, phoneLoginEnabled, signupMethods } from '../signup.ts';
-import { signInMethod } from '../credentials.ts';
+import { checkOwnPassword, signInMethod } from '../credentials.ts';
+import { notify } from '../../lib/notifications.ts';
 
 // Phone number + SMS code sign-in.
 //
@@ -39,7 +40,8 @@ export async function signIn(req: Request, res: Response, user: typeof users.$in
 const otpRequestLimiter = createRateLimiter('otp-request', 10, 10 * 60_000);
 const otpVerifyLimiter = createRateLimiter('otp-verify', 30, 10 * 60_000);
 
-type Purpose = 'LOGIN' | 'LINK';
+/** LINK proves a new number; CHANGE proves the number the account has now, before it is replaced. */
+type Purpose = 'LOGIN' | 'LINK' | 'CHANGE';
 
 function hashCode(purpose: Purpose, phone: string, code: string) {
   return crypto.createHmac('sha256', OTP_SECRET).update(`${purpose}:${phone}:${code}`).digest('hex');
@@ -110,14 +112,15 @@ export function registerAuthRoutes(app: Express) {
 
   app.post('/api/auth/otp/request', otpRequestLimiter, asyncRoute(async (req: AuthRequest, res) => {
     if (!phoneLoginEnabled) return res.status(503).json({ error: 'ورود با شماره موبایل در حال حاضر فعال نیست.' });
-    const phone = normalizeIranMobile(req.body?.phone);
-    if (!phone) return res.status(400).json({ error: 'شماره موبایل معتبر نیست. نمونه: ۰۹۱۲۳۴۵۶۷۸۹' });
-    const purpose: Purpose = req.body?.purpose === 'LINK' ? 'LINK' : 'LOGIN';
+    const purpose: Purpose = ['LINK', 'CHANGE'].includes(req.body?.purpose) ? req.body.purpose : 'LOGIN';
+    if (purpose !== 'LOGIN' && !req.dbUser) return notSignedIn(req, res);
+    // The current number comes from the account, not from the request.
+    const phone = purpose === 'CHANGE' ? req.dbUser!.phone : normalizeIranMobile(req.body?.phone);
+    if (!phone) return res.status(400).json({ error: purpose === 'CHANGE' ? 'حساب شما شماره‌ای ندارد.' : 'شماره موبایل معتبر نیست. نمونه: ۰۹۱۲۳۴۵۶۷۸۹' });
 
     if (purpose === 'LINK') {
-      if (!req.dbUser) return notSignedIn(req, res);
       const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.phone, phone));
-      if (owner && owner.id !== req.dbUser.id) {
+      if (owner && owner.id !== req.dbUser!.id) {
         return res.status(409).json({ error: 'این شماره به حساب دیگری متصل است. برای ادغام حساب‌ها با پشتیبانی تماس بگیرید.' });
       }
     }
@@ -177,7 +180,7 @@ export function registerAuthRoutes(app: Express) {
         return res.status(403).json({ error: 'با این شماره حسابی وجود ندارد و ثبت‌نام با شماره موبایل بسته است. از روش دیگری ثبت‌نام کنید.', code: 'SIGNUP_CLOSED' });
       }
       const name = typeof req.body?.name === 'string' && req.body.name.trim() ? req.body.name.trim() : `کاربر ${maskMobile(phone)}`;
-      ({ user, created } = await createUserWithInvite({ uid: `phone:${phone}`, phone, name }, req.body?.inviteCode, { conflictTarget: 'phone', rewardKey: rewardKey(phone) }));
+      ({ user, created } = await createUserWithInvite({ uid: `acct:${crypto.randomUUID()}`, phone, name }, req.body?.inviteCode, { conflictTarget: 'phone', rewardKey: rewardKey(phone) }));
     }
 
     if (!(await signIn(req, res, user))) return;
@@ -190,6 +193,21 @@ export function registerAuthRoutes(app: Express) {
     const phone = normalizeIranMobile(req.body?.phone);
     const code = readCode(req.body?.code);
     if (!phone || !code) return res.status(400).json({ error: 'شماره یا کد وارد شده معتبر نیست.' });
+    const me = req.dbUser!;
+    const replacing = Boolean(me.phone && me.phone !== phone);
+    // Whoever holds an unlocked phone or an open browser must not be able to move the account to
+    // their own number: replacing one needs the password, or a code sent to the current number.
+    if (replacing) {
+      if (await signInMethod(me.id)) {
+        const password = typeof req.body?.password === 'string' ? req.body.password.slice(0, 200) : '';
+        if (!(await checkOwnPassword(me.id, password))) return res.status(400).json({ error: 'رمز عبور درست نیست.', code: 'PASSWORD_REQUIRED' });
+      } else {
+        const oldCode = readCode(req.body?.oldCode);
+        if (!oldCode) return res.status(400).json({ error: 'کدی که به شماره فعلی شما فرستاده شده لازم است.', code: 'OLD_CODE_REQUIRED' });
+        const old = await consumeCode('CHANGE', me.phone!, oldCode);
+        if (old.ok === false) return res.status(old.status).json({ error: `شماره فعلی: ${old.error}`, code: 'OLD_CODE_REQUIRED' });
+      }
+    }
     const check = await consumeCode('LINK', phone, code);
     if (check.ok === false) return res.status(check.status).json({ error: check.error });
     const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.phone, phone));
@@ -204,7 +222,11 @@ export function registerAuthRoutes(app: Express) {
       return { user, inviter };
     });
     if (inviter) announceInviteReward(inviter, user.name);
-    res.json({ data: selfView(user), message: 'شماره موبایل به حساب شما متصل شد.' });
+    if (replacing) {
+      await destroyAllSessions(user.id, req.sessionId);
+      notify(user.id, { type: 'ACCOUNT', title: 'شماره موبایل حساب عوض شد', body: `شماره جدید: ${maskMobile(phone)}. اگر کار شما نبوده، زود با پشتیبانی تماس بگیرید.`, url: '/support' }).catch(() => {});
+    }
+    res.json({ data: selfView(user), message: replacing ? 'شماره موبایل عوض شد و دستگاه‌های دیگر خارج شدند.' : 'شماره موبایل به حساب شما متصل شد.' });
   }));
 
   // Automated tests only: signs in as a throwaway account identified by e-mail, without SMS.

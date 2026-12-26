@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Choice, SlideGroup } from '../components/Slide';
 import { AnimatePresence, motion } from 'motion/react';
+import { useEscape } from './useEscape';
 import { AlertTriangle, HelpCircle, X } from 'lucide-react';
 
 // In-app replacements for window.alert / confirm / prompt: styled, RTL, keyboard friendly,
@@ -19,6 +20,9 @@ interface PromptOptions extends ConfirmOptions {
   defaultValue?: string;
   multiline?: boolean;
   minLength?: number;
+  type?: 'text' | 'password';
+  inputMode?: 'tel' | 'numeric';
+  autoComplete?: string;
   /** Quick choices shown as chips (e.g. report reasons). */
   choices?: string[];
 }
@@ -61,14 +65,17 @@ export function DialogHost() {
     }
   }, [current]);
 
+  useEscape(Boolean(current), () => close(false));
+
   // Closing fades out (AnimatePresence keeps the last dialog on screen while it fades).
   if (!current) return <AnimatePresence />;
 
-  const close = (result: boolean) => {
+  function close(result: boolean) {
+    if (!current) return;
     if (current.kind === 'confirm') current.resolve(result);
-    else current.resolve(result ? value.trim() : null);
+    else current.resolve(result ? (current.opts.type === 'password' ? value : value.trim()) : null);
     setQueue(q => q.slice(1));
-  };
+  }
 
   const minLength = current.kind === 'prompt' ? current.opts.minLength ?? 1 : 0;
   const canSubmit = current.kind === 'confirm' || value.trim().length >= minLength;
@@ -82,7 +89,6 @@ export function DialogHost() {
       transition={{ duration: 0.18 }}
       className="fixed inset-0 z-[300] bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={() => close(false)}
-      onKeyDown={(e) => { if (e.key === 'Escape') close(false); }}
       role="dialog"
       aria-modal="true"
       dir="rtl"
@@ -134,6 +140,10 @@ export function DialogHost() {
             ) : (
               <input
                 ref={inputRef}
+                type={current.opts.type || 'text'}
+                inputMode={current.opts.inputMode}
+                autoComplete={current.opts.autoComplete}
+                dir={current.opts.type || current.opts.inputMode ? 'ltr' : undefined}
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
                 placeholder={current.opts.placeholder}

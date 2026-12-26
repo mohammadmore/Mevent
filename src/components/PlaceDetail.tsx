@@ -1,10 +1,11 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import ScrollRow from './ScrollRow';
-import { placeTypeLabel, hoursLabel, eventTimeLabel } from '../lib/format';
+import { placeTypeLabel, hoursLabel, eventTimeLabel, pNum } from '../lib/format';
 import { api, showToast } from '../lib/apiClient';
 import { ArrowRight, MapPin, Map, Clock, Calendar, CheckCircle, X, Navigation, Compass, Camera, Share2, Flag } from 'lucide-react';
 import { promptDialog } from '../lib/dialog';
 import { absoluteUrl } from '../lib/router';
+import { useEscape } from '../lib/useEscape';
 import { useAppData } from '../lib/appData';
 import { REPORT_REASONS } from './EventDetail';
 import { Event } from '../types';
@@ -58,6 +59,9 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
       .catch(console.error);
 
   }, [place.id]);
+
+  useEscape(isMapModalOpen, () => setIsMapModalOpen(false));
+  useEscape(isImageModalOpen, () => setIsImageModalOpen(false));
 
   const p = {
     ...place,
@@ -151,14 +155,15 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
             </h3>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {p.galleryUrls.map((url: string, i: number) => (
-                <div key={i} onClick={() => { setActiveModalImage(url); setIsImageModalOpen(true); }} className="rounded-xl overflow-hidden aspect-[4/3] bg-teal-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 relative group cursor-pointer">
+                <button type="button" key={i} aria-label={`بزرگ‌نمایی تصویر ${pNum(i + 1)}`} onClick={() => { setActiveModalImage(url); setIsImageModalOpen(true); }} className="rounded-xl overflow-hidden aspect-[4/3] bg-teal-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 relative group cursor-pointer">
                   <img 
                     src={url} 
-                    alt={`تصویر گالری ${i + 1}`}
+                    alt={`تصویر گالری ${pNum(i + 1)}`}
+                    loading="lazy"
                     className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
                   />
                   <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors duration-300"></div>
-                </div>
+                </button>
               ))}
             </div>
           </div>
@@ -171,7 +176,7 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
             </h3>
             <ScrollRow className="flex overflow-x-auto gap-4 pb-4 snap-x">
               {p.events.map((ev: Event) => (
-                <div key={ev.id} onClick={() => onEventClick(ev)} className="min-w-[200px] sm:min-w-[240px] glass border rounded-2xl overflow-hidden snap-start cursor-pointer group hover:border-teal-500 transition-colors">
+                <button type="button" key={ev.id} onClick={() => onEventClick(ev)} className="text-right min-w-[200px] sm:min-w-[240px] glass border rounded-2xl overflow-hidden snap-start cursor-pointer group hover:border-teal-500 transition-colors">
                   {ev.imageUrl ? (
                     <img loading="lazy" src={ev.imageUrl} alt={ev.title} className="w-full h-32 object-cover group-hover:scale-105 transition-transform duration-500" />
                   ) : (
@@ -183,7 +188,7 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
                     <h4 className="font-bold text-gray-800 dark:text-gray-100 line-clamp-1">{ev.title}</h4>
                     <p className="text-sm text-gray-600 dark:text-gray-400 mt-1 line-clamp-1">{eventTimeLabel(ev as any)}</p>
                   </div>
-                </div>
+                </button>
               ))}
             </ScrollRow>
           </div>
@@ -196,7 +201,7 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
             </h3>
             <ScrollRow className="flex overflow-x-auto gap-4 pb-4 snap-x">
               {nearbyEvents.map((ev: Event) => (
-                <div key={ev.id} onClick={() => onEventClick(ev)} className="min-w-[200px] sm:min-w-[240px] glass border rounded-2xl overflow-hidden snap-start cursor-pointer group hover:border-teal-500 transition-colors">
+                <button type="button" key={ev.id} onClick={() => onEventClick(ev)} className="text-right min-w-[200px] sm:min-w-[240px] glass border rounded-2xl overflow-hidden snap-start cursor-pointer group hover:border-teal-500 transition-colors">
                   {ev.imageUrl ? (
                     <img loading="lazy" src={ev.imageUrl} alt={ev.title} className="w-full h-32 object-cover group-hover:scale-105 transition-transform duration-500" />
                   ) : (
@@ -208,7 +213,7 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
                     <h4 className="font-bold text-gray-800 dark:text-gray-100 line-clamp-1">{ev.title}</h4>
                     <p className="text-sm text-gray-600 dark:text-gray-400 mt-1 line-clamp-1">{eventTimeLabel(ev as any)}</p>
                   </div>
-                </div>
+                </button>
               ))}
             </ScrollRow>
           </div>
@@ -221,10 +226,11 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
             </h3>
             <ScrollRow className="flex overflow-x-auto gap-4 pb-4 snap-x">
               {nearbyPlaces.map((np: any) => (
-                <div 
+                <button
+                  type="button"
                   key={np.id} 
                   onClick={() => onPlaceClick?.(np)}
-                  className="min-w-[200px] glass border rounded-2xl overflow-hidden snap-start cursor-pointer group hover:border-teal-500 dark:hover:border-[#A78BFA] transition-colors"
+                  className="text-right min-w-[200px] glass border rounded-2xl overflow-hidden snap-start cursor-pointer group hover:border-teal-500 dark:hover:border-[#A78BFA] transition-colors"
                 >
                   {np.imageUrl ? (
                     <img loading="lazy" src={np.imageUrl} alt={np.name} className="w-full h-24 object-cover group-hover:scale-105 transition-transform duration-500" />
@@ -237,7 +243,7 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
                     <h4 className="font-bold text-gray-800 dark:text-gray-100 text-sm truncate group-hover:text-teal-600 dark:group-hover:text-[#C4B5FD] transition-colors">{np.name}</h4>
                     <p className="text-xs text-gray-500 mt-1 truncate">{placeTypeLabel(np.type)}</p>
                   </div>
-                </div>
+                </button>
               ))}
             </ScrollRow>
           </div>
@@ -246,8 +252,8 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
 
       {/* Map Modal for Place */}
       {isMapModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[110] flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="glass-strong rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl border flex flex-col max-h-[90vh]">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[110] flex items-center justify-center p-4 animate-in fade-in duration-200" onClick={() => setIsMapModalOpen(false)}>
+          <div onClick={(e) => e.stopPropagation()} className="glass-strong rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl border flex flex-col max-h-[90vh]">
             <div className="flex items-center justify-between p-4 border-b border-gray-100 dark:border-white/10">
               <div className="flex items-center gap-2">
                 <MapPin className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" />
@@ -255,6 +261,7 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
               </div>
               <button 
                 onClick={() => setIsMapModalOpen(false)}
+                aria-label="بستن نقشه"
                 className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 dark:text-gray-400 transition-colors"
               >
                 <X className="w-5 h-5" />
@@ -283,6 +290,7 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
         <div className="fixed inset-0 z-[110] flex flex-col items-center justify-center p-4 bg-black/90 backdrop-blur-sm" onClick={() => setIsImageModalOpen(false)}>
           <button 
             onClick={() => setIsImageModalOpen(false)}
+            aria-label="بستن تصویر"
             className="absolute top-4 left-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors z-10"
           >
             <X className="w-6 h-6" />
@@ -302,15 +310,15 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
           {/* Thumbnails */}
           <div className="h-20 w-full mt-4 flex justify-center gap-2 overflow-x-auto shrink-0 pb-2" onClick={(e) => e.stopPropagation()}>
             {[p.imageUrl, ...(p.galleryUrls || [])].filter(Boolean).map((url, idx) => (
+              <button type="button" key={idx} aria-label={`تصویر ${pNum(idx + 1)}`} onClick={() => setActiveModalImage(url)} className="h-full shrink-0">
               <img 
-                key={idx}
                 src={url}
-                alt={`thumbnail ${idx}`}
-                onClick={() => setActiveModalImage(url)}
+                alt=""
                 className={`h-full w-auto aspect-square object-cover rounded-md cursor-pointer border-2 transition-all ${
                   (activeModalImage || p.imageUrl) === url ? 'border-teal-500 scale-105 opacity-100' : 'border-transparent opacity-50 hover:opacity-100'
                 }`}
               />
+              </button>
             ))}
           </div>
         </div>

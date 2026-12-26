@@ -7,7 +7,7 @@ import { api, showToast } from '../lib/apiClient';
 import { confirmDialog, promptDialog } from '../lib/dialog';
 import { navigate, useLocation } from '../lib/router';
 import { EventCard } from '../components/EventCard';
-import { eventTimeLabel, formatToman, pNum } from '../lib/format';
+import { eventTimeLabel, formatMoney, pNum } from '../lib/format';
 
 interface TicketRow {
   tickets: { id: number; code: string; status: 'ACTIVE' | 'USED' | 'CANCELLED' | 'PENDING_PAYMENT'; amount: number; holderLabel?: string; usedAt?: string };
@@ -19,6 +19,21 @@ interface TicketRow {
 }
 
 const STATUS_LABEL: Record<string, string> = { ACTIVE: 'معتبر', USED: 'استفاده شده', CANCELLED: 'لغو شده', PENDING_PAYMENT: 'در انتظار پرداخت' };
+
+/** What the return from the payment gateway means. */
+const PAYMENT_RESULT: Record<string, { tone: 'ok' | 'wait' | 'bad'; text: string }> = {
+  success: { tone: 'ok', text: 'پرداخت موفق بود؛ بلیت شما در پایین این صفحه است.' },
+  failed: { tone: 'bad', text: 'پرداخت انجام نشد. اگر مبلغی از حسابتان کم شده، بانک حداکثر تا ۷۲ ساعت آن را برمی‌گرداند. می‌توانید دوباره تلاش کنید.' },
+  pending: { tone: 'wait', text: 'هنوز از درگاه پاسخ قطعی نگرفته‌ایم. جای شما نگه داشته شده است و نتیجه تا چند دقیقه دیگر همین‌جا و در اعلان‌ها دیده می‌شود؛ دوباره پرداخت نکنید.' },
+  late: { tone: 'bad', text: 'مهلت این خرید تمام شده بود و بلیتی صادر نشد. اگر مبلغی از حسابتان کم شده، برمی‌گردد. می‌توانید دوباره خرید کنید.' },
+  refund: { tone: 'wait', text: 'پرداخت شما دیر رسید و جا یا رویداد دیگر در دسترس نبود. کل مبلغ در صف بازپرداخت است.' },
+  unknown: { tone: 'bad', text: 'این پرداخت پیدا نشد. اگر مبلغی از حسابتان کم شده، از بخش پشتیبانی پیگیری کنید.' },
+};
+const TONE = {
+  ok: 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-200',
+  wait: 'bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-500/10 dark:border-amber-500/30 dark:text-amber-200',
+  bad: 'bg-red-50 border-red-200 text-red-900 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-200',
+};
 
 function TicketQr({ code }: { code: string }) {
   const [src, setSrc] = useState('');
@@ -37,6 +52,7 @@ export function TicketsScreen() {
   const [offline, setOffline] = useState(false);
   const [transfers, setTransfers] = useState<{ incoming: any[]; outgoing: any[] }>({ incoming: [], outgoing: [] });
   const payment = query.get('payment');
+  const result = payment ? PAYMENT_RESULT[payment] || PAYMENT_RESULT.unknown : null;
 
   const load = () => {
     if (!dbUserId) return;
@@ -73,8 +89,7 @@ export function TicketsScreen() {
   useEffect(() => { load(); refreshLists(); }, [dbUserId]);
 
   useEffect(() => {
-    if (payment === 'success') { showToast('پرداخت موفق بود و بلیت شما صادر شد.', 'success'); refreshProfile(); }
-    if (payment === 'failed') showToast('پرداخت انجام نشد. مبلغی از حساب شما کسر نشده یا ظرف ۷۲ ساعت برمی‌گردد.', 'error');
+    if (payment === 'success') refreshProfile();
   }, [payment]);
 
   const cancel = async (row: TicketRow) => {
@@ -82,7 +97,7 @@ export function TicketsScreen() {
     const ok = await confirmDialog({
       title: 'لغو بلیت',
       message: paid
-        ? `بلیت «${row.events.title}» لغو و مبلغ ${formatToman(row.tickets.amount)} بازپرداخت می‌شود. این کار برگشت‌پذیر نیست.`
+        ? `بلیت «${row.events.title}» لغو و مبلغ ${formatMoney(row.tickets.amount, row.events.currency)} بازپرداخت می‌شود. این کار برگشت‌پذیر نیست.`
         : `بلیت «${row.events.title}» لغو شود؟`,
       confirmText: 'لغو بلیت',
       danger: true,
@@ -102,10 +117,10 @@ export function TicketsScreen() {
 
   return (
     <div className="space-y-10">
-      {payment && (
-        <div className={`rounded-2xl p-4 border flex items-center gap-3 ${payment === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-200' : 'bg-red-50 border-red-200 text-red-900 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-200'}`}>
-          {payment === 'success' ? <CheckCircle className="w-6 h-6" /> : <XCircle className="w-6 h-6" />}
-          <span className="font-bold text-sm flex-1">{payment === 'success' ? 'پرداخت موفق بود؛ بلیت شما در پایین این صفحه است.' : 'پرداخت ناموفق بود. می‌توانید دوباره تلاش کنید.'}</span>
+      {result && (
+        <div role="status" className={`rounded-2xl p-4 border flex items-center gap-3 ${TONE[result.tone]}`}>
+          {result.tone === 'ok' ? <CheckCircle className="w-6 h-6 shrink-0" /> : result.tone === 'wait' ? <Clock className="w-6 h-6 shrink-0" /> : <XCircle className="w-6 h-6 shrink-0" />}
+          <span className="font-bold text-sm flex-1">{result.text}</span>
           <button onClick={() => navigate('/tickets', { replace: true })} className="text-xs underline">بستن</button>
         </div>
       )}
@@ -141,7 +156,7 @@ export function TicketsScreen() {
             {active.map(row => (
               <div key={row.tickets.id} className="bg-teal-600/10 dark:bg-[#8B5CF6]/10 rounded-2xl border border-teal-600/20 dark:border-[#8B5CF6]/20 p-4 flex gap-4">
                 {row.tickets.status === 'ACTIVE' ? <TicketQr code={row.tickets.code} /> : (
-                  <div className="w-32 h-32 rounded-lg bg-white/60 dark:bg-white/5 flex flex-col items-center justify-center text-xs text-gray-600 gap-2"><Clock className="w-6 h-6" /> در انتظار پرداخت</div>
+                  <div className="w-32 h-32 rounded-lg bg-white/60 dark:bg-white/5 flex flex-col items-center justify-center text-xs text-gray-600 gap-2"><Clock className="w-6 h-6" /> {row.order?.status === 'VERIFYING' ? 'در حال بررسی پرداخت' : 'در انتظار پرداخت'}</div>
                 )}
                 <div className="flex-1 min-w-0">
                   <button onClick={() => navigate(`/events/${row.events.id}`)} className="font-bold text-[#4C1D95] dark:text-gray-100 mb-1 text-right hover:underline">{row.events.title}</button>
@@ -150,7 +165,7 @@ export function TicketsScreen() {
                     <p className="text-xs text-amber-700 dark:text-amber-300 mb-2">زمان رویداد تغییر کرده است؛ تا پیش از زمان جدید می‌توانید بلیت را با بازپرداخت کامل لغو کنید.</p>
                   )}
                   <p className="text-xs font-mono tracking-widest bg-white dark:bg-black/30 rounded-lg px-2 py-1 inline-block mb-2" dir="ltr">{row.tickets.code}</p>
-                  <p className="text-xs text-gray-600 dark:text-gray-400">{row.tickets.holderLabel || 'بلیت'} • {STATUS_LABEL[row.tickets.status]} • {row.tickets.amount ? formatToman(row.tickets.amount) : 'رایگان'}</p>
+                  <p className="text-xs text-gray-600 dark:text-gray-400">{row.tickets.holderLabel || 'بلیت'} • {row.order?.status === 'VERIFYING' && row.tickets.status === 'PENDING_PAYMENT' ? 'در حال بررسی پرداخت' : STATUS_LABEL[row.tickets.status]} • {row.tickets.amount ? formatMoney(row.tickets.amount, row.events.currency) : 'رایگان'}</p>
                   {(() => {
                     const pending = transfers.outgoing.find(t => t.ticketId === row.tickets.id);
                     if (pending) return (

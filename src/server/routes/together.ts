@@ -203,7 +203,7 @@ export function registerTogetherRoutes(app: Express) {
 
     const posts = (await db.select({ post: companionPosts, user: PERSON }).from(companionPosts)
       .innerJoin(users, eq(companionPosts.userId, users.id))
-      .where(and(eq(companionPosts.eventId, event.id), eq(companionPosts.status, 'OPEN')))
+      .where(and(eq(companionPosts.eventId, event.id), eq(companionPosts.status, 'OPEN'), sql`${users.blockedAt} IS NULL`))
       .orderBy(desc(companionPosts.createdAt)).limit(100))
       .filter(p => !blocked.has(p.user.id));
     const open = upcoming(event);
@@ -382,17 +382,23 @@ export function registerTogetherRoutes(app: Express) {
     const match = requestId ? await loadMatch(requestId, me) : null;
     if (!match || !['ACCEPTED', 'CANCELLED'].includes(match.request.status)) return res.status(404).json({ error: 'گفتگو یافت نشد.' });
     const [other] = await db.select(PERSON).from(users).where(eq(users.id, match.otherId));
-    const after = id(req.query.after) || 0;
-    const messages = await db.select().from(companionMessages)
-      .where(and(eq(companionMessages.requestId, match.request.id), sql`${companionMessages.id} > ${after}`))
-      .orderBy(companionMessages.id).limit(300);
+    // New messages after one (polling), a page before one (scrolling back), or the latest ones.
+    const after = id(req.query.after), before = id(req.query.before);
+    const PAGE = 200;
+    const where = and(eq(companionMessages.requestId, match.request.id),
+      after ? sql`${companionMessages.id} > ${after}` : before ? sql`${companionMessages.id} < ${before}` : undefined);
+    const page = after
+      ? await db.select().from(companionMessages).where(where).orderBy(companionMessages.id).limit(PAGE)
+      : (await db.select().from(companionMessages).where(where).orderBy(desc(companionMessages.id)).limit(PAGE + 1)).reverse();
+    const hasOlder = !after && page.length > PAGE;
+    const messages = hasOlder ? page.slice(1) : page;
     const friend = await friendshipBetween(me, match.otherId);
     res.setHeader('Cache-Control', 'private, no-store');
     res.json({
       data: {
         id: match.request.id, open: match.request.status === 'ACCEPTED' && !(await isBlocked(me, match.otherId)),
         event: { id: match.event.id, title: match.event.title, startTime: match.event.startTime, address: match.event.address, city: match.event.city },
-        other: { id: other.id, name: first(other.name), city: other.city }, isFriend: friend?.status === 'ACCEPTED',
+        other: { id: other.id, name: first(other.name), city: other.city }, isFriend: friend?.status === 'ACCEPTED', hasOlder,
         messages: messages.map(m => ({ id: m.id, body: m.body, mine: m.authorId === me, createdAt: m.createdAt })),
       },
     });

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { tehranParts, tehranWeekendRange } from '../lib/time';
 import { ChevronRight, ChevronLeft, Calendar as CalendarIcon, Clock, Check } from 'lucide-react';
 
 
@@ -58,6 +59,13 @@ export const PERSIAN_MONTHS = [
 
 export const WEEKDAYS = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
 
+/** The day `days` after a calendar day, whatever the device's time zone. */
+function addDaysIso(gy: number, gm: number, gd: number, days: number): string {
+  return new Date(Date.UTC(gy, gm - 1, gd + days)).toISOString().slice(0, 10);
+}
+
+const toUtc = ([gy, gm, gd]: [number, number, number]): [number, number, number] => [gy, gm - 1, gd];
+
 function formatIso(gy: number, gm: number, gd: number): string {
   const m = gm < 10 ? `0${gm}` : `${gm}`;
   const d = gd < 10 ? `0${gd}` : `${gd}`;
@@ -91,12 +99,8 @@ export default function JalaliCalendarPicker({
   endDateIso,
   onChangeRange
 }: JalaliCalendarPickerProps) {
-  const today = new Date();
-  const [todayJy, todayJm, todayJd] = gregorianToJalali(
-    today.getFullYear(),
-    today.getMonth() + 1,
-    today.getDate()
-  );
+  const today = tehranParts(new Date());
+  const [todayJy, todayJm, todayJd] = gregorianToJalali(today.year, today.month, today.day);
 
   const [viewJy, setViewJy] = useState<number>(todayJy);
   const [viewJm, setViewJm] = useState<number>(todayJm);
@@ -107,9 +111,9 @@ export default function JalaliCalendarPicker({
   const daysInMonth = (jy: number, jm: number): number => {
     if (jm <= 6) return 31;
     if (jm <= 11) return 30;
-    // Check leap year for Jalali
-    const isLeap = ((jy - (jy > 0 ? 474 : 473)) % 2820 + 474 + 38) * 682 % 2810 < 682;
-    return isLeap ? 30 : 29;
+    // Esfand has 30 days when the next year starts 30 days after its first.
+    const start = Date.UTC(...toUtc(jalaliToGregorian(jy, 12, 1)));
+    return Math.round((Date.UTC(...toUtc(jalaliToGregorian(jy + 1, 1, 1))) - start) / 86400000);
   };
 
   const handlePrevMonth = () => {
@@ -133,8 +137,7 @@ export default function JalaliCalendarPicker({
   // Get first day of current Jalali month day-of-week index (0 = Saturday)
   const getFirstDayOfWeek = (jy: number, jm: number): number => {
     const [gy, gm, gd] = jalaliToGregorian(jy, jm, 1);
-    const date = new Date(gy, gm - 1, gd);
-    const jsDay = date.getDay(); // 0 = Sunday
+    const jsDay = new Date(Date.UTC(gy, gm - 1, gd)).getUTCDay(); // 0 = Sunday
     return (jsDay + 1) % 7; // Convert to Saturday = 0
   };
 
@@ -147,12 +150,7 @@ export default function JalaliCalendarPicker({
 
     if (selectionStep === 'start' || !startDateIso) {
       // Pick start date, reset end date to same day or 3 days later by default
-      const endDateLater = new Date(gy, gm - 1, gd + 3);
-      const endIso = formatIso(
-        endDateLater.getFullYear(),
-        endDateLater.getMonth() + 1,
-        endDateLater.getDate()
-      );
+      const endIso = addDaysIso(gy, gm, gd, 3);
       onChangeRange(selectedIso, endIso);
       setSelectionStep('end');
     } else {
@@ -186,14 +184,16 @@ export default function JalaliCalendarPicker({
 
   // Quick preset buttons
   const applyPreset = (daysCount: number) => {
-    const now = new Date();
-    const future = new Date();
-    future.setDate(now.getDate() + daysCount);
+    onChangeRange(formatIso(today.year, today.month, today.day), addDaysIso(today.year, today.month, today.day, daysCount));
+    setSelectionStep('start');
+  };
 
-    const startIso = formatIso(now.getFullYear(), now.getMonth() + 1, now.getDate());
-    const endIso = formatIso(future.getFullYear(), future.getMonth() + 1, future.getDate());
-
-    onChangeRange(startIso, endIso);
+  /** The coming Thursday and Friday (today and tomorrow, or just today, when it is already the weekend). */
+  const applyWeekend = () => {
+    const thursday = tehranParts(tehranWeekendRange()[0]);
+    const todayIso = formatIso(today.year, today.month, today.day);
+    const startIso = formatIso(thursday.year, thursday.month, thursday.day);
+    onChangeRange(startIso < todayIso ? todayIso : startIso, addDaysIso(thursday.year, thursday.month, thursday.day, 1));
     setSelectionStep('start');
   };
 
@@ -232,10 +232,10 @@ export default function JalaliCalendarPicker({
         <div className="flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
-            onClick={() => applyPreset(2)}
+            onClick={applyWeekend}
             className="text-xs px-3 min-h-[40px] rounded-lg glass-soft hover:bg-gray-200 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 font-medium transition-colors"
           >
-            آخر هفته (۲ روز)
+            آخر هفته
           </button>
           <button
             type="button"
@@ -258,9 +258,9 @@ export default function JalaliCalendarPicker({
       <div className="flex items-center justify-between px-2">
         <button
           type="button"
-          onClick={handleNextMonth}
+          onClick={handlePrevMonth}
           className="p-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 transition-colors"
-          title="ماه بعدی"
+          title="ماه قبلی" aria-label="ماه قبلی"
         >
           <ChevronRight className="w-5 h-5" />
         </button>
@@ -271,9 +271,9 @@ export default function JalaliCalendarPicker({
 
         <button
           type="button"
-          onClick={handlePrevMonth}
+          onClick={handleNextMonth}
           className="p-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 transition-colors"
-          title="ماه قبلی"
+          title="ماه بعدی" aria-label="ماه بعدی"
         >
           <ChevronLeft className="w-5 h-5" />
         </button>
