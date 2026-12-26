@@ -1,416 +1,391 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Bell, MapPin, MessageCircle, Moon, Plane, Search, Sun, X } from 'lucide-react';
-import type { Chain, Event, Flow, Place, User, Vibe } from './types';
-import { ChainDetail } from './components/ChainDetail';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import Brand from './components/Brand';
+import { withBase } from './lib/basePath';
+import { Sun, Moon, MapPin, Search, Plane, Bell, WifiOff } from 'lucide-react';
 import DockMenu from './components/DockMenu';
-import { EventDetail } from './components/EventDetail';
-import { EventFinder } from './components/EventFinder';
-import { FlowDetail } from './components/FlowDetail';
-import { HubsPanel } from './components/HubsPanel';
-import Onboarding from './components/Onboarding';
-import { OrganizerPublicProfile } from './components/OrganizerPublicProfile';
-import { PaymentModal } from './components/PaymentModal';
-import { PlaceDetail } from './components/PlaceDetail';
-import { VibeDetail } from './components/VibeDetail';
-import { apiFetch, fetchList, showToast } from './lib/apiClient';
-import { useAuth } from './lib/AuthContext';
-import { externalUrl } from './lib/format';
-import { useDismiss } from './lib/useDismiss';
-import { useMyEvents } from './lib/useMyEvents';
-import { useNotifications } from './lib/useNotifications';
+import { AnimatePresence, motion } from 'motion/react';
+import { CheckoutModal } from './components/CheckoutModal';
+import { PhoneLogin } from './components/PhoneLogin';
+import { useAuth, rememberInviteCode } from './lib/AuthContext';
+import { AppDataProvider, useAppData, RETURN_TO_KEY } from './lib/appData';
+import { navigate, useLocation, matchPath, goBack } from './lib/router';
+import { api, showToast } from './lib/apiClient';
+import { pNum } from './lib/format';
 import { DiscoverScreen } from './screens/DiscoverScreen';
-import { LoginScreen } from './screens/LoginScreen';
-import { NotificationsScreen, upcomingReminders } from './screens/NotificationsScreen';
-import { ProfileScreen } from './screens/ProfileScreen';
-import { SavedScreen } from './screens/SavedScreen';
+import { LegalScreen, LEGAL_PATHS } from './screens/LegalScreen';
+import { FreeScreen } from './screens/FreeScreen';
+import { EventRoute, PlaceRoute, VibeRoute, ChainRoute, FlowRoute, OrganizerRoute, rememberEntity } from './screens/EntityRoutes';
 
-// Large screens that most visits never open.
+// Heavy, rarely used screens load on demand so the first visit stays fast on mobile.
+const HubsPanel = lazy(() => import('./components/HubsPanel').then(m => ({ default: m.HubsPanel })));
+const TicketsScreen = lazy(() => import('./screens/TicketsScreen').then(m => ({ default: m.TicketsScreen })));
+const ProfileScreen = lazy(() => import('./screens/ProfileScreen').then(m => ({ default: m.ProfileScreen })));
+const NotificationsScreen = lazy(() => import('./screens/NotificationsScreen').then(m => ({ default: m.NotificationsScreen })));
+const SupportScreen = lazy(() => import('./screens/SupportScreen').then(m => ({ default: m.SupportScreen })));
+const BoredScreen = lazy(() => import('./screens/BoredScreen').then(m => ({ default: m.BoredScreen })));
+const FriendsScreen = lazy(() => import('./screens/FriendsScreen').then(m => ({ default: m.FriendsScreen })));
+const TogetherScreen = lazy(() => import('./screens/FriendsScreen').then(m => ({ default: m.TogetherScreen })));
 const AdminPanel = lazy(() => import('./components/AdminPanel'));
+const OrganizerPanel = lazy(() => import('./components/OrganizerPanel'));
 const CreatePanel = lazy(() => import('./components/CreatePanel'));
 const MapComponent = lazy(() => import('./components/MapComponent'));
-const OrganizerPanel = lazy(() => import('./components/OrganizerPanel'));
 const TripPlannerModal = lazy(() => import('./components/TripPlannerModal'));
+const QuickSearch = lazy(() => import('./components/QuickSearch'));
+const Onboarding = lazy(() => import('./components/Onboarding'));
+
+const OVERLAY_ROUTES: Array<[string, (p: Record<string, string>) => React.ReactNode]> = [
+  ['/events/:id', p => <EventRoute id={p.id} />],
+  ['/places/:id', p => <PlaceRoute id={p.id} />],
+  ['/vibes/:id', p => <VibeRoute id={p.id} />],
+  ['/chains/:id', p => <ChainRoute id={p.id} />],
+  ['/flows/:id', p => <FlowRoute id={p.id} />],
+  ['/organizers/:id', p => <OrganizerRoute id={p.id} />],
+];
+
+// Screens anyone can open (e.g. from a shared link); the rest ask for sign-in first.
+const PUBLIC_PATHS = ['/', '/map', '/login', '/hubs', '/trip-planner', '/bored', '/free', ...LEGAL_PATHS];
+// Screens that need an account. Anything else that is unknown gets "page not found", not a login wall.
+const PRIVATE_PATHS = ['/tickets', '/saved', '/profile', '/notifications', '/support', '/friends', '/organizer', '/admin', '/create', '/onboarding'];
+const isPrivatePath = (path: string) =>
+  PRIVATE_PATHS.includes(path) || !!matchPath('/support/:id', path) || !!matchPath('/together/:id', path);
+const isPublicPath = (path: string) =>
+  PUBLIC_PATHS.includes(path) || OVERLAY_ROUTES.some(([p]) => matchPath(p, path)) ||
+  !!matchPath('/trips/:id', path) || !!matchPath('/invite/:code', path) || !!matchPath('/hubs/:id', path);
+
+function tabForPath(path: string) {
+  if (path.startsWith('/hubs')) return 'hubs';
+  if (path === '/create') return 'create';
+  if (path === '/friends' || path.startsWith('/together/')) return 'friends';
+  if (['/profile', '/tickets', '/saved', '/organizer', '/admin', '/notifications', '/support'].includes(path) || path.startsWith('/support/')) return 'profile';
+  return 'discover';
+}
+
+const TAB_PATHS: Record<string, string> = { discover: '/', hubs: '/hubs', create: '/create', friends: '/friends', profile: '/profile' };
 
 function Spinner() {
   return (
-    <div role="status" aria-label="در حال بارگذاری" className="flex items-center justify-center h-full py-10">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-teal-600 dark:border-accent" />
+    <div className="flex items-center justify-center h-full min-h-[200px]">
+      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-teal-600 dark:border-[#A78BFA]" />
     </div>
   );
 }
 
-function Retry({ onRetry, onLogout }: { onRetry: () => void; onLogout: () => void }) {
+function useOnline() {
+  const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+  }, []);
+  return online;
+}
+
+function LoginScreen() {
+  const { config } = useAuth();
   return (
-    <div className="flex flex-col items-center justify-center h-full gap-4 text-center px-6">
-      <p className="text-gray-700 dark:text-gray-300">ارتباط با سرور برقرار نشد.</p>
-      <button onClick={onRetry} className="px-6 py-2.5 bg-teal-600 dark:bg-accent text-white dark:text-black rounded-xl font-bold">تلاش دوباره</button>
-      <button onClick={onLogout} className="text-sm text-gray-600 dark:text-gray-400 hover:underline">خروج از حساب</button>
+    <div className="flex flex-col items-center justify-center min-h-full text-center space-y-5 py-6">
+      <div>
+        <h1 className="mb-2"><Brand size="lg" /></h1>
+        <p className="text-gray-600 dark:text-gray-400 leading-relaxed">هر وقت حوصله‌ت سر رفت، یه برنامه‌ی خوب و یه همراه پیدا کن</p>
+      </div>
+
+      {config?.phone !== false && <PhoneLogin />}
+
+      {config && !config.phone && (
+        <p className="text-sm text-red-600">ورود به حساب موقتاً در دسترس نیست.</p>
+      )}
+      <p className="text-xs text-gray-500 max-w-sm leading-relaxed">
+        ورود یا ثبت‌نام به معنای پذیرش{' '}
+        <a href={withBase('/terms')} onClick={(e) => { e.preventDefault(); navigate('/terms'); }} className="text-teal-600 dark:text-[#C4B5FD] font-bold inline-block py-2.5">قوانین</a> و{' '}
+        <a href={withBase('/privacy')} onClick={(e) => { e.preventDefault(); navigate('/privacy'); }} className="text-teal-600 dark:text-[#C4B5FD] font-bold inline-block py-2.5">حریم خصوصی</a> می‌ونت است.
+      </p>
+      <button onClick={() => navigate('/')} className="text-sm text-gray-500 hover:underline px-4 py-2.5">فعلاً برنامه‌ها رو ببینم</button>
     </div>
   );
 }
 
-function Shell({ children }: { children: ReactNode }) {
+function Shell() {
+  const { user, dbUserId, loading } = useAuth();
+  const { profile, profileLoaded, unreadCount, requireLogin } = useAppData();
+  const { pathname } = useLocation();
+  const online = useOnline();
+  const [isDarkMode, setIsDarkMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('mevent_theme');
+      return saved ? saved === 'dark' : window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true;
+    } catch { return true; }
+  });
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
+  const lastTabPath = useRef('/');
+  const onboardingChecked = useRef(false);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDarkMode);
+    try { localStorage.setItem('mevent_theme', isDarkMode ? 'dark' : 'light'); } catch {}
+  }, [isDarkMode]);
+
+  // Switching the theme cross-fades the whole page instead of jumping (View Transitions); where
+  // that is not available, colours still fade through the global colour transition.
+  const toggleTheme = () => {
+    const next = !isDarkMode;
+    const apply = () => {
+      document.documentElement.classList.toggle('dark', next);
+      flushSync(() => setIsDarkMode(next));
+    };
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const vt = (document as any).startViewTransition?.bind(document);
+    if (!vt || reduce) { apply(); return; }
+    const root = document.documentElement;
+    root.classList.add('theme-switching'); // the snapshot fade does the work; no per-element fades
+    vt(apply).finished.finally(() => root.classList.remove('theme-switching'));
+  };
+
+  // Custom events still dispatched by detail components ("similar events", "nearby places").
+  useEffect(() => {
+    const toEvent = (e: any) => { if (e.detail?.id) navigate(`/events/${e.detail.id}`); };
+    const toPlace = (e: any) => { if (e.detail?.id) { rememberEntity('place', e.detail); navigate(`/places/${e.detail.id}`); } };
+    window.addEventListener('navToEvent', toEvent);
+    window.addEventListener('navToPlace', toPlace);
+    return () => { window.removeEventListener('navToEvent', toEvent); window.removeEventListener('navToPlace', toPlace); };
+  }, []);
+
+  // /invite/CODE: remember the code for sign-up, then continue into the app.
+  const invite = matchPath('/invite/:code', pathname);
+  useEffect(() => {
+    if (!invite || loading) return;
+    rememberInviteCode(invite.code);
+    if (!dbUserId) showToast('به می‌ونت خوش آمدید! با ورود، ۵۰ امتیاز هدیه می‌گیرید.', 'success');
+    // Already a member: a friend's link makes you friends.
+    else api<{ message: string }>('/api/friends/by-code', { body: { code: invite.code }, silent: true })
+      .then(r => showToast(r.message, 'success')).catch(() => {});
+    navigate(dbUserId ? '/friends' : '/login', { replace: true });
+  }, [invite?.code, loading]);
+
+  // Sign-in wall for private screens; after sign-in, return to where the visitor was.
+  useEffect(() => {
+    if (loading || invite) return;
+    if (!user && !isPublicPath(pathname) && isPrivatePath(pathname)) {
+      try { sessionStorage.setItem(RETURN_TO_KEY, pathname + window.location.search); } catch {}
+      navigate('/login', { replace: true });
+    } else if (user && dbUserId && pathname === '/login') {
+      let target = '/';
+      try { target = sessionStorage.getItem(RETURN_TO_KEY) || '/'; sessionStorage.removeItem(RETURN_TO_KEY); } catch {}
+      navigate(target, { replace: true });
+    }
+  }, [loading, user, dbUserId, pathname]);
+
+  // First visit after sign-up: pick interests.
+  useEffect(() => {
+    if (!profile || !profileLoaded || onboardingChecked.current) return;
+    onboardingChecked.current = true;
+    let prefs = profile.preferences;
+    if (typeof prefs === 'string') { try { prefs = JSON.parse(prefs); } catch { prefs = []; } }
+    if ((!Array.isArray(prefs) || prefs.length === 0) && pathname === '/') navigate('/onboarding', { replace: true });
+  }, [profile, profileLoaded]);
+
+  const requestLocation = () => {
+    if (userLocation) { setUserLocation(null); return; }
+    if (!('geolocation' in navigator)) { showToast('مرورگر شما از موقعیت مکانی پشتیبانی نمی‌کند.', 'warning'); return; }
+    setIsLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => { setUserLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude }); setIsLocating(false); },
+      (error) => {
+        setIsLocating(false);
+        showToast(error.code === error.PERMISSION_DENIED
+          ? 'دسترسی به موقعیت مکانی داده نشد. برای پیشنهادهای نزدیک، دسترسی مکان را در مرورگر مجاز کنید.'
+          : 'موقعیت شما پیدا نشد. دوباره تلاش کنید.', 'warning');
+      },
+      { timeout: 10000, maximumAge: 300000 }
+    );
+  };
+
+  if (loading || (user && !dbUserId)) return <Spinner />;
+
+  const overlay = OVERLAY_ROUTES.map(([pattern, render]) => {
+    const params = matchPath(pattern, pathname);
+    return params ? render(params) : null;
+  }).find(Boolean);
+  const tripMatch = matchPath('/trips/:id', pathname);
+  const tripOpen = pathname === '/trip-planner' || !!tripMatch;
+  // Keep the previous screen mounted under overlays so Back returns to the same scroll position.
+  if (!overlay && !tripOpen) lastTabPath.current = pathname;
+  const screenPath = overlay || tripOpen ? lastTabPath.current : pathname;
+  const hubMatch = matchPath('/hubs/:id', screenPath);
+  const isAdmin = profile?.role === 'ADMIN';
+  const isOrganizer = profile?.role === 'ORGANIZER' || isAdmin;
+  const bare = screenPath === '/login' || screenPath === '/onboarding';
+  const card = 'glass rounded-2xl p-6 shadow-sm border mx-auto w-full';
+
+  const screen = (() => {
+    switch (true) {
+      case screenPath === '/login': return <LoginScreen />;
+      case screenPath === '/onboarding':
+        return dbUserId ? <div className="max-w-2xl mx-auto w-full"><Onboarding userId={dbUserId} onComplete={() => navigate('/', { replace: true })} /></div> : null;
+      case screenPath === '/map':
+        return (
+          <div className="h-full min-h-[400px]">
+            <MapComponent
+              events={[]}
+              userLocation={userLocation}
+              onEventSelect={(e) => navigate(`/events/${e.id}`)}
+              onPlaceSelect={(p) => { rememberEntity('place', p); navigate(`/places/${p.id}`); }}
+              onVibeSelect={(v) => { rememberEntity('vibe', v); navigate(`/vibes/${v.id}`); }}
+            />
+          </div>
+        );
+      case screenPath === '/hubs' || !!hubMatch:
+        return <HubsPanel selectedHubId={hubMatch ? Number(hubMatch.id) : null} onOpenHub={(id: number) => navigate(`/hubs/${id}`)} onBack={() => goBack('/hubs')} />;
+      case screenPath === '/tickets' || screenPath === '/saved': return <TicketsScreen />;
+      case screenPath === '/profile': return <ProfileScreen />;
+      case screenPath === '/notifications': return <NotificationsScreen />;
+      case LEGAL_PATHS.includes(screenPath): return <LegalScreen path={screenPath} />;
+      case screenPath === '/support': return <SupportScreen />;
+      case screenPath === '/bored': return <BoredScreen userLocation={userLocation} />;
+      case screenPath === '/free': return <FreeScreen userLocation={userLocation} />;
+      case screenPath === '/friends': return <FriendsScreen />;
+      case !!matchPath('/together/:id', screenPath): return <TogetherScreen id={Number(matchPath('/together/:id', screenPath)!.id)} />;
+      case !!matchPath('/support/:id', screenPath): return <SupportScreen ticketId={Number(matchPath('/support/:id', screenPath)!.id)} />;
+      case screenPath === '/create':
+        return isOrganizer
+          ? <div className={`${card} max-w-2xl`}><CreatePanel onSuccess={() => navigate('/organizer')} /></div>
+          : <p className="text-center text-gray-500 py-10">برای ایجاد رویداد به حساب برگزارکننده نیاز دارید. از صفحه پروفایل درخواست دهید.</p>;
+      case screenPath === '/organizer':
+        return isOrganizer ? <div className={`${card} max-w-5xl`}><OrganizerPanel userId={dbUserId} /></div> : <Spinner />;
+      case screenPath === '/admin':
+        return isAdmin ? <div className={`${card} max-w-5xl`}><AdminPanel /></div> : <Spinner />;
+      case screenPath === '/':
+        return (
+          <DiscoverScreen
+            userLocation={userLocation}
+            onPlanTrip={() => navigate('/trip-planner')}
+            onOpenPlace={(p) => { rememberEntity('place', p); navigate(`/places/${p.id}`); }}
+            onOpenFlow={(f) => { rememberEntity('flow', f); navigate(`/flows/${f.id}`); }}
+            onOpenVibe={(v) => { rememberEntity('vibe', v); navigate(`/vibes/${v.id}`); }}
+            onOpenChain={(c) => { rememberEntity('chain', c); navigate(`/chains/${c.id}`); }}
+          />
+        );
+      default:
+        return (
+          <div className="text-center py-16 px-4 max-w-sm mx-auto">
+            <p className="text-5xl mb-4" aria-hidden>🧭</p>
+            <h1 className="text-xl font-bold mb-2 text-gray-900 dark:text-gray-100">این صفحه رو پیدا نکردیم</h1>
+            <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">شاید لینک اشتباه باشه یا صفحه برداشته شده. ولی می‌تونیم یه برنامه‌ی خوب پیدا کنیم:</p>
+            <div className="flex flex-col gap-2">
+              <button onClick={() => navigate('/bored')} className="py-3 rounded-2xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white font-bold">حوصله‌م سر رفته، یه چیزی پیشنهاد بده</button>
+              <button onClick={() => navigate('/')} className="py-3 rounded-2xl glass-soft text-gray-800 dark:text-gray-200 font-bold text-sm">صفحه اصلی</button>
+            </div>
+          </div>
+        );
+    }
+  })();
+
   return (
-    <div className="min-h-dvh bg-white dark:bg-[#0f0f11] flex justify-center font-sans text-right text-gray-900 dark:text-gray-100 transition-colors duration-500" dir="rtl">
-      <div className="w-full max-w-7xl mx-auto bg-white dark:bg-[#141417] h-dvh shadow-2xl overflow-hidden flex flex-col relative border-x border-gray-100 dark:border-white/5">
-        {children}
+    <div className="min-h-screen liquid-bg flex justify-center font-sans text-right text-gray-900 dark:text-gray-100" dir="rtl">
+      <div className="w-full max-w-7xl mx-auto bg-white/10 dark:bg-white/[0.015] h-screen md:shadow-2xl overflow-hidden flex flex-col md:flex-row relative md:border-x border-white/50 dark:border-white/5">
+        {!bare && (
+          <DockMenu
+            activeTab={tabForPath(screenPath)}
+            setActiveTab={(tab: string) => navigate(TAB_PATHS[tab] || '/')}
+            profile={profile}
+            setShowQuickSearch={setShowSearch}
+          />
+        )}
+
+        <div className="flex-1 flex flex-col h-full overflow-hidden relative">
+          {!online && (
+            <div className="bg-amber-500 text-black text-xs font-bold px-4 py-2 flex items-center gap-2 justify-center" role="status">
+              <WifiOff className="w-4 h-4" /> آفلاین هستید؛ آخرین اطلاعات ذخیره‌شده نمایش داده می‌شود.
+            </div>
+          )}
+          {!bare && (
+            <header className="pt-10 md:pt-6 pb-3 px-4 sm:px-6 glass-strong border-b z-10 sticky top-0">
+              <div className="flex justify-between items-center w-full">
+                <div>
+                  <button onClick={() => navigate('/')} aria-label="می‌ونت، صفحه اصلی"><Brand /></button>
+                  <button
+                    onClick={requestLocation}
+                    disabled={isLocating}
+                    aria-pressed={!!userLocation}
+                    className={`text-xs font-medium mt-1 -mr-2 px-2 min-h-[36px] rounded-full flex items-center gap-1 disabled:opacity-50 ${userLocation ? 'text-teal-700 dark:text-[#C4B5FD] bg-teal-600/10 dark:bg-[#8B5CF6]/10' : 'text-gray-600 dark:text-gray-400 hover:text-teal-600 dark:hover:text-[#C4B5FD]'}`}
+                  >
+                    <MapPin className="w-3.5 h-3.5" />
+                    {isLocating ? 'در حال پیدا کردن...' : userLocation ? 'اطراف من · لغو' : 'نزدیک من'}
+                  </button>
+                </div>
+                <div className="flex gap-2 items-center">
+                  <button onClick={() => navigate('/trip-planner')} className="hidden sm:flex items-center gap-1.5 text-xs font-bold btn-gradient text-white px-3.5 py-2 rounded-full shadow-sm shrink-0">
+                    <Plane className="w-4 h-4" /> <span className="hidden sm:inline">برنامه سفر</span>
+                  </button>
+                  <button onClick={() => setShowSearch(true)} aria-label="جستجو" className="w-10 h-10 rounded-full flex items-center justify-center glass-soft text-gray-700 dark:text-gray-300">
+                    <Search className="w-5 h-5" />
+                  </button>
+                  <button onClick={toggleTheme} aria-label={isDarkMode ? 'حالت روشن' : 'حالت تیره'} className="w-10 h-10 rounded-full flex items-center justify-center glass-soft text-gray-700 dark:text-gray-300">
+                    {isDarkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+                  </button>
+                  {dbUserId ? (
+                    <button onClick={() => navigate('/notifications')} aria-label={`اعلان‌ها${unreadCount ? ` (${unreadCount} خوانده‌نشده)` : ''}`} className={`w-10 h-10 rounded-full flex items-center justify-center relative ${screenPath === '/notifications' ? 'bg-teal-600/20 text-teal-600 dark:bg-[#8B5CF6]/20 dark:text-[#C4B5FD]' : 'glass-soft text-gray-700 dark:text-gray-300'}`}>
+                      <Bell className="w-5 h-5" />
+                      {unreadCount > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-red-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center border-2 border-white dark:border-[#18181b]">{pNum(Math.min(unreadCount, 99))}</span>}
+                    </button>
+                  ) : (
+                    <button onClick={() => navigate('/login')} className="text-xs font-bold px-3 py-2 rounded-full glass-soft">ورود</button>
+                  )}
+                </div>
+              </div>
+            </header>
+          )}
+
+          <main className="flex-1 overflow-y-auto px-6 py-6 pb-[calc(8.5rem+env(safe-area-inset-bottom))] md:pb-8 scroll-smooth">
+            {/* A new screen fades in; moving within one section (e.g. /hubs -> /hubs/3) keeps it mounted. */}
+            <div key={screenPath.split('/')[1] || 'home'} className="screen-fade">
+              <Suspense fallback={<Spinner />}>{screen}</Suspense>
+            </div>
+          </main>
+        </div>
+
+        <AnimatePresence>
+          {showSearch && (
+            <motion.div key="search" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="absolute inset-0 z-50 liquid-bg flex flex-col">
+              <Suspense fallback={<Spinner />}><QuickSearch onClose={() => setShowSearch(false)} /></Suspense>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Detail pages fade out when closed (they slide/fade in by themselves). */}
+        <AnimatePresence>
+          {overlay && (
+            <motion.div key={pathname} initial={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }}>
+              {overlay}
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <CheckoutModal />
+        {tripOpen && (
+          <Suspense fallback={null}>
+            <TripPlannerModal
+              isOpen
+              sharedTripId={tripMatch?.id}
+              onClose={() => goBack('/')}
+              userProfile={profile}
+              onSelectEvent={(e: any) => navigate(`/events/${e.id}`)}
+              onSelectPlace={(p: any) => { rememberEntity('place', p); navigate(`/places/${p.id}`); }}
+            />
+          </Suspense>
+        )}
       </div>
     </div>
   );
-}
-
-const panel = (width: string) =>
-  `bg-white/90 dark:bg-surface rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-white/10 ${width} mx-auto w-full`;
-
-function useTheme() {
-  const [isDark, setIsDark] = useState(() => localStorage.getItem('mevent_theme') !== 'light');
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDark);
-    localStorage.setItem('mevent_theme', isDark ? 'dark' : 'light');
-  }, [isDark]);
-  return [isDark, () => setIsDark((v) => !v)] as const;
 }
 
 export default function App() {
-  const { signedIn, dbUserId, loading: authLoading, syncFailed, retrySync, logout } = useAuth();
-  const [isDark, toggleTheme] = useTheme();
-  const [profile, setProfile] = useState<User | null>(null);
-  const [profileFailed, setProfileFailed] = useState(false);
-
-  const loadProfile = useCallback(async () => {
-    if (!dbUserId) return setProfile(null);
-    setProfileFailed(false);
-    try {
-      const res = await apiFetch(`/api/users/${dbUserId}/profile`);
-      if (!res.ok) throw new Error(`Profile failed with status ${res.status}`);
-      setProfile((await res.json()).data);
-    } catch (err) {
-      console.error(err);
-      setProfileFailed(true);
-    }
-  }, [dbUserId]);
-  useEffect(() => {
-    void loadProfile();
-  }, [loadProfile]);
-
-  if (authLoading) return <Shell><Spinner /></Shell>;
-  if (!signedIn) return <Shell><LoginScreen /></Shell>;
-  if (syncFailed) return <Shell><Retry onRetry={retrySync} onLogout={logout} /></Shell>;
-  // While switching accounts, the old profile must not be shown for the new user.
-  if (!dbUserId || !profile || Number(profile.id) !== dbUserId) {
-    return <Shell>{profileFailed ? <Retry onRetry={loadProfile} onLogout={logout} /> : <Spinner />}</Shell>;
-  }
   return (
-    <Shell>
-      <Main key={dbUserId} userId={dbUserId} profile={profile} setProfile={setProfile} reloadProfile={loadProfile} isDark={isDark} toggleTheme={toggleTheme} />
-    </Shell>
-  );
-}
-
-interface MainProps {
-  userId: number;
-  profile: User;
-  setProfile: (profile: User) => void;
-  reloadProfile: () => Promise<void>;
-  isDark: boolean;
-  toggleTheme: () => void;
-}
-
-function Main({ userId, profile, setProfile, reloadProfile, isDark, toggleTheme }: MainProps) {
-  const [activeTab, setActiveTab] = useState(profile.preferences?.length ? 'discover' : 'onboarding');
-  const [events, setEvents] = useState<Event[]>([]);
-  const [eventsLoading, setEventsLoading] = useState(true);
-  const [eventsFailed, setEventsFailed] = useState(false);
-  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
-  const [isLocating, setIsLocating] = useState(false);
-  const [isSearching, setIsSearching] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showFinder, setShowFinder] = useState(false);
-  const [showTripPlanner, setShowTripPlanner] = useState(false);
-  const [paymentEvent, setPaymentEvent] = useState<Event | null>(null);
-
-  const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
-  const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
-  const [selectedVibe, setSelectedVibe] = useState<Vibe | null>(null);
-  const [selectedChain, setSelectedChain] = useState<Chain | null>(null);
-  const [selectedFlow, setSelectedFlow] = useState<Flow | null>(null);
-  const [selectedOrganizerId, setSelectedOrganizerId] = useState<number | null>(null);
-
-  const mine = useMyEvents(userId);
-  const { recordView } = mine;
-  const reminders = upcomingReminders(mine.going);
-  const notices = useNotifications();
-  const hasNews = notices.unread > 0 || reminders.length > 0;
-
-  const loadEvents = useCallback(async () => {
-    setEventsLoading(true);
-    setEventsFailed(false);
-    try {
-      setEvents(await fetchList<Event>(userLocation
-        ? `/api/events/nearby?lat=${userLocation.lat}&lng=${userLocation.lng}&radius=20`
-        : '/api/events/recommendations'));
-    } catch (err) {
-      console.error(err);
-      setEventsFailed(true);
-    } finally {
-      setEventsLoading(false);
-    }
-  }, [userLocation]);
-  useEffect(() => {
-    void loadEvents();
-  }, [loadEvents]);
-
-  const openEvent = (event: Event) => {
-    recordView(event.id);
-    setSelectedEvent(event);
-  };
-
-  const openEventById = async (id: number) => {
-    try {
-      const res = await apiFetch(`/api/events/${id}`);
-      if (!res.ok) return showToast('این رویداد پیدا نشد یا دیگر در دسترس نیست.', 'error');
-      openEvent((await res.json()).data);
-    } catch {
-      showToast('خطا در ارتباط با سرور', 'error');
-    }
-  };
-
-  // A shared link looks like /?event=12.
-  useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get('event');
-    // An invitation (?ref=) has been read by now too.
-    if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
-    if (id && /^\d+$/.test(id)) void openEventById(Number(id));
-    // Only the address the page was opened with matters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const goTo = (tab: string) => {
-    setShowFinder(false);
-    setSelectedEvent(null);
-    setActiveTab(tab);
-    if (tab === 'saved') mine.refresh();
-    if (tab === 'profile') void reloadProfile();
-    if (tab === 'notifications') void notices.refresh();
-  };
-
-  // "Back" and Escape close whatever was opened last. From another tab, "Back" returns to the first one.
-  useDismiss(() => goTo('discover'), activeTab !== 'discover' && activeTab !== 'onboarding', { escape: false });
-  useDismiss(() => setShowFinder(false), showFinder);
-  useDismiss(() => setSelectedPlace(null), !!selectedPlace);
-  useDismiss(() => setSelectedVibe(null), !!selectedVibe);
-  useDismiss(() => setSelectedChain(null), !!selectedChain);
-  useDismiss(() => setSelectedFlow(null), !!selectedFlow);
-  useDismiss(() => setSelectedEvent(null), !!selectedEvent);
-  useDismiss(() => setSelectedOrganizerId(null), !!selectedOrganizerId);
-  useDismiss(() => setPaymentEvent(null), !!paymentEvent);
-  useDismiss(() => setShowTripPlanner(false), showTripPlanner);
-
-  const buy = (event: Event) => {
-    if (event.ticketUrl) window.open(externalUrl(event.ticketUrl), '_blank', 'noopener,noreferrer');
-    else setPaymentEvent(event);
-  };
-
-  const locate = () => {
-    if (!('geolocation' in navigator)) return showToast('مرورگر شما از موقعیت مکانی پشتیبانی نمی‌کند.', 'error');
-    setIsLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        setUserLocation({ lat: coords.latitude, lng: coords.longitude });
-        setIsLocating(false);
-      },
-      (error) => {
-        showToast(
-          error.code === error.PERMISSION_DENIED
-            ? 'دسترسی به موقعیت مکانی داده نشد. برای دریافت پیشنهادهای نزدیک، دسترسی مکان را در مرورگر مجاز کنید.'
-            : 'موقعیت شما پیدا نشد. دوباره تلاش کنید.',
-          'error',
-        );
-        setIsLocating(false);
-      },
-      { timeout: 15_000 },
-    );
-  };
-
-  if (activeTab === 'onboarding') {
-    return (
-      <div className="h-full max-w-2xl mx-auto w-full">
-        <Onboarding userId={userId} onSkip={() => setActiveTab('discover')} onComplete={async () => {
-          await reloadProfile();
-          setActiveTab('discover');
-          void loadEvents();
-        }} />
-      </div>
-    );
-  }
-
-  const iconButton = 'w-10 h-10 rounded-full flex items-center justify-center transition-colors';
-  const idle = 'bg-gray-100 dark:bg-surface-2 text-gray-700 dark:text-gray-300 hover:bg-teal-50 dark:hover:bg-white/5';
-  const active = 'bg-teal-600/20 dark:bg-accent/20 text-teal-600 dark:text-accent';
-
-  return (
-    <>
-      <DockMenu activeTab={activeTab} onSelect={goTo} canCreate={profile.role !== 'USER'} />
-
-      <header className="pt-6 pb-4 px-6 bg-white/90 dark:bg-surface border-b border-gray-200 dark:border-white/10 z-10 shrink-0">
-        <div className="flex justify-between items-center gap-2 w-full">
-          <div>
-            <h1 className="text-2xl font-bold text-olive dark:text-gray-100">Mevent</h1>
-            <button onClick={locate} disabled={isLocating} className="text-sm text-gray-600 dark:text-gray-400 font-medium mt-1 flex items-center gap-1 hover:text-teal-600 dark:hover:text-accent transition-colors disabled:opacity-50">
-              <MapPin className="w-3 h-3" />
-              {isLocating ? 'در حال یافتن...' : userLocation ? 'نزدیک شما' : 'یافتن موقعیت من'}
-            </button>
-          </div>
-          <div className="flex gap-2 items-center">
-            <button aria-label="برنامه سفر" onClick={() => setShowTripPlanner(true)} className="flex items-center gap-1.5 text-xs font-bold bg-gradient-to-r from-teal-600 to-teal-700 dark:from-accent dark:to-lime-400 text-white dark:text-black px-3 h-10 rounded-full shadow-sm hover:opacity-90 transition-all shrink-0">
-              <Plane className="w-4 h-4" />
-              <span className="hidden sm:inline">برنامه سفر</span>
-            </button>
-            <button aria-label={isDark ? 'حالت روشن' : 'حالت تاریک'} onClick={toggleTheme} className={`${iconButton} ${idle}`}>
-              {isDark ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
-            </button>
-            <button
-              aria-label="جستجو"
-              aria-expanded={isSearching}
-              onClick={() => {
-                // Closing the box ends the search; a hidden query would keep filtering the list.
-                if (isSearching) setSearchQuery('');
-                else if (activeTab !== 'discover') goTo('discover');
-                setIsSearching(!isSearching);
-              }}
-              className={`${iconButton} ${isSearching ? active : idle}`}
-            >
-              <Search className="w-5 h-5" />
-            </button>
-            <button aria-label={notices.unread ? `اعلانات، ${notices.unread} مورد تازه` : 'اعلانات'} onClick={() => goTo('notifications')} className={`${iconButton} relative ${activeTab === 'notifications' ? active : idle}`}>
-              {hasNews && <span className="absolute top-2.5 right-2.5 w-2 h-2 bg-red-500 rounded-full border border-white" />}
-              <Bell className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-        {isSearching && (
-          <div className="mt-4 relative">
-            <Search className="absolute right-3 top-3 w-5 h-5 text-gray-600 dark:text-gray-400" />
-            <input
-              type="text"
-              aria-label="جستجو"
-              placeholder="جستجوی پاتوق، رویداد، دسته‌بندی و..."
-              className="w-full bg-gray-100 dark:bg-surface-2 border border-gray-200 dark:border-white/10 rounded-xl pr-10 pl-10 py-2.5 text-sm outline-none focus:border-teal-600 dark:focus:border-accent focus:ring-2 focus:ring-teal-600/30 dark:focus:ring-accent/30 transition-all"
-              value={searchQuery}
-              onChange={(e) => {
-                if (activeTab !== 'discover') goTo('discover');
-                setSearchQuery(e.target.value);
-              }}
-              autoFocus
-            />
-            {searchQuery && (
-              <button aria-label="پاک کردن جستجو" onClick={() => setSearchQuery('')} className="absolute left-3 top-3 text-gray-600 dark:text-gray-400">
-                <X className="w-5 h-5" />
-              </button>
-            )}
-          </div>
-        )}
-      </header>
-
-      <main className={`flex-1 overflow-y-auto px-6 pt-6 ${activeTab === 'map' ? 'pb-6' : 'pb-32'}`}>
-        <Suspense fallback={<Spinner />}>
-          {activeTab === 'discover' && (
-            <DiscoverScreen
-              events={events}
-              loading={eventsLoading}
-              failed={eventsFailed}
-              searchQuery={searchQuery}
-              saved={mine.saved}
-              going={mine.going}
-              userLocation={userLocation}
-              onRefresh={loadEvents}
-              onOpenEvent={openEvent}
-              onOpenPlace={setSelectedPlace}
-              onOpenFlow={setSelectedFlow}
-              onOpenVibe={setSelectedVibe}
-              onOpenChain={setSelectedChain}
-              onOpenMap={() => goTo('map')}
-              onPlanTrip={() => setShowTripPlanner(true)}
-              onToggle={mine.toggle}
-              onBuy={buy}
-            />
-          )}
-          {activeTab === 'saved' && (
-            <SavedScreen tickets={mine.tickets} going={mine.going} saved={mine.saved} onOpen={openEvent} onCancelTicket={mine.cancelTicket} onDiscover={() => goTo('discover')} />
-          )}
-          {activeTab === 'profile' && (
-            <ProfileScreen profile={profile} onProfileChange={setProfile} onNavigate={goTo} onHistoryCleared={mine.refresh} />
-          )}
-          {activeTab === 'hubs' && <HubsPanel userId={userId} isAdmin={profile.role === 'ADMIN'} onNavigateToEvent={openEvent} />}
-          {activeTab === 'notifications' && <NotificationsScreen reminders={reminders} notices={notices.items} onRead={notices.markRead} onOpen={openEvent} onOpenId={openEventById} />}
-          {activeTab === 'admin' && profile.role === 'ADMIN' && <div className={panel('max-w-5xl')}><AdminPanel /></div>}
-          {activeTab === 'organizer' && profile.role !== 'USER' && <div className={panel('max-w-5xl')}><OrganizerPanel userId={userId} /></div>}
-          {activeTab === 'create' && profile.role !== 'USER' && (
-            <div className={panel('max-w-2xl')}>
-              <CreatePanel onSuccess={() => { goTo('discover'); void loadEvents(); }} />
-            </div>
-          )}
-          {activeTab === 'map' && (
-            <div className="h-full min-h-[400px]">
-              <MapComponent events={events} userLocation={userLocation} onEventSelect={openEvent} onPlaceSelect={setSelectedPlace} onVibeSelect={setSelectedVibe} />
-            </div>
-          )}
-        </Suspense>
-      </main>
-
-      {!showFinder && (
-        <button aria-label="راهنمای رویدادها" onClick={() => setShowFinder(true)} className="absolute bottom-28 left-4 bg-teal-600 dark:bg-accent text-white dark:text-black p-3 rounded-full shadow-lg hover:scale-105 transition-transform z-30">
-          <MessageCircle className="w-6 h-6" />
-        </button>
-      )}
-      {showFinder && (
-        <div className="absolute inset-0 z-[60] bg-white dark:bg-surface flex flex-col">
-          <EventFinder onClose={() => setShowFinder(false)} onOpenEvent={openEvent} onOpenPlace={setSelectedPlace} />
-        </div>
-      )}
-
-      {selectedPlace && (
-        <PlaceDetail place={selectedPlace} onBack={() => setSelectedPlace(null)} onEventClick={openEvent} onPlaceClick={setSelectedPlace} />
-      )}
-      {selectedVibe && <VibeDetail vibe={selectedVibe} onBack={() => setSelectedVibe(null)} />}
-      {selectedChain && <ChainDetail chain={selectedChain} onBack={() => setSelectedChain(null)} onEventClick={openEvent} />}
-      {selectedFlow && <FlowDetail flow={selectedFlow} onBack={() => setSelectedFlow(null)} onEventClick={openEvent} />}
-      {selectedEvent && (
-        <EventDetail
-          event={selectedEvent}
-          onBack={() => setSelectedEvent(null)}
-          onBuyTicket={buy}
-          onRsvp={(event) => mine.toggle(event, 'RSVP')}
-          isSaved={mine.saved.some((e) => e.id === selectedEvent.id)}
-          isRsvp={mine.going.some((e) => e.id === selectedEvent.id)}
-          onToggleSave={() => mine.toggle(selectedEvent, 'SAVE')}
-          onOrganizerClick={setSelectedOrganizerId}
-          onEventClick={openEvent}
-          onPlaceClick={(place) => { setSelectedEvent(null); setSelectedPlace(place); }}
-        />
-      )}
-      {selectedOrganizerId && (
-        <OrganizerPublicProfile
-          organizerId={selectedOrganizerId}
-          onBack={() => setSelectedOrganizerId(null)}
-          onEventClick={(event) => { setSelectedOrganizerId(null); openEvent(event); }}
-        />
-      )}
-      {paymentEvent && (
-        <PaymentModal event={paymentEvent} onClose={() => setPaymentEvent(null)} onPurchased={() => { setPaymentEvent(null); mine.refresh(); }} />
-      )}
-      {showTripPlanner && (
-        <Suspense fallback={null}>
-          <TripPlannerModal
-            isOpen
-            onClose={() => setShowTripPlanner(false)}
-            userProfile={profile}
-            onSelectEvent={(event) => { setShowTripPlanner(false); openEvent(event); }}
-            onSelectPlace={(place) => { setShowTripPlanner(false); setSelectedPlace(place); }}
-            onSavePackage={() => showToast('پکیج سفر با موفقیت ذخیره شد', 'success')}
-          />
-        </Suspense>
-      )}
-    </>
+    <AppDataProvider>
+      <Shell />
+    </AppDataProvider>
   );
 }

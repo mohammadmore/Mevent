@@ -1,7 +1,7 @@
 export type Role = 'USER' | 'ORGANIZER' | 'ADMIN';
 
 export interface User {
-  id: number;
+  id: string;
   name: string;
   city?: string;
   email?: string;
@@ -45,13 +45,10 @@ export interface Event {
   startTime?: Date;
   endTime?: Date;
   fuzzyTime?: string;
-  address?: string;
-  lat?: number | null;
-  lng?: number | null;
   location?: {
-    address?: string;
-    lat?: number | null;
-    lng?: number | null;
+    address: string;
+    lat: number;
+    lng: number;
   };
   website?: string;
   instagram?: string;
@@ -60,17 +57,28 @@ export interface Event {
   currency?: string;
   cost: number; // 0 for free
   tags: string[];
+  /** Mood/company tags the organizer chose (keys from lib/moods). */
+  moods?: string[];
+  /** The chosen tags plus inferred ones, as shown on cards. */
+  vibes?: string[];
+  /** Why the "for you" feed picked this event. */
+  reason?: string;
   hubIds?: number[];
   galleryUrls?: string[];
   imageUrl?: string;
   ticketUrl?: string;
   bgIcon?: string;
   hubId?: number; // If organized by a Hub
-  organizer?: Pick<User, 'id' | 'name'> | null;
   organizerId: number;
   coOrganizerIds?: number[];
   source: 'UGC' | 'CRAWLER'; // User Generated vs Crawler
-  status: 'PUBLISHED' | 'CANCELLED' | 'DRAFT';
+  status: 'PUBLISHED' | 'CANCELLED' | 'DRAFT' | 'HIDDEN' | 'PENDING';
+  /** Public profile of the organizer (attached by the API). */
+  organizer?: { id: number; name: string; role?: string; bio?: string | null } | null;
+  /** Kilometres from the user's location, when the list was requested with a location. */
+  distance?: number | null;
+  seatsLeft?: number;
+  seatsTaken?: number;
   advancedDetails?: {
     dressCode?: string;
     parking?: string;
@@ -96,6 +104,16 @@ export interface Event {
   createdAt: Date;
 }
 
+export type InteractionType = 'RSVP' | 'VIEW' | 'COMMENT' | 'RATING' | 'SHARE';
+
+export interface Interaction {
+  id: string;
+  userId: string;
+  eventId: string;
+  type: InteractionType;
+  metadata?: any; // e.g., rating value, comment text
+  createdAt: Date;
+}
 export type EntityStatus = 'PUBLISHED' | 'CANCELLED' | 'DRAFT';
 
 export interface Place {
@@ -103,12 +121,14 @@ export interface Place {
   name: string;
   city?: string;
   description?: string;
-  type: string;
+  type: 'CAFE' | 'ESCAPE_ROOM' | 'MUSEUM' | 'CINEMA' | 'THEATER' | 'OTHER';
   workingHours?: string;
   holidays?: string;
-  address?: string;
-  lat?: number | null;
-  lng?: number | null;
+  location: {
+    address: string;
+    lat: number;
+    lng: number;
+  };
   amenities?: string[];
   imageUrl?: string;
   galleryUrls?: string[];
@@ -170,10 +190,11 @@ export interface Vibe {
   title: string;
   city?: string;
   description: string;
-  areaName?: string;
-  polygon?: { lat: number; lng: number }[] | null;
-  centerLat?: number | null;
-  centerLng?: number | null;
+  location: {
+    areaName: string;
+    polygon?: { lat: number; lng: number }[]; // For rendering heatmap/polygon on map
+    center?: { lat: number; lng: number };
+  };
   bestTimeToExperience?: string;
   imageUrls: string[];
   tags: string[];

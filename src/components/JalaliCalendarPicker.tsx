@@ -1,11 +1,60 @@
 import React, { useState } from 'react';
-import { ChevronRight, ChevronLeft } from 'lucide-react';
-import { gregorianToJalali, jalaliToGregorian, PERSIAN_MONTHS } from '../lib/jalali';
+import { ChevronRight, ChevronLeft, Calendar as CalendarIcon, Clock, Check } from 'lucide-react';
 
 
 export function toPersianDigits(num: number | string): string {
   return num.toString().replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[parseInt(d)]);
 }
+
+export function gregorianToJalali(gy: number, gm: number, gd: number): [number, number, number] {
+  const g_d_m = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+  let jy = (gy <= 1600) ? 0 : 979;
+  gy -= (gy <= 1600) ? 621 : 1600;
+  let gy2 = (gm > 2) ? (gy + 1) : gy;
+  let days = (365 * gy) + (Math.floor((gy2 + 3) / 4)) - (Math.floor((gy2 + 99) / 100)) + (Math.floor((gy2 + 399) / 400)) - 80 + gd + g_d_m[gm - 1];
+  jy += 33 * Math.floor(days / 12053);
+  days %= 12053;
+  jy += 4 * Math.floor(days / 1461);
+  days %= 1461;
+  if (days > 365) {
+    jy += Math.floor((days - 1) / 365);
+    days = (days - 1) % 365;
+  }
+  let jm = (days < 186) ? 1 + Math.floor(days / 31) : 7 + Math.floor((days - 186) / 30);
+  let jd = 1 + ((days < 186) ? (days % 31) : ((days - 186) % 30));
+  return [jy, jm, jd];
+}
+
+export function jalaliToGregorian(jy: number, jm: number, jd: number): [number, number, number] {
+  let gy = (jy <= 979) ? 621 : 1600;
+  jy -= (jy <= 979) ? 0 : 979;
+  let days = (365 * jy) + (Math.floor(jy / 33) * 8) + Math.floor(((jy % 33) + 3) / 4) + 78 + jd + ((jm < 7) ? (jm - 1) * 31 : ((jm - 7) * 30) + 186);
+  gy += 400 * Math.floor(days / 146097);
+  days %= 146097;
+  if (days > 36524) {
+    gy += 100 * Math.floor(--days / 36524);
+    days %= 36524;
+    if (days >= 365) days++;
+  }
+  gy += 4 * Math.floor(days / 1461);
+  days %= 1461;
+  if (days > 365) {
+    gy += Math.floor((days - 1) / 365);
+    days = (days - 1) % 365;
+  }
+  let gd = days + 1;
+  const sal_a = [0, 31, ((gy % 4 === 0 && gy % 100 !== 0) || (gy % 400 === 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  let gm = 0;
+  for (gm = 0; gm < 13 && gd > sal_a[gm]; gm++) {
+    gd -= sal_a[gm];
+  }
+  return [gy, gm, gd];
+}
+
+export const PERSIAN_MONTHS = [
+  'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
+  'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'
+];
 
 export const WEEKDAYS = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
 
@@ -158,21 +207,21 @@ export default function JalaliCalendarPicker({
   }
 
   return (
-    <div className="bg-white dark:bg-[#222226] border border-gray-200 dark:border-white/10 rounded-2xl p-4 space-y-4 shadow-sm">
+    <div className="glass border rounded-2xl p-4 space-y-4 shadow-sm">
       {/* Header with selected summary */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-gray-100 dark:border-white/10">
         <div>
           <span className="text-xs text-gray-500 dark:text-gray-400 block font-medium">جدول انتخاب تاریخ رفت و برگشت</span>
           <div className="text-sm font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2 mt-0.5">
-            <span className="text-teal-600 dark:text-accent">
+            <span className="text-teal-600 dark:text-[#C4B5FD]">
               {startDateIso ? formatPersianDateString(startDateIso) : 'انتخاب نشده'}
             </span>
-            <span className="text-gray-500 dark:text-gray-400 font-normal">تا</span>
-            <span className="text-teal-600 dark:text-accent">
+            <span className="text-gray-400 font-normal">تا</span>
+            <span className="text-teal-600 dark:text-[#C4B5FD]">
               {endDateIso ? formatPersianDateString(endDateIso) : 'انتخاب نشده'}
             </span>
             {tripDurationDays > 0 && (
-              <span className="text-xs bg-teal-50 dark:bg-accent/10 text-teal-700 dark:text-accent px-2 py-0.5 rounded-full font-semibold border border-teal-200 dark:border-accent/20">
+              <span className="text-xs bg-teal-50 dark:bg-[#8B5CF6]/10 text-teal-700 dark:text-[#C4B5FD] px-2 py-0.5 rounded-full font-semibold border border-teal-200 dark:border-[#8B5CF6]/20">
                 {toPersianDigits(tripDurationDays)} روز سفر
               </span>
             )}
@@ -184,21 +233,21 @@ export default function JalaliCalendarPicker({
           <button
             type="button"
             onClick={() => applyPreset(2)}
-            className="text-xs px-2.5 py-1 rounded-lg bg-gray-100 dark:bg-white/5 hover:bg-gray-200 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 font-medium transition-colors"
+            className="text-xs px-3 min-h-[40px] rounded-lg glass-soft hover:bg-gray-200 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 font-medium transition-colors"
           >
             آخر هفته (۲ روز)
           </button>
           <button
             type="button"
             onClick={() => applyPreset(3)}
-            className="text-xs px-2.5 py-1 rounded-lg bg-gray-100 dark:bg-white/5 hover:bg-gray-200 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 font-medium transition-colors"
+            className="text-xs px-3 min-h-[40px] rounded-lg glass-soft hover:bg-gray-200 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 font-medium transition-colors"
           >
             ۳ روز آینده
           </button>
           <button
             type="button"
             onClick={() => applyPreset(7)}
-            className="text-xs px-2.5 py-1 rounded-lg bg-gray-100 dark:bg-white/5 hover:bg-gray-200 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 font-medium transition-colors"
+            className="text-xs px-3 min-h-[40px] rounded-lg glass-soft hover:bg-gray-200 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 font-medium transition-colors"
           >
             یک هفته
           </button>
@@ -207,7 +256,7 @@ export default function JalaliCalendarPicker({
 
       {/* Month & Navigation */}
       <div className="flex items-center justify-between px-2">
-        <button aria-label="قبلی"
+        <button
           type="button"
           onClick={handleNextMonth}
           className="p-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 transition-colors"
@@ -220,7 +269,7 @@ export default function JalaliCalendarPicker({
           {PERSIAN_MONTHS[viewJm - 1]} {toPersianDigits(viewJy)}
         </span>
 
-        <button aria-label="بعدی"
+        <button
           type="button"
           onClick={handlePrevMonth}
           className="p-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 transition-colors"
@@ -258,11 +307,11 @@ export default function JalaliCalendarPicker({
               onClick={() => handleDayClick(dayNum)}
               className={`h-9 rounded-xl text-xs font-bold transition-all relative flex items-center justify-center ${
                 selected
-                  ? 'bg-teal-600 dark:bg-accent text-white dark:text-black shadow-md scale-105 z-10'
+                  ? 'bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white shadow-md scale-105 z-10'
                   : range
-                  ? 'bg-teal-50 dark:bg-accent/15 text-teal-800 dark:text-accent'
+                  ? 'bg-teal-50 dark:bg-[#8B5CF6]/15 text-teal-800 dark:text-[#C4B5FD]'
                   : todayCell
-                  ? 'border-2 border-teal-600 dark:border-accent text-teal-700 dark:text-accent font-black'
+                  ? 'border-2 border-teal-600 dark:border-[#A78BFA] text-teal-700 dark:text-[#C4B5FD] font-black'
                   : 'hover:bg-gray-100 dark:hover:bg-white/10 text-gray-800 dark:text-gray-200'
               }`}
             >

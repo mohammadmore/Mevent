@@ -1,33 +1,16 @@
-import { fetchList } from '../lib/apiClient';
-import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
+import { placeTypeLabel } from '../lib/format';
+import { MapContainer, Marker, Popup } from 'react-leaflet';
+import { SmartTileLayer, MapUnavailableNotice } from '../lib/mapTiles';
+import { api } from '../lib/apiClient';
 import MarkerClusterGroup from 'react-leaflet-cluster';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
+import { placeIcon } from '../lib/mapSetup';
 import { Event } from '../types';
 import { useState, useEffect } from 'react';
 import { Circle, Polygon } from 'react-leaflet';
 import { PriceWidget } from './PriceWidget';
 
-import '../lib/leafletIcons';
-import { placeTypeLabel } from '../lib/placeTypes';
-
-// Drawn here, so the map needs no image from another site.
-const placeIcon = L.divIcon({
-  className: '',
-  html: '<svg width="28" height="40" viewBox="0 0 28 40"><path d="M14 0C6 0 0 6 0 14c0 10 14 26 14 26s14-16 14-26C28 6 22 0 14 0z" fill="#d97706" stroke="#fff" stroke-width="1.5"/><circle cx="14" cy="14" r="5.5" fill="#fff"/></svg>',
-  iconSize: [28, 40],
-  iconAnchor: [14, 40],
-  popupAnchor: [0, -36],
-});
-
-/** The map only reads its centre once, and the location can arrive later. */
-function Recenter({ lat, lng }: { lat: number; lng: number }) {
-  const map = useMap();
-  useEffect(() => {
-    map.setView([lat, lng]);
-  }, [map, lat, lng]);
-  return null;
-}
 
 interface MapProps {
   events: Event[];
@@ -36,40 +19,48 @@ interface MapProps {
 
 export default function MapComponent({ events, userLocation, onEventSelect, onPlaceSelect, onVibeSelect }: MapProps & { onEventSelect?: (e: Event) => void, onPlaceSelect?: (p: any) => void, onVibeSelect?: (v: any) => void }) {
   const [places, setPlaces] = useState<any[]>([]);
+  const [tilesFailed, setTilesFailed] = useState(false);
   const [vibes, setVibes] = useState<any[]>([]);
 
   useEffect(() => {
-    fetchList('/api/places').then(setPlaces).catch(console.error);
-    fetchList('/api/vibes').then(setVibes).catch(console.error);
+    api('/api/places', { silent: true }).then(data => setPlaces(data || [])).catch(() => {});
+    api('/api/vibes', { silent: true }).then(data => setVibes(data || [])).catch(() => {});
   }, []);
+
+  // When no list is passed in, show upcoming events around the user (or everywhere).
+  const [ownEvents, setOwnEvents] = useState<Event[]>([]);
+  useEffect(() => {
+    if (events && events.length > 0) return;
+    const near = userLocation ? `&lat=${userLocation.lat}&lng=${userLocation.lng}&radius=50` : '';
+    api<any>(`/api/events?limit=50${near}`, { silent: true }).then(d => setOwnEvents(d.data || [])).catch(() => {});
+  }, [events, userLocation?.lat, userLocation?.lng]);
+  const shownEvents = events && events.length > 0 ? events : ownEvents;
 
   // Default center (e.g., Tehran)
   const defaultCenter: [number, number] = userLocation ? [userLocation.lat, userLocation.lng] : [35.6892, 51.3890];
 
   return (
     <div className="w-full h-full rounded-2xl overflow-hidden shadow-sm border border-gray-200 dark:border-white/10 relative z-0">
+      {tilesFailed && <MapUnavailableNotice>نشانگرها سر جایشان هستند؛ برای جزئیات روی هر کدام بزنید یا از فهرست رویدادها استفاده کنید.</MapUnavailableNotice>}
       <MapContainer 
         center={defaultCenter} 
-        zoom={12} 
+        zoom={12}
+        maxZoom={19}
         className="w-full h-full"
         zoomControl={false}
       >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-        />
-        {userLocation && <Recenter lat={userLocation.lat} lng={userLocation.lng} />}
+        <SmartTileLayer onUnavailable={() => setTilesFailed(true)} />
         <MarkerClusterGroup chunkedLoading>
-        {(events || []).map((event) => {
+        {shownEvents.map((event) => {
           if (event.location && event.location.lat && event.location.lng) {
             return (
               <Marker key={event.id} position={[event.location.lat, event.location.lng]}>
                 <Popup>
                   <div className="text-right" dir="rtl">
-                    <h3 className="font-bold text-gray-900 text-sm mb-1">{event.title}</h3>
-                    <p className="text-xs text-gray-500 leading-relaxed">{event.location.address}</p>
-                    <div className="text-xs font-semibold text-teal-600 mt-2">
-                      <PriceWidget cost={event.cost} currency={event.currency} />
+                    <h3 className="font-bold text-gray-900 dark:text-gray-100 text-sm mb-1">{event.title}</h3>
+                    <p className="text-xs text-gray-400 leading-relaxed">{event.location.address}</p>
+                    <div className="text-xs font-semibold text-teal-600 dark:text-[#C4B5FD] mt-2">
+                      <PriceWidget cost={event.cost} />
                     </div>
                     {onEventSelect && <button className="mt-2 text-xs bg-teal-600 text-white px-2 py-1 rounded w-full" onClick={() => onEventSelect(event)}>جزئیات</button>}
                   </div>

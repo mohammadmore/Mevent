@@ -1,226 +1,226 @@
-import { and, asc, desc, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { db } from './index.ts';
-import { chains, events, hubs, interactions, tickets, users } from './schema.ts';
-import { distanceKm } from './geo.ts';
-import { containsNormalized, normalizePersianText } from './persian.ts';
-import { notify, participants } from './notifications.ts';
-import { seatsTaken } from './capacity.ts';
+import { events, interactions, places } from './schema.ts';
+import { eq, gte, lte, and, sql, or, isNull, isNotNull, gt, ne, inArray, type SQL } from 'drizzle-orm';
+import { startOfTehranDay } from '../lib/time.ts';
 
-/** The only user columns that may be shown to other people. */
-export const publicUserColumns = {
-  id: users.id,
-  name: users.name,
-  city: users.city,
-  role: users.role,
-  points: users.points,
-  website: users.website,
-  instagram: users.instagram,
-  telegram: users.telegram,
-  twitter: users.twitter,
-  coverImage: users.coverImage,
-  bio: users.bio,
-  organizerType: users.organizerType,
-  createdAt: users.createdAt,
-};
-
-type EventRow = typeof events.$inferSelect;
-
-/** An event without an end time is taken to last three hours. */
-const notOver = () => sql`coalesce(${events.endTime}, ${events.startTime} + interval '3 hours') >= now()`;
-
-/** Published events that are undated, on now or still to come. */
-const listed = () => and(eq(events.status, 'PUBLISHED'), or(isNull(events.startTime), notOver()));
-
-/** Published events with a date that are on now or still to come. */
-export const upcoming = () => and(eq(events.status, 'PUBLISHED'), isNotNull(events.startTime), notOver());
-
-/** Matches a tag with or without its leading '#'. */
-const hasTag = (tag: string): SQL => {
-  const bare = tag.replace(/^#/, '');
-  return or(
-    sql`${events.tags} @> ${JSON.stringify([bare])}::jsonb`,
-    sql`${events.tags} @> ${JSON.stringify([`#${bare}`])}::jsonb`,
-  )!;
-};
-
-interface ListOptions {
-  lat?: number;
-  lng?: number;
-  /** Leaves out events that are farther away. Events without coordinates stay. */
-  radiusKm?: number;
-  tag?: string;
-  /** Text to look for in the title, description, address, city and tags. */
-  search?: string;
-  hubId?: number;
-  limit?: number;
+// ------------------------------------------------------------------
+// Persian-aware text matching done in SQL, so search runs over all rows,
+// not only the ones the client happened to load.
+// ------------------------------------------------------------------
+export function normalizeSearchText(str: string | null | undefined): string {
+  if (!str) return '';
+  return str
+    .replace(/\u064A/g, '\u06CC').replace(/\u0643/g, '\u06A9').replace(/[\u0623\u0625\u0622]/g, '\u0627').replace(/\u0626/g, '\u06CC')
+    .replace(/[\u064B-\u065F\u200c]/g, '')
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+    .trim();
 }
 
-export async function listEvents({ lat, lng, radiusKm, tag, search, hubId, limit = 200 }: ListOptions = {}) {
-  const needle = normalizePersianText(search);
-  const filters = and(
-    tag ? hasTag(tag) : undefined,
-    needle ? or(...[events.title, events.description, events.address, events.city, sql`${events.tags}::text`].map((c) => containsNormalized(c, needle))) : undefined,
-    hubId === undefined ? undefined : or(eq(events.hubId, hubId), sql`${events.hubIds} @> ${JSON.stringify([hubId])}::jsonb`),
-  );
+// Arabic yeh/kaf/alef variants -> Persian forms; diacritics and ZWNJ are dropped (same as normalizeSearchText).
+const TRANSLATE_FROM = '\u064A\u0643\u0623\u0625\u0622\u0626';
+const TRANSLATE_TO = '\u06CC\u06A9\u0627\u0627\u0627\u06CC';
+const STRIP_PATTERN = '[\u064B-\u065F\u200c]';
 
-  if (lat === undefined || lng === undefined) {
-    return db.select().from(events).where(and(listed(), filters))
-      .orderBy(sql`${events.startTime} ASC NULLS LAST`, asc(events.id)).limit(limit);
+export function normalizedColumn(column: SQL | any): SQL {
+  return sql`regexp_replace(translate(lower(coalesce(${column}::text, '')), ${TRANSLATE_FROM}, ${TRANSLATE_TO}), ${STRIP_PATTERN}, '', 'g')`;
+}
+
+// Drizzle expands JS arrays into a parameter list, so build a typed ARRAY[...] explicitly.
+function textArray(values: string[]): SQL {
+  return sql`ARRAY[${sql.join(values.map(v => sql`${v}`), sql`, `)}]::text[]`;
+}
+
+function likePattern(term: string) {
+  return '%' + term.replace(/[\\%_]/g, m => '\\' + m) + '%';
+}
+
+/** Every word of the query must appear in one of the given columns. */
+export function textSearchCondition(q: string | undefined, columns: any[]): SQL | undefined {
+  const terms = normalizeSearchText(q).split(' ').filter(Boolean).slice(0, 6);
+  if (terms.length === 0) return undefined;
+  return and(...terms.map(term => or(...columns.map(c => sql`${normalizedColumn(c)} LIKE ${likePattern(term)}`))));
+}
+
+// Published events that have not finished yet (or have no fixed date).
+export function upcomingCondition() {
+  const now = new Date();
+  return and(
+    eq(events.status, 'PUBLISHED'),
+    or(
+      isNull(events.startTime),
+      gte(events.endTime, now),
+      and(isNull(events.endTime), gte(events.startTime, startOfTehranDay(now)))
+    )
+  )!;
+}
+
+function tagCondition(tag?: string): SQL | undefined {
+  if (!tag) return undefined;
+  const bare = tag.replace(/^#/, '');
+  return sql`(${events.tags} @> ${JSON.stringify([bare])}::jsonb OR ${events.tags} @> ${JSON.stringify(['#' + bare])}::jsonb)`;
+}
+
+export function distanceSql(lat: number, lng: number, latCol: any = events.lat, lngCol: any = events.lng) {
+  return sql<number>`(6371 * 2 * ASIN(SQRT(
+    POWER(SIN(RADIANS(${latCol} - ${lat}) / 2), 2) +
+    COS(RADIANS(${lat})) * COS(RADIANS(${latCol})) * POWER(SIN(RADIANS(${lngCol} - ${lng}) / 2), 2)
+  )))`;
+}
+
+export interface EventQuery {
+  q?: string;
+  city?: string;
+  tag?: string;
+  lat?: number;
+  lng?: number;
+  radiusKm?: number;
+  /** Events overlapping [from, to); undated "flexible" events are kept and listed last. */
+  from?: Date;
+  to?: Date;
+  price?: 'all' | 'free' | 'paid';
+  preferences?: string[];
+  hubId?: number;
+  limit: number;
+  offset: number;
+}
+
+/** One query for discovery, search, nearby and hub listings, with paging. */
+export async function queryEvents(opts: EventQuery) {
+  const hasLocation = opts.lat !== undefined && opts.lng !== undefined && !isNaN(opts.lat) && !isNaN(opts.lng);
+  const distance = hasLocation ? distanceSql(opts.lat!, opts.lng!) : null;
+
+  const conditions: (SQL | undefined)[] = [
+    upcomingCondition(),
+    tagCondition(opts.tag),
+    textSearchCondition(opts.q, [events.title, events.description, events.tags, events.address]),
+  ];
+  if (opts.city) conditions.push(sql`${normalizedColumn(events.city)} = ${normalizeSearchText(opts.city)}`);
+  if (opts.price === 'free') conditions.push(eq(events.cost, 0));
+  if (opts.price === 'paid') conditions.push(gt(events.cost, 0));
+  if (opts.hubId) {
+    conditions.push(or(eq(events.hubId, opts.hubId), sql`${events.hubIds} @> ${JSON.stringify([opts.hubId])}::jsonb`));
+  }
+  if (opts.from && opts.to) {
+    conditions.push(or(
+      and(isNull(events.startTime), isNotNull(events.fuzzyTime)),
+      and(lte(events.startTime, opts.to), gte(sql`coalesce(${events.endTime}, ${events.startTime})`, opts.from))
+    ));
+  }
+  if (distance && opts.radiusKm) {
+    // Events without coordinates stay visible (they cannot be ruled out), but sort last.
+    conditions.push(sql`(${events.lat} IS NULL OR ${events.lng} IS NULL OR ${distance} <= ${opts.radiusKm})`);
   }
 
-  const distance = distanceKm(events.lat, events.lng, lat, lng);
-  return db
-    .select({ ...getTableColumns(events), distance: distance.as('distance') })
+  const prefs = (opts.preferences || []).filter(p => typeof p === 'string').slice(0, 30);
+  const orderBy: SQL[] = [];
+  if (prefs.length) {
+    // Events matching more of the user's interests come first.
+    orderBy.push(sql`(SELECT count(*) FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${events.tags}) = 'array' THEN ${events.tags} ELSE '[]'::jsonb END) AS t(tag) WHERE t.tag = ANY(${textArray(prefs)})) DESC`);
+  }
+  if (distance) orderBy.push(sql`CASE WHEN ${events.lat} IS NOT NULL AND ${events.lng} IS NOT NULL THEN ${distance} ELSE 999999 END`);
+  orderBy.push(sql`${events.startTime} ASC NULLS LAST`, sql`${events.id} DESC`);
+
+  const rows = await db
+    .select({ event: events, distance: distance ?? sql<number | null>`NULL::float` })
     .from(events)
-    .where(and(
-      listed(),
-      filters,
-      radiusKm === undefined ? undefined : or(isNull(events.lat), isNull(events.lng), sql`${distance} <= ${radiusKm}`),
-    ))
-    .orderBy(sql`distance ASC NULLS LAST`, asc(events.id))
+    .where(and(...conditions))
+    .orderBy(...orderBy)
+    .limit(opts.limit + 1)
+    .offset(opts.offset);
+
+  return {
+    items: rows.slice(0, opts.limit).map(r => ({ ...r.event, distance: r.distance === null ? null : Number(r.distance) })),
+    hasMore: rows.length > opts.limit,
+  };
+}
+
+export async function getSimilarEvents(eventId: number, limit = 4) {
+  const [current] = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
+  if (!current) return [];
+  const tags = Array.isArray(current.tags) ? (current.tags as string[]) : [];
+  const tagOverlap = tags.length
+    ? sql<number>`(SELECT count(*) FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${events.tags}) = 'array' THEN ${events.tags} ELSE '[]'::jsonb END) AS t(tag) WHERE t.tag = ANY(${textArray(tags)}))`
+    : sql<number>`0`;
+  const score = sql<number>`(${tagOverlap} * 2
+    + CASE WHEN ${events.organizerId} = ${current.organizerId} THEN 3 ELSE 0 END
+    + CASE WHEN ${current.hubId}::int IS NOT NULL AND ${events.hubId} = ${current.hubId}::int THEN 2 ELSE 0 END)`;
+  return db.select().from(events)
+    .where(and(upcomingCondition(), ne(events.id, eventId), eq(events.city, current.city)))
+    .orderBy(sql`${score} DESC`, sql`${events.startTime} ASC NULLS LAST`)
     .limit(limit);
 }
 
-/** Adds the nested `location` and public `organizer` that the client expects. */
-export async function presentEvents<T extends EventRow>(rows: T[]) {
-  const organizerIds = [...new Set(rows.map((e) => e.organizerId))];
-  const organizers = organizerIds.length
-    ? await db.select(publicUserColumns).from(users).where(inArray(users.id, organizerIds))
-    : [];
-  const byId = new Map(organizers.map((o) => [o.id, o]));
-  return rows.map((e) => ({
-    ...e,
-    location: { address: e.address, lat: e.lat, lng: e.lng },
-    organizer: byId.get(e.organizerId) ?? null,
-  }));
+/** Published places near a point (or in the same city when the point is unknown). */
+export async function getPlacesNear(opts: { city?: string; lat?: number | null; lng?: number | null; radiusKm: number; excludeId?: number; limit: number }) {
+  const hasPoint = opts.lat != null && opts.lng != null;
+  const distance = hasPoint ? distanceSql(opts.lat!, opts.lng!, places.lat, places.lng) : null;
+  const conditions: (SQL | undefined)[] = [eq(places.status, 'PUBLISHED')];
+  if (opts.city) conditions.push(eq(places.city, opts.city));
+  if (opts.excludeId) conditions.push(ne(places.id, opts.excludeId));
+  if (distance) conditions.push(isNotNull(places.lat), isNotNull(places.lng), sql`${distance} <= ${opts.radiusKm}`);
+  const rows = await db.select({ place: places, distance: distance ?? sql<number | null>`NULL::float` })
+    .from(places).where(and(...conditions))
+    .orderBy(distance ? sql`${distance} ASC` : sql`${places.id} DESC`)
+    .limit(opts.limit);
+  return rows.map(r => ({ ...r.place, distance: r.distance === null ? null : Number(r.distance) }));
 }
 
-export async function getEvent(id: number): Promise<EventRow | undefined> {
-  const [event] = await db.select().from(events).where(eq(events.id, id)).limit(1);
-  return event;
+/** Upcoming events at a place first, then the closest ones around it. */
+export async function getEventsNearPlace(place: { id: number; lat: number | null; lng: number | null }, radiusKm: number, limit: number) {
+  const hasPoint = place.lat != null && place.lng != null;
+  const distance = hasPoint ? distanceSql(place.lat!, place.lng!) : null;
+  const atPlace = eq(events.placeId, place.id);
+  const near = distance ? and(isNotNull(events.lat), isNotNull(events.lng), sql`${distance} <= ${radiusKm}`) : undefined;
+  const rows = await db.select({ event: events, distance: distance ?? sql<number | null>`NULL::float` })
+    .from(events)
+    .where(and(upcomingCondition(), near ? or(atPlace, near) : atPlace))
+    .orderBy(sql`CASE WHEN ${events.placeId} = ${place.id} THEN 0 ELSE 1 END`, distance ? sql`${distance} ASC` : sql`${events.startTime} ASC NULLS LAST`)
+    .limit(limit);
+  return rows.map(r => ({ ...r.event, distance: r.distance === null ? null : Number(r.distance) }));
 }
 
-export async function getInteractedEvents(userId: number, type: 'SAVE' | 'RSVP') {
-  const ids = db.select({ id: interactions.eventId }).from(interactions)
+export async function searchPlaces(opts: { q?: string; city?: string; limit: number; offset: number }) {
+  const conditions: (SQL | undefined)[] = [
+    eq(places.status, 'PUBLISHED'),
+    textSearchCondition(opts.q, [places.name, places.description, places.address, places.type, places.amenities]),
+  ];
+  if (opts.city) conditions.push(sql`${normalizedColumn(places.city)} = ${normalizeSearchText(opts.city)}`);
+  const rows = await db.select().from(places).where(and(...conditions)).orderBy(sql`${places.id} DESC`).limit(opts.limit + 1).offset(opts.offset);
+  return { items: rows.slice(0, opts.limit), hasMore: rows.length > opts.limit };
+}
+
+export async function getSavedEvents(userId: number) {
+  return getInteractedEvents(userId, 'SAVE');
+}
+
+export async function getRsvpEvents(userId: number) {
+  return getInteractedEvents(userId, 'RSVP');
+}
+
+async function getInteractedEvents(userId: number, type: string) {
+  const result = await db.select({ event: events })
+    .from(interactions)
+    .innerJoin(events, eq(interactions.eventId, events.id))
     .where(and(eq(interactions.userId, userId), eq(interactions.type, type)));
-  return db.select().from(events)
-    // A draft was withdrawn. Someone who registered still sees it; for a bookmark it is gone.
-    .where(and(inArray(events.id, ids), type === 'SAVE' ? ne(events.status, 'DRAFT') : undefined)).orderBy(asc(events.startTime));
+  const uniqueEvents = new Map<number, typeof events.$inferSelect>();
+  result.forEach(r => uniqueEvents.set(r.event.id, r.event));
+  return Array.from(uniqueEvents.values());
 }
 
 export async function createEvent(data: typeof events.$inferInsert) {
-  const [created] = await db.insert(events).values(data).returning();
-  return created;
+  const result = await db.insert(events).values(data).returning();
+  return result[0];
 }
 
-/** Inserts a crawled event unless the same one was imported before. */
-export async function createCrawledEvent(data: typeof events.$inferInsert) {
-  const [duplicate] = await db.select({ id: events.id }).from(events).where(and(
-    eq(events.source, 'CRAWLER'),
-    eq(events.title, data.title),
-    data.startTime ? eq(events.startTime, data.startTime) : isNull(events.startTime),
-  )).limit(1);
-  return duplicate ? null : createEvent({ ...data, source: 'CRAWLER' });
+export async function getOrganizerEvents(organizerId: number, publishedOnly = false) {
+  const condition = publishedOnly
+    ? and(eq(events.organizerId, organizerId), eq(events.status, 'PUBLISHED'))
+    : eq(events.organizerId, organizerId);
+  return await db.select().from(events).where(condition);
 }
 
-export async function getOrganizerEvents(organizerId: number, includeUnpublished: boolean) {
-  return db.select().from(events).where(and(
-    or(eq(events.organizerId, organizerId), sql`${events.coOrganizerIds} @> ${JSON.stringify([organizerId])}::jsonb`),
-    includeUnpublished ? undefined : eq(events.status, 'PUBLISHED'),
-  )).orderBy(sql`${events.startTime} DESC NULLS FIRST`, desc(events.id)).limit(500);
-}
-
-/** Whether a user registered for an event or has ever held a ticket for it. */
-export async function takesPart(userId: number, eventId: number): Promise<boolean> {
-  const { rows } = await db.execute(sql`
-    SELECT 1 FROM interactions WHERE user_id = ${userId} AND event_id = ${eventId} AND type = 'RSVP'
-    UNION ALL SELECT 1 FROM tickets WHERE user_id = ${userId} AND event_id = ${eventId} LIMIT 1`);
-  return rows.length > 0;
-}
-
-export type UpdateError = { capacity: number } | 'HAS_GUESTS' | 'HAS_REFUNDS';
-
-/** Saves changes to an event and tells the people who are coming about the ones that matter to them. */
-export async function updateEvent(id: number, changes: Partial<typeof events.$inferInsert>): Promise<UpdateError | null> {
-  return db.transaction(async (tx) => {
-    const [before] = await tx.select().from(events).where(eq(events.id, id)).for('update');
-    const taken = await seatsTaken(tx, before);
-    if (changes.capacity !== undefined && changes.capacity < before.capacity && changes.capacity < taken) return { capacity: taken };
-    // People who registered for free have no ticket, and would lose their seats.
-    if (before.cost === 0 && changes.cost && taken > 0) return 'HAS_GUESTS';
-    if (before.status === 'CANCELLED' && changes.status && changes.status !== 'CANCELLED') {
-      const [refund] = await tx.select({ id: tickets.id }).from(tickets)
-        .where(and(eq(tickets.eventId, id), inArray(tickets.paymentStatus, ['REFUND_PENDING', 'REFUNDED']))).limit(1);
-      if (refund) return 'HAS_REFUNDS';
-    }
-
-    const [after] = await tx.update(events).set(changes).where(eq(events.id, id)).returning();
-    const guests = await participants(tx, id);
-    const added = (after.coOrganizerIds as number[] ?? []).filter((c) => !(before.coOrganizerIds as number[] ?? []).includes(c));
-    if (added.length) {
-      await notify(tx, added, { eventId: id, title: 'همکار یک رویداد شدید', body: `شما به‌عنوان همکار برگزاری «${after.title}» ثبت شدید. از پنل برگزارکننده می‌توانید از آن خارج شوید.` });
-    }
-
-    if (after.status === 'CANCELLED' && before.status !== 'CANCELLED') {
-      const returned = await tx.update(tickets)
-        .set({ paymentStatus: sql`CASE WHEN ${tickets.amount} > 0 THEN 'REFUND_PENDING' ELSE 'CANCELLED' END` })
-        .where(and(eq(tickets.eventId, id), eq(tickets.paymentStatus, 'PAID'))).returning({ userId: tickets.userId, amount: tickets.amount });
-      const owed = new Set(returned.filter((t) => t.amount > 0).map((t) => t.userId));
-      await notify(tx, guests.filter((g) => !owed.has(g)), { eventId: id, title: 'رویداد لغو شد', body: `«${after.title}» لغو شد.` });
-      await notify(tx, [...owed], { eventId: id, title: 'رویداد لغو شد', body: `«${after.title}» لغو شد و مبلغ بلیت شما در نوبت بازپرداخت است.` });
-    } else if (after.status === 'PUBLISHED') {
-      const time = (d: Date | null) => d?.getTime() ?? null;
-      const changed = [
-        ...(time(before.startTime) !== time(after.startTime) || time(before.endTime) !== time(after.endTime) ? ['زمان'] : []),
-        ...((before.address ?? '') !== (after.address ?? '') ? ['مکان'] : []),
-      ];
-      if (changed.length) await notify(tx, guests, { eventId: id, title: 'رویداد تغییر کرد', body: `${changed.join(' و ')} «${after.title}» تغییر کرد. جزئیات تازه را ببینید.` });
-    }
-    return null;
-  });
-}
-
-/**
- * Deletes an event with its interactions and tickets, all or nothing.
- * Returns false when paid tickets exist and `force` is not set.
- */
-export async function deleteEvent(id: number, force: boolean): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    // The lock keeps a purchase from landing between the check and the delete.
-    const [event] = await tx.select().from(events).where(eq(events.id, id)).for('update');
-    if (!force) {
-      const [sold] = await tx.select({ id: tickets.id }).from(tickets)
-        .where(and(eq(tickets.eventId, id), ne(tickets.paymentStatus, 'CANCELLED'), gt(tickets.amount, 0))).limit(1);
-      if (sold) return false;
-    }
-    if (event?.status === 'PUBLISHED' && (!event.startTime || event.startTime > new Date())) {
-      await notify(tx, await participants(tx, id), { title: 'رویداد حذف شد', body: `«${event.title}» حذف شد و برگزار نمی‌شود.` });
-    }
-    await tx.delete(interactions).where(eq(interactions.eventId, id));
-    await tx.delete(tickets).where(eq(tickets.eventId, id));
-    await tx.delete(events).where(eq(events.id, id));
-    return true;
-  });
-}
-
-/** Drops a community from every event that names it. */
-export async function deleteHub(id: number) {
-  await db.transaction(async (tx) => {
-    await tx.update(events).set({ hubId: null }).where(eq(events.hubId, id));
-    await tx.update(events).set({
-      hubIds: sql`(SELECT coalesce(jsonb_agg(h), '[]'::jsonb) FROM jsonb_array_elements(${events.hubIds}) h WHERE h <> to_jsonb(${id}::int))`,
-    }).where(sql`${events.hubIds} @> ${JSON.stringify([id])}::jsonb`);
-    await tx.delete(hubs).where(eq(hubs.id, id));
-  });
-}
-
-/** Makes `eventIds` the exact set of events in a chain. Only the chain owner's events can join. */
-export async function setChainEvents(chain: typeof chains.$inferSelect, eventIds: number[]) {
-  await db.transaction(async (tx) => {
-    await tx.update(events).set({ chainId: null }).where(eq(events.chainId, chain.id));
-    if (eventIds.length) {
-      await tx.update(events).set({ chainId: chain.id })
-        .where(and(inArray(events.id, eventIds), eq(events.organizerId, chain.organizerId)));
-    }
-  });
+export async function getEventsByIds(ids: number[]) {
+  if (ids.length === 0) return [];
+  return db.select().from(events).where(inArray(events.id, ids));
 }

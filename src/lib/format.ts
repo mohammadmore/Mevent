@@ -1,67 +1,91 @@
-type DateInput = string | number | Date | null | undefined;
+import { APP_TIME_ZONE } from './time';
+import { PLACE_TYPE_LABELS } from './moods';
 
-const toDate = (value: DateInput) => {
-  if (value === null || value === undefined || value === '') return null;
-  const date = new Date(value);
-  return isNaN(date.getTime()) ? null : date;
-};
+// Display helpers. Dates are always shown in Iran time (Asia/Tehran), regardless of the
+// device's time zone, so an event's time reads the same for every visitor.
 
-const TEHRAN_MINUTES = 210;
+export const pNum = (n: unknown) => (n === null || n === undefined ? '' : String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[+d]));
 
-/**
- * Event times are Tehran times, wherever the reader is. These two convert to and
- * from a Date whose *local* fields show the Tehran clock, as date pickers need.
- */
-export const toTehranClock = (date: Date) => new Date(date.getTime() + (TEHRAN_MINUTES + date.getTimezoneOffset()) * 60_000);
-export const fromTehranClock = (clock: Date) => new Date(clock.getTime() - (TEHRAN_MINUTES + clock.getTimezoneOffset()) * 60_000);
+const dateParts = new Intl.DateTimeFormat('fa-IR', { timeZone: APP_TIME_ZONE, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', calendar: 'persian' });
+const timeFormat = new Intl.DateTimeFormat('fa-IR', { timeZone: APP_TIME_ZONE, hour: '2-digit', minute: '2-digit', calendar: 'persian' });
+const shortDate = new Intl.DateTimeFormat('fa-IR', { timeZone: APP_TIME_ZONE, day: 'numeric', month: 'long', calendar: 'persian' });
+const relativeFormat = new Intl.RelativeTimeFormat('fa', { numeric: 'auto' });
 
-const timeFormat = new Intl.DateTimeFormat('fa-IR', { timeStyle: 'short', calendar: 'persian', timeZone: 'Asia/Tehran' });
-const MIDNIGHT = timeFormat.format(new Date('2024-01-01T00:00:00+03:30'));
-
-/** Date and time in the Persian calendar, or null when there is no valid date. The time is empty at midnight: only the day is known. */
-export function persianDateParts(value: DateInput): { datePart: string; timePart: string } | null {
-  const date = toDate(value);
-  if (!date) return null;
-  const parts = new Intl.DateTimeFormat('fa-IR', {
-    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', calendar: 'persian', timeZone: 'Asia/Tehran',
-  }).formatToParts(date);
-  const dict = Object.fromEntries(parts.map((p) => [p.type, p.value]));
-  const time = timeFormat.format(date);
-  return {
-    datePart: `${dict.weekday} ${dict.day} ${dict.month} ${dict.year}`,
-    timePart: time === MIDNIGHT ? '' : time,
-  };
+function toDate(value: string | Date | null | undefined): Date | null {
+  if (!value) return null;
+  const d = new Date(value);
+  return isNaN(d.getTime()) ? null : d;
 }
 
-export function formatEventDate(value: DateInput): string {
-  const parts = persianDateParts(value);
-  return parts ? [parts.datePart, parts.timePart].filter(Boolean).join(' • ') : 'زمان نامشخص';
+export function formatDateParts(value: string | Date | null | undefined) {
+  const d = toDate(value);
+  if (!d) return { datePart: '', timePart: '' };
+  const dict = Object.fromEntries(dateParts.formatToParts(d).map(p => [p.type, p.value]));
+  return { datePart: `${dict.weekday} ${dict.day} ${dict.month} ${dict.year}`, timePart: timeFormat.format(d) };
 }
 
-/** `fuzzyTime` is either plain text or JSON with a `label`. */
-export function fuzzyTimeLabel(fuzzyTime: string | null | undefined): string {
-  if (!fuzzyTime) return '';
-  if (!fuzzyTime.startsWith('{')) return fuzzyTime;
-  try {
-    return JSON.parse(fuzzyTime).label ?? '';
-  } catch {
-    return '';
+export function formatEventDate(value: string | Date | null | undefined) {
+  const { datePart, timePart } = formatDateParts(value);
+  return datePart ? `${datePart} • ${timePart}` : 'زمان نامشخص';
+}
+
+export function formatShortDate(value: string | Date | null | undefined) {
+  const d = toDate(value);
+  return d ? shortDate.format(d) : '';
+}
+
+/** "Every Friday" style events store a label instead of a fixed start time. */
+export function fuzzyTimeLabel(fuzzyTime: string | null | undefined): string | null {
+  if (!fuzzyTime) return null;
+  if (fuzzyTime.startsWith('{')) {
+    try { return JSON.parse(fuzzyTime).label || null; } catch { return fuzzyTime; }
   }
+  return fuzzyTime;
 }
 
-/** When an event happens: its approximate time when it has one, otherwise the exact date. */
-export const eventTimeLabel = (event: { fuzzyTime?: string | null; startTime?: DateInput }) =>
-  fuzzyTimeLabel(event.fuzzyTime) || formatEventDate(event.startTime);
+export function eventTimeLabel(event: { startTime?: string | Date | null; fuzzyTime?: string | null }) {
+  return fuzzyTimeLabel(event.fuzzyTime) || (event.startTime ? formatEventDate(event.startTime) : 'زمان نامشخص');
+}
 
-/** Makes a site address that was typed without a scheme clickable. */
-export const externalUrl = (url: string) => (/^https?:\/\//i.test(url) ? url : `https://${url}`);
+export function formatDistance(km: number | null | undefined) {
+  if (km === null || km === undefined || !isFinite(km)) return null;
+  return km < 1 ? `${pNum(Math.round(km * 1000))} متر` : `${pNum(km.toFixed(1))} کیلومتر`;
+}
 
-const EARTH_DIAMETER_KM = 12742;
-export function distanceLabel(lat1?: number | null, lng1?: number | null, lat2?: number | null, lng2?: number | null) {
-  if (lat1 == null || lng1 == null || lat2 == null || lng2 == null) return null;
-  const rad = Math.PI / 180;
-  const a = 0.5 - Math.cos((lat2 - lat1) * rad) / 2 +
-    (Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * (1 - Math.cos((lng2 - lng1) * rad))) / 2;
-  const km = EARTH_DIAMETER_KM * Math.asin(Math.sqrt(a));
-  return km < 1 ? `${Math.round(km * 1000)} متر` : `${km.toFixed(1)} کیلومتر`;
+export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number) {
+  const p = Math.PI / 180;
+  const a = 0.5 - Math.cos((lat2 - lat1) * p) / 2 + Math.cos(lat1 * p) * Math.cos(lat2 * p) * (1 - Math.cos((lon2 - lon1) * p)) / 2;
+  return 12742 * Math.asin(Math.sqrt(a));
+}
+
+export function timeAgo(value: string | Date | null | undefined) {
+  const d = toDate(value);
+  if (!d) return '';
+  const seconds = Math.round((d.getTime() - Date.now()) / 1000);
+  const abs = Math.abs(seconds);
+  if (abs < 60) return relativeFormat.format(Math.round(seconds), 'second');
+  if (abs < 3600) return relativeFormat.format(Math.round(seconds / 60), 'minute');
+  if (abs < 86400) return relativeFormat.format(Math.round(seconds / 3600), 'hour');
+  return relativeFormat.format(Math.round(seconds / 86400), 'day');
+}
+
+export function formatToman(amount: number) {
+  return `${pNum(amount.toLocaleString('en-US'))} تومان`;
+}
+
+/** Price as a quiet aside ("مجانی", "۶۰ هزار تومان"), for cards where the plan matters more than the cost. */
+export function softPrice(cost: number) {
+  if (!cost) return 'مجانی';
+  if (cost < 1_000_000) return `${pNum(Math.round(cost / 1000))} هزار تومان`;
+  return `${pNum(parseFloat((cost / 1_000_000).toFixed(1)))} میلیون تومان`;
+}
+
+/** "CAFE" → "کافه" (unknown types stay as they are). */
+export function placeTypeLabel(type: string | null | undefined) {
+  return (type && PLACE_TYPE_LABELS[type]) || type || '';
+}
+
+/** Opening hours text ("08:00 تا 23:00") with Persian digits. */
+export function hoursLabel(hours: string | null | undefined) {
+  return hours ? pNum(hours) : '';
 }

@@ -1,8 +1,7 @@
 {
   "name": "Mevent",
-  "description": "A personalized event discovery app with recommendations based on time, location, and user interests.",
+  "description": "Event discovery by city, date and interests, with tickets, trip planning and quick search.",
   "requestFramePermissions": [
     "geolocation"
-  ],
-  "majorCapabilities": []
+  ]
 }

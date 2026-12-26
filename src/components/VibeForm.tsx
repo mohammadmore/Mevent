@@ -1,31 +1,41 @@
 import React, { useState } from 'react';
-import { apiFetch, errorMessage, showToast } from '../lib/apiClient';
-import { DAYS_OF_WEEK, formatSchedule } from '../lib/schedule';
+import { useAuth } from '../lib/AuthContext';
+import { useToast } from './Toast';
 import { Sparkles, Map, Clock, Plus, Trash2 } from 'lucide-react';
 import LocationPicker from './LocationPicker';
 
-export default function VibeForm({ onSuccess, initialData }: any) {
+const DAYS_OF_WEEK = [
+  { value: 6, label: 'شنبه' },
+  { value: 0, label: 'یکشنبه' },
+  { value: 1, label: 'دوشنبه' },
+  { value: 2, label: 'سه‌شنبه' },
+  { value: 3, label: 'چهارشنبه' },
+  { value: 4, label: 'پنج‌شنبه' },
+  { value: 5, label: 'جمعه' },
+];
+
+export default function VibeForm({ onSuccess, initialData, isAdmin }: any) {
+  const { user } = useAuth();
+  const { addToast } = useToast();
   const [loading, setLoading] = useState(false);
-  const [formData, setFormData] = useState({
-    title: initialData?.title || '',
-    description: initialData?.description || '',
-    areaName: initialData?.areaName || '',
-    imageUrl: initialData?.imageUrls?.[0] || ''
+  const [formData, setFormData] = useState(initialData || {
+    title: '',
+    name: '',
+    description: '',
+    areaName: '',
+    imageUrl: ''
   });
-  // The best time is stored as readable text, so an edit starts from fresh time
-  // fields and replaces the stored text only when they are used.
-  const [scheduleTouched, setScheduleTouched] = useState(!initialData);
   
   const [scheduleType, setScheduleType] = useState<'regular' | 'variable'>(
-    'regular'
+    initialData?.advancedDetails?.scheduleType || 'regular'
   );
 
   const [regularTimeSlots, setRegularTimeSlots] = useState<{openTime: string, closeTime: string}[]>(
-    [{ openTime: '16:00', closeTime: '20:00' }]
+    initialData?.advancedDetails?.regularTimeSlots || [{ openTime: '16:00', closeTime: '20:00' }]
   );
 
   const [variableSchedule, setVariableSchedule] = useState<any[]>(
-    DAYS_OF_WEEK.map(d => ({
+    initialData?.advancedDetails?.variableSchedule || DAYS_OF_WEEK.map(d => ({
       dayOfWeek: d.value,
       isClosed: false,
       timeSlots: [{ openTime: '16:00', closeTime: '20:00' }]
@@ -33,89 +43,79 @@ export default function VibeForm({ onSuccess, initialData }: any) {
   );
 
   const [waypoints, setWaypoints] = useState<{lat: number, lng: number}[]>(
-    initialData?.polygon || []
+    initialData?.advancedDetails?.waypoints || []
   );
 
   const [currentLoc, setCurrentLoc] = useState<{lat: number, lng: number} | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.title) return showToast('عنوان حال و هوا الزامی است', 'error');
+    if (!formData.title) return addToast('عنوان حال و هوا الزامی است', 'error');
     setLoading(true);
     try {
-      const res = await apiFetch(initialData ? `/api/vibes/${initialData.id}` : '/api/vibes', {
+      const payload = {
+        ...formData,
+        advancedDetails: {
+          scheduleType,
+          regularTimeSlots,
+          variableSchedule,
+          waypoints
+        }
+      };
+      const res = await fetch(initialData ? `/api/admin/vibes/${initialData.id}` : '/api/vibes', {
         method: initialData ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: formData.title,
-          description: formData.description,
-          areaName: formData.areaName,
-          imageUrls: [formData.imageUrl.trim(), ...(initialData?.imageUrls || []).slice(1)].filter(Boolean),
-          polygon: waypoints.map(({ lat, lng }) => ({ lat, lng })),
-          ...(scheduleTouched && {
-            bestTimeToExperience: formatSchedule(
-              scheduleType === 'regular'
-                ? { type: 'regular', slots: regularTimeSlots }
-                : { type: 'variable', days: variableSchedule }
-            ),
-          }),
-        }),
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
-        showToast('حال و هوا با موفقیت ثبت شد', 'success');
+        addToast('حال و هوا با موفقیت ثبت شد', 'success');
         if (onSuccess) onSuccess();
       } else {
-        showToast(await errorMessage(res, 'خطا در ثبت'), 'error');
+        const data = await res.json().catch(() => null);
+        addToast(data?.error || 'خطا در ثبت', 'error');
       }
-    } catch {
-      showToast('خطا در ارتباط با سرور', 'error');
+    } catch (err) {
+      addToast('خطا در ثبت', 'error');
     } finally {
       setLoading(false);
     }
   };
 
   const addRegularTimeSlot = () => {
-    setScheduleTouched(true);
     setRegularTimeSlots([...regularTimeSlots, { openTime: '16:00', closeTime: '23:00' }]);
   };
 
   const removeRegularTimeSlot = (index: number) => {
-    setScheduleTouched(true);
     setRegularTimeSlots(regularTimeSlots.filter((_, i) => i !== index));
   };
 
   const updateRegularTimeSlot = (index: number, key: string, value: string) => {
     const newSlots = [...regularTimeSlots];
     newSlots[index] = { ...newSlots[index], [key]: value };
-    setScheduleTouched(true);
     setRegularTimeSlots(newSlots);
   };
 
   const addVariableTimeSlot = (dayIndex: number) => {
     const newSchedule = [...variableSchedule];
     newSchedule[dayIndex].timeSlots.push({ openTime: '16:00', closeTime: '23:00' });
-    setScheduleTouched(true);
     setVariableSchedule(newSchedule);
   };
 
   const removeVariableTimeSlot = (dayIndex: number, slotIndex: number) => {
     const newSchedule = [...variableSchedule];
     newSchedule[dayIndex].timeSlots.splice(slotIndex, 1);
-    setScheduleTouched(true);
     setVariableSchedule(newSchedule);
   };
 
   const updateVariableTimeSlot = (dayIndex: number, slotIndex: number, key: string, value: string) => {
     const newSchedule = [...variableSchedule];
     newSchedule[dayIndex].timeSlots[slotIndex] = { ...newSchedule[dayIndex].timeSlots[slotIndex], [key]: value };
-    setScheduleTouched(true);
     setVariableSchedule(newSchedule);
   };
 
   const updateVariableDay = (dayIndex: number, key: string, value: any) => {
     const newSchedule = [...variableSchedule];
     newSchedule[dayIndex] = { ...newSchedule[dayIndex], [key]: value };
-    setScheduleTouched(true);
     setVariableSchedule(newSchedule);
   };
 
@@ -124,31 +124,31 @@ export default function VibeForm({ onSuccess, initialData }: any) {
       setWaypoints([...waypoints, currentLoc]);
       setCurrentLoc(null);
     } else {
-      showToast('لطفا یک نقطه روی نقشه انتخاب کنید', 'info');
+      addToast('لطفا یک نقطه روی نقشه انتخاب کنید', 'info');
     }
   };
 
   return (
     <div className="space-y-6" dir="rtl">
-      <h2 className="text-2xl font-bold text-olive dark:text-gray-100 mb-6 flex items-center gap-2">
+      <h2 className="text-2xl font-bold text-[#4C1D95] dark:text-gray-100 mb-6 flex items-center gap-2">
         <Sparkles className="w-6 h-6 text-indigo-500" />
         {initialData ? 'ویرایش حال و هوا' : 'ثبت حال و هوای جدید'}
       </h2>
       <form onSubmit={handleSubmit} className="space-y-6">
         <div>
-          <label className="block text-sm text-gray-500 dark:text-gray-400 mb-1">عنوان (مثلا: قدم زدن در ولیعصر)</label>
-          <input required type="text" value={formData.title} onChange={e => setFormData({ ...formData, title: e.target.value })} className="w-full px-3 py-2 border border-gray-200 dark:border-white/10 rounded-xl bg-white/50 dark:bg-black/50 text-gray-800 dark:text-gray-100" />
+          <label className="block text-sm text-gray-400 mb-1">عنوان (مثلا: قدم زدن در ولیعصر)</label>
+          <input required type="text" value={formData.title} onChange={e => setFormData({ ...formData, title: e.target.value, name: e.target.value })} className="w-full px-3 py-2 border border-gray-200 dark:border-white/10 rounded-xl bg-white/50 dark:bg-black/50 text-gray-800 dark:text-gray-100" />
         </div>
         <div>
-          <label className="block text-sm text-gray-500 dark:text-gray-400 mb-1">توضیحات</label>
+          <label className="block text-sm text-gray-400 mb-1">توضیحات</label>
           <textarea required rows={3} value={formData.description || ''} onChange={e => setFormData({ ...formData, description: e.target.value })} className="w-full px-3 py-2 border border-gray-200 dark:border-white/10 rounded-xl bg-white/50 dark:bg-black/50 text-gray-800 dark:text-gray-100"></textarea>
         </div>
         <div>
-          <label className="block text-sm text-gray-500 dark:text-gray-400 mb-1">نام منطقه یا محله</label>
+          <label className="block text-sm text-gray-400 mb-1">نام منطقه یا محله</label>
           <input type="text" value={formData.areaName} onChange={e => setFormData({ ...formData, areaName: e.target.value })} className="w-full px-3 py-2 border border-gray-200 dark:border-white/10 rounded-xl bg-white/50 dark:bg-black/50 text-gray-800 dark:text-gray-100" />
         </div>
         
-        <div className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl bg-gray-50 dark:bg-white/5">
+        <div className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl glass-soft">
           <div className="flex items-center justify-between mb-4">
             <label className="flex items-center gap-2 font-bold text-gray-900 dark:text-white">
               <Clock className="w-5 h-5 text-indigo-500" />
@@ -157,14 +157,14 @@ export default function VibeForm({ onSuccess, initialData }: any) {
             <div className="flex items-center bg-gray-200 dark:bg-white/10 rounded-lg p-1">
               <button
                 type="button"
-                onClick={() => { setScheduleTouched(true); setScheduleType('regular'); }}
+                onClick={() => setScheduleType('regular')}
                 className={`px-3 py-1.5 rounded-md text-sm transition-colors ${scheduleType === 'regular' ? 'bg-white dark:bg-black/40 text-indigo-600 dark:text-indigo-400 font-bold shadow-sm' : 'text-gray-600 dark:text-gray-400'}`}
               >
                 پیوسته
               </button>
               <button
                 type="button"
-                onClick={() => { setScheduleTouched(true); setScheduleType('variable'); }}
+                onClick={() => setScheduleType('variable')}
                 className={`px-3 py-1.5 rounded-md text-sm transition-colors ${scheduleType === 'variable' ? 'bg-white dark:bg-black/40 text-indigo-600 dark:text-indigo-400 font-bold shadow-sm' : 'text-gray-600 dark:text-gray-400'}`}
               >
                 متغیر (هفتگی)
@@ -189,18 +189,18 @@ export default function VibeForm({ onSuccess, initialData }: any) {
                         type="time" 
                         value={slot.openTime} 
                         onChange={(e) => updateRegularTimeSlot(i, 'openTime', e.target.value)}
-                        className="flex-1 bg-gray-50 dark:bg-white/10 border border-gray-200 dark:border-white/10 rounded-lg p-2 text-gray-900 dark:text-white text-sm"
+                        className="flex-1 glass-soft border border-gray-200 dark:border-white/10 rounded-lg p-2 text-gray-900 dark:text-white text-sm"
                       />
                       <span className="text-gray-500">تا</span>
                       <input 
                         type="time" 
                         value={slot.closeTime} 
                         onChange={(e) => updateRegularTimeSlot(i, 'closeTime', e.target.value)}
-                        className="flex-1 bg-gray-50 dark:bg-white/10 border border-gray-200 dark:border-white/10 rounded-lg p-2 text-gray-900 dark:text-white text-sm"
+                        className="flex-1 glass-soft border border-gray-200 dark:border-white/10 rounded-lg p-2 text-gray-900 dark:text-white text-sm"
                       />
                     </div>
                     {regularTimeSlots.length > 1 && (
-                      <button aria-label="حذف" type="button" onClick={() => removeRegularTimeSlot(i)} className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/20 rounded-lg">
+                      <button type="button" onClick={() => removeRegularTimeSlot(i)} className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/20 rounded-lg">
                         <Trash2 className="w-4 h-4" />
                       </button>
                     )}
@@ -243,17 +243,17 @@ export default function VibeForm({ onSuccess, initialData }: any) {
                             type="time" 
                             value={slot.openTime} 
                             onChange={(e) => updateVariableTimeSlot(dayIndex, slotIndex, 'openTime', e.target.value)}
-                            className="flex-1 bg-gray-50 dark:bg-white/10 border border-gray-200 dark:border-white/10 rounded-lg p-2 text-gray-900 dark:text-white text-sm"
+                            className="flex-1 glass-soft border border-gray-200 dark:border-white/10 rounded-lg p-2 text-gray-900 dark:text-white text-sm"
                           />
                           <span className="text-gray-500 text-sm">تا</span>
                           <input 
                             type="time" 
                             value={slot.closeTime} 
                             onChange={(e) => updateVariableTimeSlot(dayIndex, slotIndex, 'closeTime', e.target.value)}
-                            className="flex-1 bg-gray-50 dark:bg-white/10 border border-gray-200 dark:border-white/10 rounded-lg p-2 text-gray-900 dark:text-white text-sm"
+                            className="flex-1 glass-soft border border-gray-200 dark:border-white/10 rounded-lg p-2 text-gray-900 dark:text-white text-sm"
                           />
                           {sch.timeSlots.length > 1 && (
-                            <button aria-label="حذف" type="button" onClick={() => removeVariableTimeSlot(dayIndex, slotIndex)} className="text-red-500 p-2">
+                            <button type="button" onClick={() => removeVariableTimeSlot(dayIndex, slotIndex)} className="text-red-500 p-2">
                               <Trash2 className="w-4 h-4" />
                             </button>
                           )}
@@ -268,21 +268,21 @@ export default function VibeForm({ onSuccess, initialData }: any) {
         </div>
 
         <div>
-          <label className="block text-sm text-gray-500 dark:text-gray-400 mb-1">آدرس تصویر کاور</label>
+          <label className="block text-sm text-gray-400 mb-1">آدرس تصویر کاور</label>
           <input type="url" value={formData.imageUrl} onChange={e => setFormData({ ...formData, imageUrl: e.target.value })} className="w-full px-3 py-2 border border-gray-200 dark:border-white/10 rounded-xl bg-white/50 dark:bg-black/50 text-gray-800 dark:text-gray-100 text-left" dir="ltr" />
         </div>
         
-        <div className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl bg-gray-50 dark:bg-white/5">
-          <label className="block text-sm text-gray-500 dark:text-gray-400 mb-2 flex items-center gap-2 font-bold">
+        <div className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl glass-soft">
+          <label className="block text-sm text-gray-400 mb-2 flex items-center gap-2 font-bold">
             <Map className="w-4 h-4 text-indigo-500" />
             مسیر حال و هوا (آرایه مکانی دقیق - Waypoints)
           </label>
           
           <div className="space-y-2 mb-4">
             {waypoints.map((wp, i) => (
-              <div key={i} className="flex justify-between items-center bg-gray-100 dark:bg-white/5 p-3 rounded-lg border border-gray-200 dark:border-white/5 text-sm">
+              <div key={i} className="flex justify-between items-center glass-soft p-3 rounded-lg border border-gray-200 dark:border-white/5 text-sm">
                 <span className="font-mono text-gray-600 dark:text-gray-400" dir="ltr">Lat: {wp.lat.toFixed(5)}, Lng: {wp.lng.toFixed(5)}</span>
-                <button aria-label="حذف" type="button" onClick={() => setWaypoints(waypoints.filter((_, idx) => idx !== i))} className="text-red-500 p-1 hover:bg-red-50 dark:hover:bg-red-500/10 rounded">
+                <button type="button" onClick={() => setWaypoints(waypoints.filter((_, idx) => idx !== i))} className="text-red-500 p-1 hover:bg-red-50 dark:hover:bg-red-500/10 rounded">
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>

@@ -1,10 +1,9 @@
-import { apiFetch } from '../lib/apiClient';
-import { eventTimeLabel, externalUrl } from '../lib/format';
 import React, { useState, useEffect } from 'react';
+import { Choice, SlideGroup } from './Slide';
 import { Event, User } from '../types';
-import { ArrowRight, MapPin, Calendar, ExternalLink, Activity, Star } from 'lucide-react';
-import { Avatar } from './Avatar';
+import { ArrowRight, MapPin, Calendar, Clock, DollarSign, Share2, Heart, ExternalLink, Activity, Users, Star } from 'lucide-react';
 import { getEventBackgroundIcon } from '../lib/icons';
+import { GeneratedAvatar } from './Avatar';
 
 interface OrganizerPublicProfileProps {
   organizerId: number;
@@ -23,8 +22,8 @@ export function OrganizerPublicProfile({ organizerId, onBack, onEventClick }: Or
       setLoading(true);
       try {
         const [profileRes, eventsRes] = await Promise.all([
-          apiFetch(`/api/users/${organizerId}/profile`),
-          apiFetch(`/api/organizer/events?userId=${organizerId}`)
+          fetch(`/api/users/${organizerId}/profile`),
+          fetch(`/api/organizer/events?userId=${organizerId}`)
         ]);
 
         if (profileRes.ok) {
@@ -46,43 +45,46 @@ export function OrganizerPublicProfile({ organizerId, onBack, onEventClick }: Or
     fetchData();
   }, [organizerId]);
 
-  const isPast = (e: Event) => {
-    const end = e.endTime ?? e.startTime;
-    return !!end && new Date(end) < new Date();
-  };
-  const ongoingEvents = events.filter(e => !isPast(e));
-  const pastEvents = events.filter(isPast);
+  const ongoingEvents = events.filter(e => {
+    if (!e.startTime) return true;
+    return new Date(e.startTime) >= new Date();
+  });
+
+  const pastEvents = events.filter(e => {
+    if (!e.startTime) return false;
+    return new Date(e.startTime) < new Date();
+  });
 
   const displayEvents = activeTab === 'ongoing' ? ongoingEvents : pastEvents;
 
   if (loading) {
     return (
-      <div className="fixed inset-0 bg-white dark:bg-surface z-[120] flex items-center justify-center animate-in fade-in">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-teal-600 dark:border-accent"></div>
+      <div className="fixed inset-0 liquid-bg z-[120] flex items-center justify-center animate-in fade-in">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-teal-600 dark:border-[#A78BFA]"></div>
       </div>
     );
   }
 
   return (
-    <div className="fixed inset-0 bg-white dark:bg-surface z-[120] overflow-y-auto flex flex-col animate-in slide-in-from-right duration-300" dir="rtl">
+    <div className="fixed inset-0 liquid-bg z-[120] overflow-y-auto flex flex-col animate-in slide-in-from-right duration-300" dir="rtl">
       {/* Header (App Bar) */}
-      <div className="flex items-center gap-4 p-4 fixed top-0 w-full bg-white/90 dark:bg-surface/90 backdrop-blur-md z-50 border-b border-gray-100 dark:border-white/10">
-        <button aria-label="بازگشت" 
+      <div className="flex items-center gap-4 p-4 fixed top-0 w-full glass-strong z-50 border-b ">
+        <button 
           onClick={onBack}
           className="w-10 h-10 rounded-full flex items-center justify-center text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/10 transition-colors"
         >
           <ArrowRight className="w-5 h-5" />
         </button>
-        <h1 className="text-lg font-bold text-olive dark:text-gray-100">پروفایل برگزارکننده</h1>
+        <h1 className="text-lg font-bold text-[#4C1D95] dark:text-gray-100">پروفایل برگزارکننده</h1>
       </div>
 
       <div className="pt-16 pb-6 w-full">
         {/* Cover Image */}
-        <div className="w-full h-48 md:h-64 bg-gray-200 dark:bg-surface-2 relative">
+        <div className="w-full h-48 md:h-64 bg-gray-200 dark:bg-[#1f1f23] relative">
           {organizer?.coverImage ? (
             <img 
               src={organizer.coverImage} 
-              alt="" 
+              alt="Cover" 
               className="w-full h-full object-cover"
             />
           ) : (
@@ -95,11 +97,15 @@ export function OrganizerPublicProfile({ organizerId, onBack, onEventClick }: Or
         <div className="px-5 md:px-10 max-w-4xl mx-auto w-full -mt-12 relative z-10">
           {/* Organizer Info */}
           <div className="flex flex-col md:flex-row items-center md:items-start gap-6 mb-8 text-center md:text-right">
-            <Avatar id={organizerId} name={organizer?.name} className="w-24 h-24 text-3xl border-4 border-white dark:border-surface shadow-md" />
+            <GeneratedAvatar
+              seed={organizerId}
+              alt="Organizer Avatar" 
+              className="w-24 h-24 rounded-full border-4 border-white dark:border-[#18181b] glass-soft shadow-md"
+            />
             <div className="flex-1 md:mt-14">
               <div className="flex flex-col md:flex-row md:items-center gap-2 mb-2">
                 <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
-                  {organizer?.name || 'برگزارکننده میونت'}
+                  {organizer?.name || 'برگزارکننده می‌ونت'}
                 </h2>
                 {organizer?.organizerType === 'CORPORATE' && (
                   <span className="inline-block px-2 py-0.5 text-xs bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 rounded-md">
@@ -119,7 +125,7 @@ export function OrganizerPublicProfile({ organizerId, onBack, onEventClick }: Or
               )}
 
               {organizer?.website && (
-                <a href={externalUrl(organizer.website)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm text-teal-600 dark:text-accent hover:underline">
+                <a href={organizer.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm text-teal-600 dark:text-[#C4B5FD] hover:underline">
                   <ExternalLink className="w-4 h-4" /> وب‌سایت
                 </a>
               )}
@@ -127,25 +133,27 @@ export function OrganizerPublicProfile({ organizerId, onBack, onEventClick }: Or
           </div>
 
           {/* Tabs */}
-        <div className="flex gap-4 border-b border-gray-200 dark:border-white/10 mb-6">
-          <button 
+        <SlideGroup><div className="flex gap-4 border-b border-gray-200 dark:border-white/10 mb-6">
+          <Choice
+            selected={activeTab === 'ongoing'}
+            pill="top-auto h-0.5 rounded-t-full bg-teal-600 dark:bg-[#A78BFA]"
             onClick={() => setActiveTab('ongoing')}
-            className={`pb-3 text-sm font-bold relative transition-colors ${activeTab === 'ongoing' ? 'text-teal-600 dark:text-accent' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-300'}`}
+            className={`pb-3 text-sm font-bold ${activeTab === 'ongoing' ? 'text-teal-600 dark:text-[#C4B5FD]' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-300'}`}
           >
             رویدادهای جاری ({ongoingEvents.length})
-            {activeTab === 'ongoing' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-teal-600 dark:bg-accent rounded-t-full"></div>}
-          </button>
-          <button 
+          </Choice>
+          <Choice
+            selected={activeTab === 'past'}
+            pill="top-auto h-0.5 rounded-t-full bg-teal-600 dark:bg-[#A78BFA]"
             onClick={() => setActiveTab('past')}
-            className={`pb-3 text-sm font-bold relative transition-colors ${activeTab === 'past' ? 'text-teal-600 dark:text-accent' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-300'}`}
+            className={`pb-3 text-sm font-bold ${activeTab === 'past' ? 'text-teal-600 dark:text-[#C4B5FD]' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-300'}`}
           >
             رویدادهای تمام‌شده ({pastEvents.length})
-            {activeTab === 'past' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-teal-600 dark:bg-accent rounded-t-full"></div>}
-          </button>
-        </div>
+          </Choice>
+        </div></SlideGroup>
 
         {/* Event List */}
-        <div className="columns-1 sm:columns-2 gap-4 space-y-4">
+        <div key={activeTab} className="columns-1 sm:columns-2 gap-4 space-y-4 screen-fade">
           {displayEvents.length === 0 ? (
             <div className="col-span-full py-10 flex flex-col items-center justify-center text-center">
               <Calendar className="w-12 h-12 text-gray-300 dark:text-gray-700 mb-3" />
@@ -156,7 +164,7 @@ export function OrganizerPublicProfile({ organizerId, onBack, onEventClick }: Or
               <div 
                 key={event.id}
                 onClick={() => onEventClick(event)}
-                className="group break-inside-avoid rounded-2xl border border-gray-200 dark:border-white/10 bg-white/90 dark:bg-surface-2 hover:border-teal-600/50 dark:hover:border-accent/50 transition-all duration-300 cursor-pointer overflow-hidden relative"
+                className="group break-inside-avoid rounded-2xl border border-gray-200 dark:border-white/10 glass-soft hover:border-teal-600/50 dark:hover:border-[#8B5CF6]/50 transition-all duration-300 cursor-pointer overflow-hidden relative"
               >
                 {getEventBackgroundIcon(event.bgIcon, event.tags || [], false)}
                 {event.imageUrl && (
@@ -165,20 +173,26 @@ export function OrganizerPublicProfile({ organizerId, onBack, onEventClick }: Or
                   </div>
                 )}
                 <div className="p-4 relative z-10">
-                  <h3 className="font-bold text-lg mb-2 text-olive dark:text-gray-100 group-hover:text-teal-600 dark:group-hover:text-accent transition-colors">{event.title}</h3>
+                  <h3 className="font-bold text-lg mb-2 text-[#4C1D95] dark:text-gray-100 group-hover:text-teal-600 dark:group-hover:text-[#C4B5FD] transition-colors">{event.title}</h3>
                   <div className="flex flex-col gap-1.5 text-xs text-gray-600 dark:text-gray-400 mb-3">
                     <div className="flex items-center gap-1.5">
                       <Calendar className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">{eventTimeLabel(event)}</span>
+                      <span className="truncate">{(event.fuzzyTime?.startsWith('{') ? JSON.parse(event.fuzzyTime).label : event.fuzzyTime) || (event.startTime ? (() => {
+                        const d = new Date(event.startTime);
+                        const parts = new Intl.DateTimeFormat('fa-IR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', calendar: 'persian' }).formatToParts(d);
+                        const dict = Object.fromEntries(parts.map(p => [p.type, p.value]));
+                        const timePart = new Intl.DateTimeFormat('fa-IR', { timeStyle: 'short', calendar: 'persian' }).format(d);
+                        return `${dict.weekday} ${dict.day} ${dict.month} ${dict.year} • ${timePart}`;
+                      })() : "زمان نامشخص")}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <MapPin className="w-3.5 h-3.5 shrink-0" />
-                      <span dir="auto" className="truncate text-right">{event.location?.address || event.address || "مکان نامشخص"}</span>
+                      <span dir="auto" className="truncate text-right">{event.location?.address || (event as any).address || "مکان نامشخص"}</span>
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {event.tags.slice(0, 3).map(tag => (
-                      <span key={tag} className="text-[10px] bg-gray-100 dark:bg-surface text-gray-600 dark:text-gray-400 px-2 py-0.5 rounded-md border border-gray-200 dark:border-white/5">
+                      <span key={tag} className="text-[10px] glass-soft text-gray-600 dark:text-gray-400 px-2 py-0.5 rounded-md border border-gray-200 dark:border-white/5">
                         {tag}
                       </span>
                     ))}

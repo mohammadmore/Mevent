@@ -1,28 +1,77 @@
-import { apiFetch, errorMessage, showToast, uploadImage } from '../lib/apiClient';
 import { motion } from 'motion/react';
-import { fromTehranClock, toTehranClock } from '../lib/format';
-import { useDismiss } from '../lib/useDismiss';
+import { Choice, SlideGroup } from './Slide';
+import { VibePicker } from './VibeChips';
+import { api } from '../lib/apiClient';
 import { useState, useRef, FormEvent, useEffect, useMemo } from 'react';
-import { MapPin, Clock, CreditCard, FileText, Type, Image as ImageIcon, Upload, FileSpreadsheet, Info, Ticket, Trash2 } from 'lucide-react';
+import { MapPin, Calendar, Clock, CreditCard, Tag, FileText, Type, Image as ImageIcon, Upload, FileSpreadsheet, Info, Ticket, Trash2 } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
+import { useAppData } from '../lib/appData';
 import { availableIcons, defaultBackgroundIcons } from '../lib/icons';
 import { MoreHorizontal, X } from 'lucide-react';
 import LocationPicker from './LocationPicker';
-import { advancedFields, cinemaFields, defaultBasicFields } from '../lib/eventFields';
-import { readSheet } from 'read-excel-file/browser';
+import { useToast } from './Toast';
+import readXlsxFile from 'read-excel-file/browser';
 import DatePicker from "react-multi-date-picker";
 import persian from "react-date-object/calendars/persian";
 import persian_fa from "react-date-object/locales/persian_fa";
 import TimePicker from "react-multi-date-picker/plugins/time_picker";
 
 
+const defaultAdvancedFieldsConfig = [
+  { name: 'dressCode', label: 'کد پوشش (Dress Code)', options: ["رسمی", "نیمه رسمی", "کژوال", "آزاد", "تم خاص"] },
+  { name: 'parking', label: 'وضعیت پارکینگ', options: ["پارکینگ اختصاصی رایگان", "پارکینگ اختصاصی پولی", "پارکینگ عمومی نزدیک", "پارکینگ خیابانی", "بدون پارکینگ"] },
+  { name: 'accessibility', label: 'امکانات برای توان‌یابان', options: ["ورودی رمپ دار", "آسانسور", "سرویس بهداشتی ویژه", "فضای مناسب ویلچر", "بدون امکانات ویژه"] },
+  { name: 'ageRestriction', label: 'محدودیت سنی', options: ["بدون محدودیت", "بالای ۱۸ سال", "بالای ۱۵ سال", "مخصوص کودکان", "مخصوص خانواده"] },
+  { name: 'foodAndDrink', label: 'پذیرایی و غذا', options: ["پذیرایی کامل", "میان وعده و نوشیدنی", "فقط نوشیدنی", "امکان خرید غذا در محل", "بدون پذیرایی"] },
+  { name: 'weatherPolicy', label: 'شرایط آب و هوایی', options: ["برگزاری در فضای بسته", "برگزاری در فضای باز", "در صورت بارندگی لغو/تعویق", "دارای سقف متحرک", "برگزاری تحت هر شرایطی"] },
+  { name: 'cancellationPolicy', label: 'قوانین لغو بلیت', options: ["غیرقابل لغو", "لغو تا ۴۸ ساعت قبل", "لغو تا ۲۴ ساعت قبل", "لغو با کسر جریمه", "لغو منعطف"] },
+  { name: 'itemsToBring', label: 'لوازم مورد نیاز', options: ["کارت شناسایی معتبر", "بلیت چاپ شده", "لپ‌تاپ/دفترچه یادداشت", "لباس گرم/مناسب", "نیازی به چیزی نیست"] },
+  { name: 'prohibitedItems', label: 'لوازم ممنوعه', options: ["همراه داشتن حیوانات خانگی", "دوربین عکاسی حرفه‌ای", "خوراکی و نوشیدنی از بیرون", "استعمال دخانیات", "سلاح سرد و گرم"] },
+  { name: 'scheduleDetails', label: 'جزئیات زمان‌بندی', options: ["شروع دقیق و بدون تاخیر", "دارای زمان تنفس", "پایان متغیر", "برنامه‌های جانبی پس از رویداد", "ورود در حین برنامه مجاز"] },
+  { name: 'speakersOrPerformers', label: 'سخنرانان / اجراکنندگان', options: ["یک سخنران/اجراکننده اصلی", "پنل گفتگوی چند نفره", "اجرای گروهی", "مهمانان ویژه", "بدون سخنران مشخص"] },
+  { name: 'networkingOpportunities', label: 'فرصت‌های شبکه‌سازی', options: ["زمان اختصاصی شبکه‌سازی", "گروه مجازی قبل از رویداد", "کافه/فضای استراحت مشترک", "بازی‌ها و فعالیت‌های گروهی", "بدون برنامه شبکه‌سازی"] },
+  { name: 'photographyPolicy', label: 'قوانین عکاسی', options: ["عکاسی آزاد است", "فقط با موبایل مجاز است", "عکاسی کاملا ممنوع است", "عکاس اختصاصی حضور دارد", "نیاز به مجوز قبلی"] },
+  { name: 'merchandise', label: 'فروش محصولات/مرچندایز', options: ["فروشگاه رسمی در محل", "فروش آنلاین با تحویل در محل", "غرفه‌های محصولات مرتبط", "هدایای رایگان (Swag)", "بدون فروش محصولات"] },
+  { name: 'wifiAvailability', label: 'وضعیت اینترنت (Wi-Fi)', options: ["اینترنت رایگان نامحدود", "اینترنت رایگان محدود", "اینترنت پولی", "مخصوص غرفه‌داران", "بدون دسترسی به اینترنت"] },
+  { name: 'restrooms', label: 'سرویس‌های بهداشتی', options: ["سرویس ایرانی و فرنگی", "فقط سرویس ایرانی", "فقط سرویس فرنگی", "سرویس ویژه توان‌یابان", "خارج از سالن اصلی"] },
+  { name: 'securityInfo', label: 'اطلاعات امنیتی', options: ["بازرسی در ورودی", "نیروهای حراست مستقر", "دوربین‌های مداربسته", "محیط کاملا امن و خانوادگی", "نیاز به ارائه کارت شناسایی"] },
+  { name: 'firstAid', label: 'کمک‌های اولیه', options: ["تیم پزشکی مستقر", "جعبه کمک‌های اولیه", "نزدیک به درمانگاه/بیمارستان", "آمبولانس مستقر", "بدون امکانات خاص"] },
+  { name: 'publicTransport', label: 'دسترسی با نقلیه عمومی', options: ["نزدیک ایستگاه مترو", "نزدیک ایستگاه اتوبوس/BRT", "دسترسی آسان با تاکسی", "خارج از محدوده طرح ترافیک", "دسترسی دشوار با نقلیه عمومی"] },
+  { name: 'accommodationOptions', label: 'امکانات اقامتی', options: ["هتل در نزدیکی محل", "خوابگاه/اقامتگاه هماهنگ شده", "امکان چادر زدن", "تخفیف ویژه برای هتل‌های همکار", "بدون امکانات اقامتی"] }
+];
+
+
+const cinemaAdvancedFieldsConfig = [
+  { name: 'director', label: 'کارگردان', options: ["دارد", "ندارد"] },
+  { name: 'producer', label: 'تهیه‌کننده', options: ["دارد", "ندارد"] },
+  { name: 'writer', label: 'نویسنده / فیلمنامه‌نویس', options: ["دارد", "ندارد"] },
+  { name: 'mainCast', label: 'بازیگران اصلی', options: ["دارد", "ندارد"] },
+  { name: 'supportingCast', label: 'بازیگران فرعی', options: ["دارد", "ندارد"] },
+  { name: 'cinematographer', label: 'مدیر فیلمبرداری', options: ["دارد", "ندارد"] },
+  { name: 'editor', label: 'تدوین‌گر', options: ["دارد", "ندارد"] },
+  { name: 'composer', label: 'آهنگساز', options: ["دارد", "ندارد"] },
+  { name: 'soundDesigner', label: 'طراح صدا / صداگذار', options: ["دارد", "ندارد"] },
+  { name: 'productionDesign', label: 'طراح صحنه و لباس', options: ["دارد", "ندارد"] },
+  { name: 'makeupArtist', label: 'طراح چهره‌پردازی', options: ["دارد", "ندارد"] },
+  { name: 'vfx', label: 'جلوه‌های ویژه (VFX)', options: ["دارد", "ندارد"] },
+  { name: 'genre', label: 'ژانر فیلم', options: ["درام", "کمدی", "اکشن", "عاشقانه", "ترسناک", "علمی-تخیلی", "مستند", "انیمیشن", "سایر"] },
+  { name: 'ageRating', label: 'رده سنی', options: ["مناسب برای همه", "بالای ۱۲ سال", "بالای ۱۵ سال", "بالای ۱۸ سال"] },
+  { name: 'productionYear', label: 'سال ساخت', options: ["۱۴۰۳", "۱۴۰۲", "۱۴۰۱", "۱۴۰۰", "قبل از ۱۴۰۰"] },
+  { name: 'duration', label: 'مدت زمان فیلم', options: ["کمتر از ۹۰ دقیقه", "۹۰ تا ۱۲۰ دقیقه", "بیشتر از ۱۲۰ دقیقه"] },
+  { name: 'originalLanguage', label: 'زبان اصلی', options: ["فارسی", "انگلیسی", "فرانسوی", "سایر"] },
+  { name: 'subtitles', label: 'وضعیت زیرنویس/دوبله', options: ["زیرنویس فارسی", "دوبله فارسی", "زبان اصلی بدون زیرنویس"] },
+  { name: 'nationalAwards', label: 'جوایز داخلی', options: ["سیمرغ بلورین", "جشن خانه سینما", "سایر جوایز داخلی", "بدون جایزه"] },
+  { name: 'internationalAwards', label: 'جوایز بین‌المللی', options: ["جشنواره کن", "جشنواره ونیز", "جشنواره برلین", "اسکار", "سایر جوایز"] },
+  { name: 'festivals', label: 'حضور در جشنواره‌ها', options: ["فجر", "کن", "ونیز", "برلین", "سایر"] },
+];
+
 export default function EventForm({ onSuccess, initialData, isAdmin = false }: { onSuccess: () => void, initialData?: any, isAdmin?: boolean }) {
   const { dbUserId } = useAuth();
+  const { profile } = useAppData();
+  const { addToast } = useToast();
   const [importMode, setImportMode] = useState<'single' | 'batch'>('single');
   const [isForeignCurrency, setIsForeignCurrency] = useState(initialData?.currency && initialData.currency !== 'IRT' ? true : false);
   const [loading, setLoading] = useState(false);
-  const canBeDraft = !initialData || initialData.status === 'DRAFT';
-  const [asDraft, setAsDraft] = useState(initialData?.status === 'DRAFT');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [galleryFiles, setGalleryFiles] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -30,16 +79,18 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
   const excelInputRef = useRef<HTMLInputElement>(null);
   const [excelFile, setExcelFile] = useState<File | null>(null);
   const [batchResults, setBatchResults] = useState<{total: number, success: number, failed: number} | null>(null);
+  const [showHelp, setShowHelp] = useState(false);
   const [mainBranch, setMainBranch] = useState<'event' | 'cinema'>(initialData?.tags?.includes('سینما') ? 'cinema' : 'event');
-  const [location, setLocation] = useState<{lat: number, lng: number} | null>(initialData?.lat != null && initialData?.lng != null ? {lat: initialData.lat, lng: initialData.lng} : null);
+  const [location, setLocation] = useState<{lat: number, lng: number} | null>(initialData?.lat && initialData?.lng ? {lat: initialData.lat, lng: initialData.lng} : null);
   const [hubs, setHubs] = useState<any[]>([]);
   const [organizers, setOrganizers] = useState<any[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [bgIconsConfig, setBgIconsConfig] = useState<any[]>(defaultBackgroundIcons);
   const [showAllIcons, setShowAllIcons] = useState(false);
-  const [advancedFieldsConfig, setAdvancedFieldsConfig] = useState<any[]>(advancedFields);
-  const [basicFieldsConfig, setBasicFieldsConfig] = useState<any[]>(defaultBasicFields);
+  const [advancedFieldsConfig, setAdvancedFieldsConfig] = useState<any[]>(defaultAdvancedFieldsConfig);
+  const [basicFieldsConfig, setBasicFieldsConfig] = useState<any[]>([{"name":"poster","label":"پوستر رویداد","enabled":true},{"name":"category","label":"دسته‌بندی","enabled":true},{"name":"address","label":"محل برگزاری / لینک","enabled":true},{"name":"cost","label":"هزینه ثبت‌نام","enabled":true},{"name":"capacity","label":"ظرفیت رویداد","enabled":true}]);
   const [selectedTags, setSelectedTags] = useState<string[]>(initialData?.tags || []);
+  const [moods, setMoods] = useState<string[]>(initialData?.moods || []);
   const [tagSearch, setTagSearch] = useState("");
   const [showTagDropdown, setShowTagDropdown] = useState(false);
 
@@ -52,14 +103,13 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
 
   
   useEffect(() => {
-    apiFetch('/api/hubs').then(res => res.json()).then(data => setHubs(data.data || [])).catch(console.error);
-    apiFetch('/api/organizers').then(res => res.json()).then(data => setOrganizers(data.data || [])).catch(console.error);
-    apiFetch('/api/settings')
-      .then(res => res.json())
+    api('/api/hubs', { silent: true }).then(data => setHubs(data.data || [])).catch(() => {});
+    api('/api/organizers', { silent: true }).then(data => setOrganizers(data.data || [])).catch(() => {});
+    api('/api/admin/settings', { silent: true })
       .then(data => {
         const cats = data.data?.event_categories;
         if (typeof cats === 'string') {
-          setCategories(cats.split(/[،,]/).map(c => c.trim()).filter(Boolean));
+          setCategories(cats.split(',').map(c => c.trim()).filter(Boolean));
         } else if (Array.isArray(cats)) {
           setCategories(cats);
         } else {
@@ -77,6 +127,12 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
       })
       .catch(console.error);
   }, []);
+  const [sameDay, setSameDay] = useState(
+    initialData?.endTime && initialData?.startTime 
+      ? new Date(initialData.endTime).toISOString().slice(0,10) === new Date(initialData.startTime).toISOString().slice(0,10)
+      : true
+  );
+  
   const [formData, setFormData] = useState({
     hubId: initialData?.hubId || '',
     hubIds: initialData?.hubIds || [],
@@ -86,12 +142,10 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
     title: initialData?.title || '',
     city: initialData?.city || 'تهران',
     description: initialData?.description || '',
-    startTime: initialData?.startTime ? new Date(initialData.startTime).toISOString() : '',
-    endTime: initialData?.endTime ? new Date(initialData.endTime).toISOString() : '',
+    startTime: initialData?.startTime ? new Date(initialData.startTime).toISOString().slice(0, 16) : '',
+    endTime: initialData?.endTime ? new Date(initialData.endTime).toISOString().slice(0, 16) : '',
     address: initialData?.address || '',
     cost: initialData?.cost || 0,
-    capacity: initialData?.capacity || 100,
-    ticketUrl: initialData?.ticketUrl || '',
     bgIcon: initialData?.bgIcon || '',
     fuzzyTime: initialData?.fuzzyTime || '',
     website: initialData?.website || '',
@@ -102,33 +156,14 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
     advancedDetails: initialData?.advancedDetails || {},
   });
 
-  // Text state of its own: parsing on every key press would swallow the commas.
-  const [galleryText, setGalleryText] = useState(formData.galleryUrls.join(', '));
-
-  // An admin can rename or hide the basic fields in the settings.
-  const basicField = (name: string, label: string) => {
-    const field = basicFieldsConfig.find((f) => f.name === name);
-    // Until it is renamed, the form's own wording is more helpful than the default name.
-    const renamed = field && field.label !== defaultBasicFields.find((f) => f.name === name)?.label;
-    return { enabled: field?.enabled !== false, label: renamed ? field.label : label };
-  };
-  const poster = basicField('poster', 'تصویر رویداد (اختیاری)');
-  const category = basicField('category', 'دسته‌بندی‌ها (تایپ کنید و انتخاب کنید)');
-  const address = basicField('address', 'آدرس');
-  const cost = basicField('cost', 'هزینه رویداد (۰ برای رایگان)');
-  const capacity = basicField('capacity', 'ظرفیت (نفر)');
-
   const [showAdvancedDetailsModal, setShowAdvancedDetailsModal] = useState(false);
-  useDismiss(() => setShowAdvancedDetailsModal(false), showAdvancedDetailsModal);
 
   const initialFuzzyTimeParsed = useMemo(() => {
     try {
       if (initialData?.fuzzyTime?.startsWith('{')) {
         return JSON.parse(initialData.fuzzyTime);
       }
-    } catch {
-      // Free text: shown in the custom field instead.
-    }
+    } catch {}
     return null;
   }, [initialData?.fuzzyTime]);
 
@@ -137,12 +172,6 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
   );
   const [fuzzyYear, setFuzzyYear] = useState<string>(initialFuzzyTimeParsed?.year?.toString() || '');
   const [fuzzyValue, setFuzzyValue] = useState<string>(initialFuzzyTimeParsed?.value?.toString() || '');
-
-  // The value of a season means nothing for a month, and the other way round.
-  const changeFuzzyType = (type: typeof fuzzyType) => {
-    if (type !== fuzzyType) setFuzzyValue('');
-    setFuzzyType(type);
-  };
 
   useEffect(() => {
     if (fuzzyType === 'none') {
@@ -154,17 +183,15 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
         let label = fuzzyYear;
         if (fuzzyType === 'season' && fuzzyValue) {
           const seasons = ['بهار', 'تابستان', 'پاییز', 'زمستان'];
-          label = `${seasons[parseInt(fuzzyValue) - 1] ?? ''} ${fuzzyYear}`.trim();
+          label = `${seasons[parseInt(fuzzyValue) - 1]} ${fuzzyYear}`;
         } else if (fuzzyType === 'month' && fuzzyValue) {
           const months = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
-          label = `${months[parseInt(fuzzyValue) - 1] ?? ''} ${fuzzyYear}`.trim();
+          label = `${months[parseInt(fuzzyValue) - 1]} ${fuzzyYear}`;
         }
         setFormData(prev => ({ 
           ...prev, 
           fuzzyTime: JSON.stringify({ type: fuzzyType, year: parseInt(fuzzyYear), value: parseInt(fuzzyValue) || null, label }) 
         }));
-      } else {
-        setFormData(prev => ({ ...prev, fuzzyTime: '' }));
       }
     }
   }, [fuzzyType, fuzzyYear, fuzzyValue]);
@@ -179,11 +206,11 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
       let aScore = 0;
       let bScore = 0;
       
-      a.tags?.forEach((tag: string) => {
+      a.tags.forEach(tag => {
         if (title.includes(tag)) aScore += 2;
         if (desc.includes(tag)) aScore += 1;
       });
-      b.tags?.forEach((tag: string) => {
+      b.tags.forEach(tag => {
         if (title.includes(tag)) bScore += 2;
         if (desc.includes(tag)) bScore += 1;
       });
@@ -192,7 +219,21 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
     });
   }, [formData.title, formData.description, bgIconsConfig]);
 
+  const displayedIcons = showAllIcons ? sortedIcons : sortedIcons.slice(0, 7);
 
+
+  useEffect(() => {
+    // Keep date part of endTime synced if sameDay is true and startTime changes
+    if (sameDay && formData?.startTime) {
+      const startDate = formData.startTime.split('T')[0];
+      setFormData(prev => {
+        if (!prev.endTime) return { ...prev, endTime: `${startDate}T23:59` };
+        const timePart = prev.endTime.includes('T') ? prev.endTime.split('T')[1] : prev.endTime;
+        return { ...prev, endTime: `${startDate}T${timePart}` };
+      });
+    }
+  }, [formData?.startTime, sameDay]);
+  
 
 
   const handleBatchSubmit = async (e: FormEvent) => {
@@ -201,39 +242,66 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
     setLoading(true);
     setBatchResults(null);
     try {
-      const rows = await readSheet(excelFile);
-      // The first row holds the column names.
-      const toDate = (value: unknown) => {
-        // Excel cells have no time zone and are read as UTC. The organizer meant Tehran time.
-        const local = value instanceof Date
-          ? new Date(value.getTime() + value.getTimezoneOffset() * 60_000)
-          : new Date(String(value ?? ''));
-        if (isNaN(local.getTime())) return null;
-        const hasZone = typeof value === 'string' && /(Z|[+-]\d\d:?\d\d)$/.test(value.trim());
-        return (hasZone ? local : fromTehranClock(local)).toISOString();
-      };
-      const parsedRows = rows.slice(1).map((row) => ({
-        title: row[0]?.toString() ?? '',
-        description: row[1]?.toString() ?? '',
-        startTime: toDate(row[2]),
-        cost: row[4] || 0,
-        location: { address: row[3]?.toString() ?? '', lat: row[5] ?? null, lng: row[6] ?? null },
-      }));
-      const valid = parsedRows.filter((row) => row.title && row.startTime);
-      let success = 0;
-      for (let i = 0; i < valid.length; i += 200) {
-        const res = await apiFetch('/api/events/batch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ events: valid.slice(i, i + 200) }),
-        });
-        if (res.ok) success += (await res.json()).data.success;
-        else showToast(await errorMessage(res, 'خطا در ثبت گروهی رویدادها'), 'error');
+      const rows = await readXlsxFile(excelFile);
+      // Skip header row
+      const dataRows = rows.slice(1);
+      
+      let successCount = 0;
+      let failedCount = 0;
+
+      // Header map (example): Title, Description, StartTime, Address, Cost, Lat, Lng
+      for (const row of dataRows) {
+        try {
+          const title = row[0]?.toString();
+          const description = row[1]?.toString() || '';
+          let startTimeStr = row[2]?.toString();
+          
+          if (!title || !startTimeStr) {
+            failedCount++;
+            continue;
+          }
+          
+          // try to make startTime a valid date
+          let startTime = new Date(startTimeStr).toISOString();
+
+          const address = row[3]?.toString() || 'مکان نامشخص';
+          const cost = parseInt(row[4]?.toString() || '0', 10);
+          const lat = parseFloat(row[5]?.toString() || '35.6892');
+          const lng = parseFloat(row[6]?.toString() || '51.3890');
+
+          const res = await fetch('/api/events', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title,
+              description,
+              startTime,
+              cost: isNaN(cost) ? 0 : cost,
+              organizerId: dbUserId,
+              location: {
+                address,
+                lat: isNaN(lat) ? 35.6892 : lat,
+                lng: isNaN(lng) ? 51.3890 : lng,
+              }
+            }),
+          });
+          if (res.ok) {
+            successCount++;
+          } else {
+            failedCount++;
+          }
+        } catch (err) {
+          console.error('Error processing row', row, err);
+          failedCount++;
+        }
       }
-      setBatchResults({ total: parsedRows.length, success, failed: parsedRows.length - success });
+      setBatchResults({ total: dataRows.length, success: successCount, failed: failedCount });
+      if (successCount > 0) {
+        // Optional: wait a moment then call onSuccess, or let user dismiss
+      }
     } catch (err) {
       console.error(err);
-      showToast('خطا در خواندن فایل اکسل. لطفا فرمت فایل را بررسی کنید.', 'error');
+      addToast('خطا در خواندن فایل اکسل. لطفا فرمت فایل را بررسی کنید.', 'error');
     } finally {
       setLoading(false);
     }
@@ -245,37 +313,75 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
     setLoading(true);
     try {
       
-      const imageUrl = imageFile ? await uploadImage(imageFile) : initialData?.imageUrl;
-      const newGalleryUrls = galleryText.split(',').map((url: string) => url.trim()).filter(Boolean);
-      for (const file of galleryFiles) newGalleryUrls.push(await uploadImage(file));
+      let imageUrl = null;
+      if (imageFile) {
+        const uploadFormData = new FormData();
+        uploadFormData.append('file', imageFile);
+        const uploadRes = await fetch('/api/upload', {
+          method: 'POST',
+          body: uploadFormData,
+        });
+        const uploadData = await uploadRes.json();
+        imageUrl = uploadData.url;
+      }
+      
+      let newGalleryUrls = [...formData.galleryUrls];
+      if (galleryFiles.length > 0) {
+        for (const file of galleryFiles) {
+          const uploadFormData = new FormData();
+          uploadFormData.append('file', file);
+          const uploadRes = await fetch('/api/upload', {
+            method: 'POST',
+            body: uploadFormData,
+          });
+          const uploadData = await uploadRes.json();
+          if (uploadData.url) {
+            newGalleryUrls.push(uploadData.url);
+          }
+        }
+      }
 
-      const res = await apiFetch(initialData ? `/api/events/${initialData.id}` : '/api/events', {
+      const res = await fetch(initialData ? `/api/events/${initialData.id}` : '/api/events', {
         method: initialData ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...formData,
-          // Publishing, hiding and cancelling an event that is out happens in the organizer's panel.
-          ...(canBeDraft ? { status: asDraft ? 'DRAFT' : 'PUBLISHED' } : {}),
+          title: formData.title,
+          city: formData.city,
+          description: formData.description,
           startTime: formData.startTime || null,
           endTime: formData.endTime || null,
+          fuzzyTime: formData.fuzzyTime,
+          website: formData.website,
+          instagram: formData.instagram,
+          telegram: formData.telegram,
+          twitter: formData.twitter,
+          currency: formData.currency,
           cost: Number(formData.cost),
-          capacity: Number(formData.capacity),
-          imageUrl,
+          organizerId: formData.organizerId || dbUserId,
+          coOrganizerIds: formData.coOrganizerIds,
+          imageUrl: imageUrl || initialData?.imageUrl,
+          hubIds: formData.hubIds,
           galleryUrls: newGalleryUrls,
           hubId: formData.hubIds.length > 0 ? formData.hubIds[0] : null,
           tags: selectedTags,
-          location: { address: formData.address, lat: location?.lat ?? null, lng: location?.lng ?? null },
+          moods,
+          bgIcon: formData.bgIcon,
+          location: {
+            address: formData.address,
+            lat: location ? location.lat : 35.6892,
+            lng: location ? location.lng : 51.3890,
+          }
         }),
       });
       if (res.ok) {
-        showToast(initialData ? 'رویداد با موفقیت ویرایش شد' : 'رویداد با موفقیت ایجاد شد', 'success');
+        addToast(initialData ? 'رویداد با موفقیت ویرایش شد' : 'رویداد با موفقیت ایجاد شد', 'success');
         setTimeout(() => onSuccess(), 1000);
       } else {
-        showToast(await errorMessage(res, 'خطا در ثبت رویداد'), 'error');
+        addToast('خطا در ثبت رویداد', 'error');
       }
     } catch (err) {
       console.error(err);
-      showToast(err instanceof Error ? err.message : 'خطا در ارتباط با سرور', 'error');
     } finally {
       setLoading(false);
     }
@@ -284,9 +390,9 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
   return (
     <div className="text-right" dir="rtl">
       {!initialData && (
-        <div className="flex justify-between items-center mb-6">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">ایجاد رویداد جدید</h2>
-          <div className="flex bg-gray-100 dark:bg-surface/50 p-1 rounded-full border border-gray-200 dark:border-white/5">
+        <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
+          <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100 whitespace-nowrap">ایجاد رویداد جدید</h2>
+          <div className="flex glass-soft p-1 rounded-full border">
             <button 
               type="button"
               onClick={() => setImportMode('single')}
@@ -295,11 +401,11 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
               {importMode === 'single' && (
                  <motion.div
                     layoutId="import-mode"
-                    className="absolute inset-0 bg-teal-600 dark:bg-accent rounded-full z-0 shadow-sm"
+                    className="absolute inset-0 bg-teal-600 dark:bg-[#7C3AED] rounded-full z-0 shadow-sm"
                     transition={{ type: 'spring', stiffness: 500, damping: 35 }}
                  />
               )}
-              <span className={`relative z-10 ${importMode === 'single' ? 'text-white dark:text-black font-bold' : 'text-gray-700 dark:text-gray-300 group-hover:text-gray-900 dark:group-hover:text-white'}`}>تکی</span>
+              <span className={`relative z-10 ${importMode === 'single' ? 'text-white font-bold' : 'text-gray-700 dark:text-gray-300 group-hover:text-gray-900 dark:group-hover:text-white'}`}>تکی</span>
             </button>
             <button 
               type="button"
@@ -309,11 +415,11 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
               {importMode === 'batch' && (
                  <motion.div
                     layoutId="import-mode"
-                    className="absolute inset-0 bg-teal-600 dark:bg-accent rounded-full z-0 shadow-sm"
+                    className="absolute inset-0 bg-teal-600 dark:bg-[#7C3AED] rounded-full z-0 shadow-sm"
                     transition={{ type: 'spring', stiffness: 500, damping: 35 }}
                  />
               )}
-              <span className={`relative z-10 ${importMode === 'batch' ? 'text-white dark:text-black font-bold' : 'text-gray-700 dark:text-gray-300 group-hover:text-gray-900 dark:group-hover:text-white'}`}>ورود گروهی (اکسل)</span>
+              <span className={`relative z-10 ${importMode === 'batch' ? 'text-white font-bold' : 'text-gray-700 dark:text-gray-300 group-hover:text-gray-900 dark:group-hover:text-white'}`}>ورود گروهی (اکسل)</span>
             </button>
           </div>
         </div>
@@ -341,9 +447,9 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">فایل اکسل خود را انتخاب کنید</label>
+            <label className="block text-sm font-medium text-gray-700 mb-2">فایل اکسل خود را انتخاب کنید</label>
             <div 
-              className="border-2 border-dashed border-gray-300 dark:border-white/20 rounded-xl p-8 flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 dark:hover:bg-surface-2 transition-colors"
+              className="border-2 border-dashed border-gray-300 dark:border-white/20 rounded-xl p-8 flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 dark:bg-[#1f1f23] transition-colors"
               onClick={() => excelInputRef.current?.click()}
             >
               {excelFile ? (
@@ -354,9 +460,9 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                 </>
               ) : (
                 <>
-                  <Upload className="w-10 h-10 text-gray-500 dark:text-gray-400 mb-3" />
-                  <span className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">برای انتخاب فایل اکسل کلیک کنید</span>
-                  <span className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">فقط فایل‌های .xlsx پشتیبانی می‌شوند</span>
+                  <Upload className="w-10 h-10 text-gray-400 mb-3" />
+                  <span className="text-sm font-bold text-gray-700 mb-1">برای انتخاب فایل اکسل کلیک کنید</span>
+                  <span className="text-xs text-gray-400 leading-relaxed">فقط فایل‌های .xlsx پشتیبانی می‌شوند</span>
                 </>
               )}
               <input 
@@ -375,7 +481,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
           </div>
 
           {batchResults && (
-            <div className="bg-gray-100 dark:bg-surface-2 border border-gray-300 dark:border-white/20 rounded-xl p-4 text-sm">
+            <div className="glass-soft border border-gray-300 dark:border-white/20 rounded-xl p-4 text-sm">
               <h4 className="font-bold text-gray-900 dark:text-gray-100 mb-2">نتیجه ورود گروهی:</h4>
               <div className="flex gap-4">
                 <span className="text-gray-700 dark:text-gray-300">تعداد کل: <strong>{batchResults.total}</strong></span>
@@ -386,7 +492,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                 <button 
                   type="button"
                   onClick={onSuccess}
-                  className="mt-4 bg-teal-600/20 dark:bg-accent/20 text-teal-600 dark:text-accent px-4 py-2 rounded-lg font-medium text-sm hover:bg-teal-600/30 dark:hover:bg-accent/30 transition-colors"
+                  className="mt-4 bg-teal-600/20 dark:bg-[#8B5CF6]/20 text-teal-600 dark:text-[#C4B5FD] px-4 py-2 rounded-lg font-medium text-sm hover:bg-teal-600/30 dark:bg-[#8B5CF6]/30 transition-colors"
                 >
                   بازگشت به لیست رویدادها
                 </button>
@@ -398,7 +504,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
             <button
               type="submit"
               disabled={loading || !excelFile}
-              className="w-full bg-teal-600 dark:bg-accent text-white dark:text-black font-bold py-3 px-4 rounded-xl hover:bg-teal-700 dark:hover:bg-accent-hover transition-colors shadow-md disabled:opacity-70 flex justify-center"
+              className="w-full bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white font-bold py-3 px-4 rounded-xl hover:bg-teal-700 dark:hover:bg-[#6D28D9] transition-colors shadow-md disabled:opacity-70 flex justify-center"
             >
               {loading ? (
                 <span className="flex items-center gap-2">
@@ -416,7 +522,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
         <form onSubmit={handleSubmit} className="space-y-4 text-right" dir="rtl">
       {isAdmin && (
         <div className="bg-teal-50 dark:bg-white/5 border border-teal-200 dark:border-white/10 p-4 rounded-xl mb-6">
-          <label className="block text-sm font-bold text-teal-800 dark:text-accent mb-3">شاخه اصلی (فقط مدیر)</label>
+          <label className="block text-sm font-bold text-teal-800 dark:text-[#C4B5FD] mb-3">شاخه اصلی (فقط مدیر)</label>
           <div className="flex gap-4">
             <label className="flex items-center gap-2 cursor-pointer">
               <input 
@@ -448,18 +554,18 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
           </div>
         </div>
       )}
-      <div hidden={!poster.enabled}>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{poster.label}</label>
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">تصویر رویداد (اختیاری)</label>
         <div 
-          className="border-2 border-dashed border-gray-300 dark:border-white/20 rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 dark:hover:bg-surface-2 transition-colors"
+          className="border-2 border-dashed border-gray-300 dark:border-white/20 rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 dark:bg-[#1f1f23] transition-colors"
           onClick={() => fileInputRef.current?.click()}
         >
           {imageFile ? (
-            <div className="text-sm text-teal-600 dark:text-accent font-medium">{imageFile.name}</div>
+            <div className="text-sm text-teal-600 dark:text-[#C4B5FD] font-medium">{imageFile.name}</div>
           ) : (
             <>
-              <ImageIcon className="w-8 h-8 text-gray-500 dark:text-gray-400 mb-2" />
-              <span className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed">برای انتخاب تصویر کلیک کنید</span>
+              <ImageIcon className="w-8 h-8 text-gray-400 mb-2" />
+              <span className="text-sm text-gray-400 leading-relaxed">برای انتخاب تصویر کلیک کنید</span>
             </>
           )}
           <input 
@@ -485,7 +591,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
           <input
             required
             type="text"
-            className="w-full pl-3 pr-10 py-2 border-2 border-teal-600/20 dark:border-accent/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent focus:border-teal-600 dark:focus:border-accent outline-none transition-all bg-teal-600/10 dark:bg-accent/10 text-gray-900 dark:text-white"
+            className="w-full pl-3 pr-10 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] focus:border-teal-600 dark:border-[#A78BFA] outline-none transition-all bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white"
             placeholder="مثلا: تهران"
             value={formData.city}
             onChange={(e) => setFormData({ ...formData, city: e.target.value })}
@@ -494,12 +600,12 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
         </div>
       </div>
 
-      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">عنوان رویداد</label>
+      <label className="block text-sm font-medium text-gray-700 mb-1">عنوان رویداد</label>
         <div className="relative">
           <input
             required
             type="text"
-            className="w-full pl-3 pr-10 py-2 border-2 border-teal-600/20 dark:border-accent/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent focus:border-teal-600 dark:focus:border-accent outline-none transition-all bg-teal-600/10 dark:bg-accent/10 text-gray-900 dark:text-white"
+            className="w-full pl-3 pr-10 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] focus:border-teal-600 dark:border-[#A78BFA] outline-none transition-all bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white"
             placeholder="مثلا: شب شعر یلدا"
             value={formData.title}
             onChange={(e) => setFormData({ ...formData, title: e.target.value })}
@@ -509,10 +615,10 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">توضیحات</label>
+        <label className="block text-sm font-medium text-gray-700 mb-1">توضیحات</label>
         <div className="relative">
           <textarea rows={3}
-            className="w-full pl-3 pr-10 py-2 border-2 border-teal-600/20 dark:border-accent/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent focus:border-teal-600 dark:focus:border-accent outline-none transition-all resize-none bg-teal-600/10 dark:bg-accent/10 text-gray-900 dark:text-white"
+            className="w-full pl-3 pr-10 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] focus:border-teal-600 dark:border-[#A78BFA] outline-none transition-all resize-none bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white"
             placeholder="درباره رویداد بنویسید..."
             value={formData.description || ''}
             onChange={(e) => setFormData({ ...formData, description: e.target.value })}
@@ -523,7 +629,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
 
       
       {mainBranch !== 'cinema' && (<>
-<div className="bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 p-4 rounded-xl space-y-4">
+<div className="glass-soft border border-gray-200 dark:border-white/10 p-4 rounded-xl space-y-4">
         <div>
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">زمان رویداد</label>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-3">
@@ -534,16 +640,13 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                    calendar={persian}
                    locale={persian_fa}
                    calendarPosition="bottom-right"
-                   value={formData.startTime ? toTehranClock(new Date(formData.startTime)) : null}
+                   value={formData.startTime ? new Date(formData.startTime) : null}
                    disabled={fuzzyType !== 'none'}
                    plugins={[
                      <TimePicker position="bottom" />
                    ]}
                    onChange={(dateObject: any) => {
-                     const startTime = dateObject ? fromTehranClock(dateObject.toDate()).toISOString() : '';
-                     // ISO strings in UTC sort by time. An end before the new start is no longer valid.
-                     const endTime = formData.endTime && formData.endTime < startTime ? '' : formData.endTime;
-                     setFormData({ ...formData, startTime, endTime });
+                     setFormData({ ...formData, startTime: dateObject ? dateObject.toDate().toISOString() : '' });
                    }}
                    render={(value, openCalendar) => (
                      <input
@@ -551,7 +654,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                        disabled={fuzzyType !== 'none'}
                        onClick={fuzzyType === 'none' ? openCalendar : undefined}
                        value={value}
-                       className={`w-full pl-3 pr-10 py-2.5 border-2 rounded-xl focus:outline-none transition-all text-right font-sans ${fuzzyType !== 'none' ? 'bg-gray-100 dark:bg-white/5 border-gray-200 dark:border-white/5 text-gray-500 dark:text-gray-400 cursor-not-allowed' : 'border-teal-600/20 dark:border-accent/20 focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent focus:border-teal-600 dark:focus:border-accent bg-teal-600/10 dark:bg-accent/10 cursor-pointer text-gray-900 dark:text-white'}`}
+                       className={`w-full pl-3 pr-10 py-2.5 border-2 rounded-xl focus:outline-none transition-all text-right font-sans ${fuzzyType !== 'none' ? 'glass-soft border-gray-200 dark:border-white/5 text-gray-400 cursor-not-allowed' : 'border-teal-600/20 dark:border-[#8B5CF6]/20 focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] focus:border-teal-600 dark:border-[#A78BFA] bg-teal-600/10 dark:bg-[#8B5CF6]/10 cursor-pointer text-gray-900 dark:text-white'}`}
                        dir="rtl"
                        placeholder="انتخاب تاریخ و ساعت"
                      />
@@ -567,13 +670,13 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                    calendar={persian}
                    locale={persian_fa}
                    calendarPosition="bottom-right"
-                   value={formData.endTime ? toTehranClock(new Date(formData.endTime)) : null}
+                   value={formData.endTime ? new Date(formData.endTime) : null}
                    disabled={fuzzyType !== 'none'}
                    plugins={[
                      <TimePicker position="bottom" />
                    ]}
                    onChange={(dateObject: any) => {
-                     setFormData({ ...formData, endTime: dateObject ? fromTehranClock(dateObject.toDate()).toISOString() : '' });
+                     setFormData({ ...formData, endTime: dateObject ? dateObject.toDate().toISOString() : '' });
                    }}
                    render={(value, openCalendar) => (
                      <input
@@ -581,7 +684,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                        disabled={fuzzyType !== 'none'}
                        onClick={fuzzyType === 'none' ? openCalendar : undefined}
                        value={value}
-                       className={`w-full pl-3 pr-10 py-2.5 border-2 rounded-xl focus:outline-none transition-all text-right font-sans ${fuzzyType !== 'none' ? 'bg-gray-100 dark:bg-white/5 border-gray-200 dark:border-white/5 text-gray-500 dark:text-gray-400 cursor-not-allowed' : 'border-teal-600/20 dark:border-accent/20 focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent focus:border-teal-600 dark:focus:border-accent bg-teal-600/10 dark:bg-accent/10 cursor-pointer text-gray-900 dark:text-white'}`}
+                       className={`w-full pl-3 pr-10 py-2.5 border-2 rounded-xl focus:outline-none transition-all text-right font-sans ${fuzzyType !== 'none' ? 'glass-soft border-gray-200 dark:border-white/5 text-gray-400 cursor-not-allowed' : 'border-teal-600/20 dark:border-[#8B5CF6]/20 focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] focus:border-teal-600 dark:border-[#A78BFA] bg-teal-600/10 dark:bg-[#8B5CF6]/10 cursor-pointer text-gray-900 dark:text-white'}`}
                        dir="rtl"
                        placeholder="انتخاب تاریخ و ساعت"
                      />
@@ -595,14 +698,14 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
              <label className="flex items-center gap-2 cursor-pointer text-sm font-medium text-gray-700 dark:text-gray-300 select-none">
                <input 
                  type="checkbox" 
-                 className="w-4 h-4 text-teal-600 rounded border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-white/5 focus:ring-teal-500"
+                 className="w-4 h-4 text-teal-600 rounded border-gray-300 dark:border-gray-600 glass-soft focus:ring-teal-500"
                  checked={fuzzyType !== 'none'}
                  onChange={(e) => {
                    if (e.target.checked) {
-                     changeFuzzyType('year');
+                     setFuzzyType('year');
                      setFormData({...formData, startTime: '', endTime: ''});
                    } else {
-                     changeFuzzyType('none');
+                     setFuzzyType('none');
                    }
                  }}
                />
@@ -616,11 +719,11 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                  رویدادهایی که تاریخ حدودی دارند، اولویت پایین‌تری خواهند داشت. بلافاصله بعد از مشخص شدن تاریخ دقیق رویداد، این بخش را ویرایش کنید.
                </p>
                
-               <div className="flex gap-2 mb-3 overflow-x-auto pb-1">
-                 <button type="button" onClick={() => changeFuzzyType('year')} className={`whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${fuzzyType === 'year' ? 'bg-teal-600 text-white dark:bg-accent dark:text-black' : 'bg-white dark:bg-black/20 border border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300'}`}>سال</button>
-                 <button type="button" onClick={() => changeFuzzyType('season')} className={`whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${fuzzyType === 'season' ? 'bg-teal-600 text-white dark:bg-accent dark:text-black' : 'bg-white dark:bg-black/20 border border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300'}`}>فصل</button>
-                 <button type="button" onClick={() => changeFuzzyType('month')} className={`whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${fuzzyType === 'month' ? 'bg-teal-600 text-white dark:bg-accent dark:text-black' : 'bg-white dark:bg-black/20 border border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300'}`}>ماه</button>
-               </div>
+               <SlideGroup><div className="flex gap-2 mb-3 overflow-x-auto pb-1">
+                 <Choice selected={fuzzyType === 'year'} pill="rounded-lg bg-teal-600 dark:bg-[#7C3AED]" onClick={() => setFuzzyType('year')} className={`whitespace-nowrap px-3 min-h-[36px] rounded-lg text-xs font-medium border ${fuzzyType === 'year' ? 'text-white border-transparent' : 'bg-white dark:bg-black/20 border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300'}`}>سال</Choice>
+                 <Choice selected={fuzzyType === 'season'} pill="rounded-lg bg-teal-600 dark:bg-[#7C3AED]" onClick={() => setFuzzyType('season')} className={`whitespace-nowrap px-3 min-h-[36px] rounded-lg text-xs font-medium border ${fuzzyType === 'season' ? 'text-white border-transparent' : 'bg-white dark:bg-black/20 border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300'}`}>فصل</Choice>
+                 <Choice selected={fuzzyType === 'month'} pill="rounded-lg bg-teal-600 dark:bg-[#7C3AED]" onClick={() => setFuzzyType('month')} className={`whitespace-nowrap px-3 min-h-[36px] rounded-lg text-xs font-medium border ${fuzzyType === 'month' ? 'text-white border-transparent' : 'bg-white dark:bg-black/20 border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300'}`}>ماه</Choice>
+               </div></SlideGroup>
 
                <div className="flex gap-3">
                  <input
@@ -663,20 +766,20 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
         </div>
       </div>
 
-      <div hidden={!address.enabled}>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{address.label}</label>
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">آدرس</label>
         <div className="relative mb-3">
           <input
-            required={address.enabled}
+            required
             type="text"
-            className="w-full pl-3 pr-10 py-2 border-2 border-teal-600/20 dark:border-accent/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent focus:border-teal-600 dark:focus:border-accent outline-none transition-all bg-teal-600/10 dark:bg-accent/10 text-gray-900 dark:text-white"
+            className="w-full pl-3 pr-10 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] focus:border-teal-600 dark:border-[#A78BFA] outline-none transition-all bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white"
             placeholder="نام مکان یا آدرس..."
             value={formData.address}
             onChange={(e) => setFormData({ ...formData, address: e.target.value })}
           />
           <MapPin className="absolute right-3 top-2.5 w-5 h-5 text-gray-600 dark:text-gray-400" />
         </div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">موقعیت روی نقشه</label>
+        <label className="block text-sm font-medium text-gray-700 mb-1">موقعیت روی نقشه</label>
         <LocationPicker value={location} onChange={setLocation} />
       </div>
       </>)}
@@ -686,7 +789,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
           <input
             type="url"
             dir="ltr"
-            className="w-full px-3 py-2 border-2 border-teal-600/20 dark:border-accent/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent outline-none transition-all text-left bg-teal-600/10 dark:bg-accent/10 text-gray-900 dark:text-white"
+            className="w-full px-3 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] outline-none transition-all text-left bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white"
             value={formData.website}
             onChange={(e) => setFormData({ ...formData, website: e.target.value })}
             placeholder="https://..."
@@ -697,7 +800,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
           <input
             type="text"
             dir="ltr"
-            className="w-full px-3 py-2 border-2 border-teal-600/20 dark:border-accent/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent outline-none transition-all text-left bg-teal-600/10 dark:bg-accent/10 text-gray-900 dark:text-white"
+            className="w-full px-3 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] outline-none transition-all text-left bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white"
             value={formData.instagram}
             onChange={(e) => setFormData({ ...formData, instagram: e.target.value })}
             placeholder="@username"
@@ -708,7 +811,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
           <input
             type="text"
             dir="ltr"
-            className="w-full px-3 py-2 border-2 border-teal-600/20 dark:border-accent/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent outline-none transition-all text-left bg-teal-600/10 dark:bg-accent/10 text-gray-900 dark:text-white"
+            className="w-full px-3 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] outline-none transition-all text-left bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white"
             value={formData.telegram}
             onChange={(e) => setFormData({ ...formData, telegram: e.target.value })}
             placeholder="@username"
@@ -719,7 +822,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
           <input
             type="text"
             dir="ltr"
-            className="w-full px-3 py-2 border-2 border-teal-600/20 dark:border-accent/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent outline-none transition-all text-left bg-teal-600/10 dark:bg-accent/10 text-gray-900 dark:text-white"
+            className="w-full px-3 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] outline-none transition-all text-left bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white"
             value={formData.twitter}
             onChange={(e) => setFormData({ ...formData, twitter: e.target.value })}
             placeholder="@username"
@@ -728,12 +831,11 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
       </div>
       <p className="text-xs text-gray-500 mt-1 mb-4">اگر این موارد را خالی بگذارید، شبکه‌های اجتماعی برگزارکننده در صفحه رویداد نمایش داده می‌شود.</p>
 
-      {isAdmin && (
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">برگزارکننده اصلی (اجباری)</label>
+        <label className="block text-sm font-medium text-gray-700 mb-1">برگزارکننده اصلی (اجباری)</label>
         <div className="relative mb-3">
           <select
-            className="w-full pl-3 pr-10 py-2 border-2 border-teal-600/20 dark:border-accent/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent focus:border-teal-600 dark:focus:border-accent outline-none transition-all appearance-none bg-teal-600/10 dark:bg-accent/10 text-gray-900 dark:text-white"
+            className="w-full pl-3 pr-10 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] focus:border-teal-600 dark:border-[#A78BFA] outline-none transition-all appearance-none bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white"
             value={formData.organizerId}
             onChange={(e) => setFormData({ ...formData, organizerId: Number(e.target.value) })}
           >
@@ -744,14 +846,13 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
           </select>
         </div>
       </div>
-      )}
-
+      
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">همکاران برگزارکننده (اختیاری - چند مورد با نگه داشتن Ctrl)</label>
+        <label className="block text-sm font-medium text-gray-700 mb-1">همکاران برگزارکننده (اختیاری - چند مورد با نگه داشتن Ctrl)</label>
         <div className="relative mb-3">
           <select
             multiple
-            className="w-full bg-gray-100 dark:bg-surface-2 border border-gray-300 dark:border-white/20 rounded-xl px-4 py-3 text-sm outline-none focus:border-teal-600 dark:focus:border-accent transition-all"
+            className="w-full glass-soft border border-gray-300 dark:border-white/20 rounded-xl px-4 py-3 text-sm outline-none focus:border-teal-600 dark:border-[#A78BFA] transition-all"
             value={formData.coOrganizerIds.map(String)}
             onChange={(e) => {
               const options = Array.from(e.target.selectedOptions, (option: any) => Number(option.value));
@@ -766,11 +867,11 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
       </div>
       
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">جامعه (اختیاری - چند مورد با نگه داشتن Ctrl)</label>
+        <label className="block text-sm font-medium text-gray-700 mb-1">اکیپ (اختیاری - چند مورد با نگه داشتن Ctrl)</label>
         <div className="relative mb-3">
           <select
             multiple
-            className="w-full bg-gray-100 dark:bg-surface-2 border border-gray-300 dark:border-white/20 rounded-xl px-4 py-3 text-sm outline-none focus:border-teal-600 dark:focus:border-accent transition-all"
+            className="w-full glass-soft border border-gray-300 dark:border-white/20 rounded-xl px-4 py-3 text-sm outline-none focus:border-teal-600 dark:border-[#A78BFA] transition-all"
             value={formData.hubIds.map(String)}
             onChange={(e) => {
               const options = Array.from(e.target.selectedOptions, (option: any) => Number(option.value));
@@ -785,26 +886,29 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">گالری تصاویر رویداد (لینک‌ها را با کاما جدا کنید)</label>
+        <label className="block text-sm font-medium text-gray-700 mb-1">گالری تصاویر رویداد (لینک‌ها را با کاما جدا کنید)</label>
         <div className="relative mb-3">
           <textarea
             rows={3}
-            className="w-full px-3 py-2 border border-gray-300 dark:border-white/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent focus:border-teal-600 dark:focus:border-accent outline-none transition-all resize-none"
+            className="w-full px-3 py-2 border border-gray-300 dark:border-white/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] focus:border-teal-600 dark:border-[#A78BFA] outline-none transition-all resize-none"
             placeholder="لینک تصاویر گالری را وارد کنید..."
-            value={galleryText}
-            onChange={(e) => setGalleryText(e.target.value)}
+            value={formData.galleryUrls.join(', ')}
+            onChange={(e) => {
+              const urls = e.target.value.split(',').map(s => s.trim()).filter(Boolean);
+              setFormData({ ...formData, galleryUrls: urls });
+            }}
           />
         </div>
         <div 
-          className="border-2 border-dashed border-gray-300 dark:border-white/20 rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 dark:hover:bg-surface-2 transition-colors"
+          className="border-2 border-dashed border-gray-300 dark:border-white/20 rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 dark:bg-[#1f1f23] transition-colors"
           onClick={() => galleryInputRef.current?.click()}
         >
           {galleryFiles.length > 0 ? (
-            <div className="text-sm text-teal-600 dark:text-accent font-medium">{galleryFiles.length} تصویر انتخاب شده</div>
+            <div className="text-sm text-teal-600 dark:text-[#C4B5FD] font-medium">{galleryFiles.length} تصویر انتخاب شده</div>
           ) : (
             <>
-              <ImageIcon className="w-8 h-8 text-gray-500 dark:text-gray-400 mb-2" />
-              <span className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed">برای انتخاب و آپلود مستقیم تصاویر گالری کلیک کنید</span>
+              <ImageIcon className="w-8 h-8 text-gray-400 mb-2" />
+              <span className="text-sm text-gray-400 leading-relaxed">برای انتخاب و آپلود مستقیم تصاویر گالری کلیک کنید</span>
             </>
           )}
           <input 
@@ -824,16 +928,16 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
 
       
       
-      <div hidden={!category.enabled} className="relative">
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{category.label}</label>
+      <div className="relative">
+        <label className="block text-sm font-medium text-gray-700 mb-1">دسته‌بندی‌ها (تایپ کنید و انتخاب کنید)</label>
         <div 
-          className="relative mb-3 flex flex-wrap gap-2 p-2 border-2 border-teal-600/20 dark:border-accent/20 rounded-xl bg-teal-600/10 dark:bg-accent/10 text-gray-900 dark:text-white"
+          className="relative mb-3 flex flex-wrap gap-2 p-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white"
           onClick={() => setShowTagDropdown(true)}
         >
           {selectedTags.map(cat => (
             <span
               key={cat}
-              className="bg-teal-600 dark:bg-accent text-white dark:text-black px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1"
+              className="bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1"
             >
               {cat}
               <button
@@ -859,7 +963,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
           />
         </div>
         {showTagDropdown && (
-          <div className="absolute z-10 w-full mt-[-10px] mb-3 bg-white dark:bg-surface-2 border border-gray-200 dark:border-white/10 rounded-xl shadow-lg max-h-48 overflow-y-auto overflow-hidden">
+          <div className="absolute z-10 w-full mt-[-10px] mb-3 glass-soft border border-gray-200 dark:border-white/10 rounded-xl shadow-lg max-h-48 overflow-y-auto overflow-hidden">
             {categories.filter(cat => cat.includes(tagSearch) && !selectedTags.includes(cat)).length > 0 ? (
               categories.filter(cat => cat.includes(tagSearch) && !selectedTags.includes(cat)).map(cat => (
                 <div
@@ -880,6 +984,8 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
           </div>
         )}
       </div>
+
+      <VibePicker value={moods} onChange={setMoods} />
       
       
       <div>
@@ -894,11 +1000,11 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                 type="button"
                 onClick={() => setFormData({ ...formData, bgIcon: formData.bgIcon === iconDef.icon ? 'none' : iconDef.icon })}
                 className={`p-3 flex items-center justify-center rounded-xl border-2 transition-all ${
-                  formData.bgIcon === iconDef.icon
-                    ? 'border-teal-600 bg-teal-50 dark:border-accent dark:bg-accent/10 text-teal-600 dark:text-accent'
-                    : 'border-gray-200 dark:border-white/10 text-gray-500 hover:border-teal-300 dark:hover:border-white/20 bg-white dark:bg-surface'
-                }`}
-                title={iconDef.icon + ' - ' + iconDef.tags?.join(', ')}
+ formData.bgIcon === iconDef.icon
+ ? 'border-teal-600 bg-teal-50 dark:border-[#A78BFA] dark:bg-[#8B5CF6]/10 text-teal-600 dark:text-[#C4B5FD]'
+ : ' text-gray-500 hover:border-teal-300 dark:hover:border-white/20 glass'
+ }`}
+                title={iconDef.icon + ' - ' + iconDef.tags.join(', ')}
               >
                 <Icon className="w-6 h-6" />
               </button>
@@ -908,7 +1014,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
              <button
               type="button"
               onClick={() => setShowAllIcons(true)}
-              className="p-3 flex items-center justify-center rounded-xl border-2 border-dashed border-gray-300 dark:border-white/20 text-gray-500 hover:border-teal-500 dark:hover:border-accent hover:text-teal-600 dark:hover:text-accent transition-all bg-white dark:bg-surface"
+              className="p-3 flex items-center justify-center rounded-xl border-2 border-dashed border-gray-300 dark:border-white/20 text-gray-500 hover:border-teal-500 dark:hover:border-[#A78BFA] hover:text-teal-600 dark:hover:text-[#C4B5FD] transition-all glass"
               title="بیشتر"
              >
                <MoreHorizontal className="w-6 h-6" />
@@ -918,10 +1024,10 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
         
         {showAllIcons && (
           <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={() => setShowAllIcons(false)}>
-            <div className="bg-white dark:bg-surface-2 rounded-2xl p-6 w-full max-w-3xl max-h-[80vh] overflow-y-auto shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="glass-strong rounded-2xl p-6 w-full max-w-3xl max-h-[80vh] overflow-y-auto shadow-xl" onClick={e => e.stopPropagation()}>
               <div className="flex justify-between items-center mb-6">
-                <h3 className="text-xl font-bold text-olive dark:text-gray-100">همه آیکون‌ها</h3>
-                <button aria-label="بستن" onClick={() => setShowAllIcons(false)} className="text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">
+                <h3 className="text-xl font-bold text-[#4C1D95] dark:text-gray-100">همه آیکون‌ها</h3>
+                <button onClick={() => setShowAllIcons(false)} className="text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">
                   <X className="w-6 h-6" />
                 </button>
               </div>
@@ -935,11 +1041,11 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                       type="button"
                       onClick={() => setFormData({ ...formData, bgIcon: formData.bgIcon === iconDef.icon ? 'none' : iconDef.icon })}
                       className={`p-4 flex flex-col items-center gap-2 justify-center rounded-xl border-2 transition-all ${
-                        formData.bgIcon === iconDef.icon
-                          ? 'border-teal-600 bg-teal-50 dark:border-accent dark:bg-accent/10 text-teal-600 dark:text-accent'
-                          : 'border-gray-200 dark:border-white/10 text-gray-500 hover:border-teal-300 dark:hover:border-white/20 bg-white dark:bg-surface'
-                      }`}
-                      title={iconDef.icon + ' - ' + iconDef.tags?.join(', ')}
+ formData.bgIcon === iconDef.icon
+ ? 'border-teal-600 bg-teal-50 dark:border-[#A78BFA] dark:bg-[#8B5CF6]/10 text-teal-600 dark:text-[#C4B5FD]'
+ : ' text-gray-500 hover:border-teal-300 dark:hover:border-white/20 glass'
+ }`}
+                      title={iconDef.icon + ' - ' + iconDef.tags.join(', ')}
                     >
                       <Icon className="w-8 h-8" />
                     </button>
@@ -953,16 +1059,16 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
       </div>
 
       {mainBranch !== 'cinema' && (<>
-<div hidden={!cost.enabled}>
+<div>
         <div className="flex justify-between items-center mb-1">
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{cost.label}</label>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">هزینه رویداد (۰ برای رایگان)</label>
           <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400 cursor-pointer">
             <input 
               type="checkbox" 
               checked={isForeignCurrency} 
               onChange={(e) => {
                 setIsForeignCurrency(e.target.checked);
-                setFormData({ ...formData, currency: e.target.checked ? 'USD' : 'IRT' });
+                if (!e.target.checked) setFormData({ ...formData, currency: 'IRT' });
               }}
               className="rounded text-teal-600 focus:ring-teal-500" 
             />
@@ -974,7 +1080,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
             <input
               type="number"
               min="0"
-              className="w-full pl-3 pr-10 py-2 border-2 border-teal-600/20 dark:border-accent/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent focus:border-teal-600 dark:focus:border-accent outline-none transition-all text-left bg-teal-600/10 dark:bg-accent/10 text-gray-900 dark:text-white"
+              className="w-full pl-3 pr-10 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] focus:border-teal-600 dark:border-[#A78BFA] outline-none transition-all text-left bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-gray-900 dark:text-white"
               dir="ltr"
               placeholder="0 برای رایگان"
               value={formData.cost}
@@ -986,7 +1092,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
             <select
               value={formData.currency}
               onChange={(e) => setFormData({ ...formData, currency: e.target.value })}
-              className="w-32 px-3 py-2 border-2 border-teal-600/20 dark:border-accent/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent outline-none bg-white dark:bg-surface text-gray-900 dark:text-white"
+              className="w-32 px-3 py-2 border-2 border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:ring-[#A78BFA] outline-none glass text-gray-900 dark:text-white"
             >
               <option value="USD">دلار (USD)</option>
               <option value="EUR">یورو (EUR)</option>
@@ -996,41 +1102,19 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
             </select>
           )}
         </div>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <label hidden={!capacity.enabled} className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-          {capacity.label}
-          <input
-            type="number"
-            min="1"
-            required={capacity.enabled}
-            dir="ltr"
-            className="mt-1 w-full pl-3 pr-3 py-2 border-2 border-teal-600/20 dark:border-accent/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent focus:border-teal-600 dark:focus:border-accent outline-none transition-all text-left bg-teal-600/10 dark:bg-accent/10 text-gray-900 dark:text-white"
-            value={formData.capacity}
-            onChange={(e) => setFormData({ ...formData, capacity: Number(e.target.value) })}
-          />
-        </label>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-          لینک خرید از سایت رسمی (اختیاری)
-          <input
-            type="url"
-            dir="ltr"
-            className="mt-1 w-full pl-3 pr-3 py-2 border-2 border-teal-600/20 dark:border-accent/20 rounded-xl focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent focus:border-teal-600 dark:focus:border-accent outline-none transition-all text-left bg-teal-600/10 dark:bg-accent/10 text-gray-900 dark:text-white"
-            value={formData.ticketUrl}
-            onChange={(e) => setFormData({ ...formData, ticketUrl: e.target.value })}
-            placeholder="https://"
-          />
-        </label>
+        {Number(formData.cost) > 0 && profile && profile.role !== 'ADMIN' && (profile as any).kycStatus !== 'VERIFIED' && (
+          <p className="text-xs text-amber-700 dark:text-amber-300 mt-2">برای فروش بلیت پولی، ابتدا احراز هویت برگزارکننده را در پنل برگزارکننده کامل کنید.</p>
+        )}
       </div>
       </>)}
       <div className="pt-2">
         <button
           type="button"
           onClick={() => setShowAdvancedDetailsModal(true)}
-          className="w-full flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 transition-colors"
+          className="w-full flex items-center justify-between px-4 py-3 glass-soft border border-gray-200 dark:border-white/10 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 transition-colors"
         >
-          <span className="font-bold text-teal-700 dark:text-accent">توضیحات تخصصی رویداد (اختیاری)</span>
-          <span className="text-xs bg-teal-600/10 dark:bg-accent/10 text-teal-700 dark:text-accent px-2 py-1 rounded-lg">
+          <span className="font-bold text-teal-700 dark:text-[#C4B5FD]">توضیحات تخصصی رویداد (اختیاری)</span>
+          <span className="text-xs bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-teal-700 dark:text-[#C4B5FD] px-2 py-1 rounded-lg">
             {Object.values(formData.advancedDetails as any || {}).filter((v: any) => v && typeof v === "object" && v.hasFeature !== undefined).length} مورد پر شده
           </span>
         </button>
@@ -1038,8 +1122,8 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
 
       
       {selectedTags.includes('سینما') && (
-        <div className="bg-gray-50 dark:bg-white/5 p-5 rounded-2xl border border-teal-200 dark:border-teal-900/50 mt-6 shadow-sm">
-          <h3 className="font-bold text-teal-800 dark:text-accent mb-2 flex items-center gap-2">
+        <div className="glass-soft p-5 rounded-2xl border border-teal-200 dark:border-teal-900/50 mt-6 shadow-sm">
+          <h3 className="font-bold text-teal-800 dark:text-[#C4B5FD] mb-2 flex items-center gap-2">
             <Ticket className="w-5 h-5" />
             سینماها و سانس‌های اکران
           </h3>
@@ -1047,8 +1131,8 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
           
           <div className="space-y-4 mb-6">
             {((formData.advancedDetails as any).cinemas || []).map((cinema: any, cIdx: number) => (
-              <div key={cIdx} className="bg-white dark:bg-surface border border-gray-200 dark:border-white/10 p-4 rounded-xl relative">
-                <button aria-label="حذف" 
+              <div key={cIdx} className="glass border p-4 rounded-xl relative">
+                <button 
                   type="button"
                   onClick={() => {
                     const newCinemas = [...((formData.advancedDetails as any).cinemas || [])];
@@ -1064,9 +1148,9 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                 
                 <div className="flex flex-wrap gap-2 mb-4">
                   {cinema.showtimes.map((st: any, sIdx: number) => (
-                    <div key={sIdx} className="bg-gray-100 dark:bg-white/10 px-3 py-1.5 rounded-lg flex items-center gap-2 text-xs border border-gray-200 dark:border-white/5">
+                    <div key={sIdx} className="glass-soft px-3 py-1.5 rounded-lg flex items-center gap-2 text-xs border border-gray-200 dark:border-white/5">
                       <span className="text-gray-600 dark:text-gray-400">{st.date}</span>
-                      <strong className="text-teal-700 dark:text-accent">{st.time}</strong>
+                      <strong className="text-teal-700 dark:text-[#C4B5FD]">{st.time}</strong>
                       <button 
                         type="button"
                         onClick={() => {
@@ -1104,7 +1188,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                       setFormData({...formData, advancedDetails: { ...formData.advancedDetails, cinemas: newCinemas }});
                       setNewShowtimeDate(''); setNewShowtimeTime(''); setNewShowtimeTicketUrl('');
                     }}
-                    className="bg-teal-600 text-white dark:bg-accent dark:text-black px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-teal-700 transition-colors"
+                    className="bg-teal-600 text-white dark:bg-[#7C3AED] dark:text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-teal-700 transition-colors"
                   >
                     افزودن
                   </button>
@@ -1141,17 +1225,11 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
         </div>
       )}
 
-      {canBeDraft && (
-        <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
-          <input type="checkbox" className="w-4 h-4" checked={asDraft} onChange={(e) => setAsDraft(e.target.checked)} />
-          به‌صورت پیش‌نویس بماند (فقط شما می‌بینید)
-        </label>
-      )}
       <div className="pt-4 flex gap-3">
         <button
           type="submit"
           disabled={loading}
-          className="w-2/3 bg-teal-600 dark:bg-accent text-white dark:text-black font-bold py-3 px-4 rounded-xl hover:bg-teal-700 dark:hover:bg-accent-hover transition-colors shadow-md disabled:opacity-70 flex justify-center"
+          className="w-2/3 bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white font-bold py-3 px-4 rounded-xl hover:bg-teal-700 dark:hover:bg-[#6D28D9] transition-colors shadow-md disabled:opacity-70 flex justify-center"
         >
           {loading ? (
             <span className="flex items-center gap-2">
@@ -1176,12 +1254,12 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
       {showAdvancedDetailsModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setShowAdvancedDetailsModal(false)}>
           <div 
-            className="w-full max-w-2xl bg-white dark:bg-surface rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+            className="w-full max-w-2xl glass-strong rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between p-4 border-b border-gray-100 dark:border-white/10 shrink-0">
-              <h3 className="font-bold text-lg text-olive dark:text-gray-100">توضیحات تخصصی رویداد</h3>
-              <button aria-label="بستن" 
+              <h3 className="font-bold text-lg text-[#4C1D95] dark:text-gray-100">توضیحات تخصصی رویداد</h3>
+              <button 
                 type="button"
                 onClick={() => setShowAdvancedDetailsModal(false)}
                 className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 dark:text-gray-400 transition-colors"
@@ -1194,7 +1272,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
               <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">این اطلاعات اختیاری هستند اما به شرکت‌کنندگان کمک می‌کنند تا تصمیم بهتری برای حضور در رویداد بگیرند.</p>
               
               <div className="flex flex-col gap-6">
-                {(mainBranch === 'cinema' ? cinemaFields : advancedFieldsConfig).map((field) => {
+                {(mainBranch === 'cinema' ? cinemaAdvancedFieldsConfig : advancedFieldsConfig).map((field) => {
                   const currentValue = (formData.advancedDetails as any)[field.name] as any || {};
                   const hasFeature = currentValue.hasFeature;
                   const option = currentValue.option || '';
@@ -1211,9 +1289,9 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                   };
 
                   return (
-                  <div key={field.name} className="bg-gray-50 dark:bg-white/5 p-4 rounded-xl border border-gray-100 dark:border-white/10">
+                  <div key={field.name} className="glass-soft p-4 rounded-xl border border-gray-100 dark:border-white/10">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                      <label className="text-sm font-bold text-olive dark:text-gray-200">{field.label}</label>
+                      <label className="text-sm font-bold text-[#4C1D95] dark:text-gray-200">{field.label}</label>
                       <div className="flex items-center gap-3">
                         <label className="flex items-center gap-1.5 text-sm font-medium cursor-pointer">
                           <input 
@@ -1239,10 +1317,10 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                     </div>
 
                     {hasFeature === true && (
-                      <div className="mt-3 pr-2 sm:pr-4 border-r-2 border-teal-600/30 dark:border-accent/30 space-y-3">
+                      <div className="mt-3 pr-2 sm:pr-4 border-r-2 border-teal-600/30 dark:border-[#8B5CF6]/30 space-y-3">
                         <div className="flex flex-wrap gap-2">
-                          {field.options.map((opt: string) => (
-                            <label key={opt} className={`flex items-center gap-1.5 text-xs sm:text-sm px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors ${option === opt ? 'bg-teal-100 dark:bg-accent/20 text-teal-800 dark:text-accent font-bold border border-teal-200 dark:border-accent/30' : 'bg-white dark:bg-surface border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5'}`}>
+                          {field.options.map(opt => (
+                            <label key={opt} className={`flex items-center gap-1.5 text-xs sm:text-sm px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors ${option === opt ? 'bg-teal-100 dark:bg-[#8B5CF6]/20 text-teal-800 dark:text-[#C4B5FD] font-bold border border-teal-200 dark:border-[#8B5CF6]/30' : 'glass border text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5'}`}>
                               <input 
                                 type="radio" 
                                 name={`opt-${field.name}`} 
@@ -1254,7 +1332,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                               {opt}
                             </label>
                           ))}
-                          <label className={`flex items-center gap-1.5 text-xs sm:text-sm px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors ${option === 'سایر' ? 'bg-teal-100 dark:bg-accent/20 text-teal-800 dark:text-accent font-bold border border-teal-200 dark:border-accent/30' : 'bg-white dark:bg-surface border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5'}`}>
+                          <label className={`flex items-center gap-1.5 text-xs sm:text-sm px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors ${option === 'سایر' ? 'bg-teal-100 dark:bg-[#8B5CF6]/20 text-teal-800 dark:text-[#C4B5FD] font-bold border border-teal-200 dark:border-[#8B5CF6]/30' : 'glass border text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5'}`}>
                             <input 
                               type="radio" 
                               name={`opt-${field.name}`} 
@@ -1271,7 +1349,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
                           <div className="mt-3">
                             <input
                               type="text"
-                              className="w-full px-3 py-2 text-sm border-2 border-gray-200 dark:border-white/10 rounded-xl focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent focus:border-teal-600 dark:focus:border-accent outline-none transition-all bg-white dark:bg-surface text-gray-900 dark:text-white"
+                              className="w-full px-3 py-2 text-sm border-2 rounded-xl focus:ring-2 focus:ring-teal-600 dark:focus:ring-[#A78BFA] focus:border-teal-600 dark:focus:border-[#A78BFA] outline-none transition-all glass text-gray-900 dark:text-white"
                               value={description}
                               onChange={(e) => handleUpdate({ description: e.target.value })}
                               placeholder={option === 'سایر' ? "لطفا جزئیات را بنویسید..." : "توضیحات تکمیلی (اختیاری)"}
@@ -1286,11 +1364,11 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false }: {
               </div>
             </div>
             
-            <div className="p-4 border-t border-gray-100 dark:border-white/10 bg-gray-50 dark:bg-surface-2 shrink-0">
+            <div className="p-4 border-t border-gray-100 dark:border-white/10 glass-soft shrink-0">
               <button 
                 type="button"
                 onClick={() => setShowAdvancedDetailsModal(false)}
-                className="w-full bg-teal-600 dark:bg-accent text-white dark:text-black font-bold py-3 rounded-xl hover:bg-teal-700 dark:hover:bg-accent-hover transition-colors shadow-md"
+                className="w-full bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white font-bold py-3 rounded-xl hover:bg-teal-700 dark:hover:bg-[#6D28D9] transition-colors shadow-md"
               >
                 تایید و بستن
               </button>

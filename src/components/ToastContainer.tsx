@@ -14,7 +14,8 @@ export const ToastContainer: React.FC = () => {
   useEffect(() => {
     const unsubscribe = subscribeToToasts(({ text, type }) => {
       const id = Math.random().toString(36).substring(2, 9);
-      setToasts(prev => [...prev, { id, text, type }]);
+      // The same message fired twice in a row (e.g. two failed requests) is shown once; at most 4 at a time.
+      setToasts(prev => prev.some(t => t.text === text) ? prev : [...prev.slice(-3), { id, text, type }]);
 
       setTimeout(() => {
         setToasts(prev => prev.filter(t => t.id !== id));
@@ -27,7 +28,10 @@ export const ToastContainer: React.FC = () => {
   if (toasts.length === 0) return null;
 
   return (
-    <div role="status" aria-live="polite" className="fixed bottom-28 right-4 left-4 sm:left-auto sm:right-6 sm:w-96 z-[300] flex flex-col gap-2 pointer-events-none">
+    <div className="fixed bottom-24 md:bottom-6 right-4 left-4 sm:left-auto sm:right-6 sm:w-96 z-[400] flex flex-col gap-2 pointer-events-none"
+      role="status"
+      aria-live="polite"
+      dir="rtl">
       {toasts.map(toast => {
         const bgColors = {
           success: 'bg-emerald-900/90 text-emerald-100 border-emerald-700/50',
@@ -46,14 +50,13 @@ export const ToastContainer: React.FC = () => {
         return (
           <div
             key={toast.id}
-            className={`pointer-events-auto flex items-center justify-between p-3.5 rounded-xl border backdrop-blur-md shadow-xl transition-all duration-300 ${bgColors[toast.type]}`}
+            className={`pointer-events-auto flex items-center justify-between p-3.5 rounded-xl border backdrop-blur-md shadow-xl animate-in slide-in-from-bottom-4 duration-300 ${bgColors[toast.type]}`}
           >
             <div className="flex items-center gap-2.5">
               {icons[toast.type]}
               <span className="text-sm font-medium leading-relaxed">{toast.text}</span>
             </div>
             <button
-              aria-label="بستن پیام"
               onClick={() => setToasts(prev => prev.filter(t => t.id !== toast.id))}
               className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors"
             >

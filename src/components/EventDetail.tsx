@@ -1,51 +1,91 @@
-import { apiFetch, showToast } from '../lib/apiClient';
-import { fieldLabels } from '../lib/eventFields';
-import { eventTimeLabel, externalUrl, persianDateParts } from '../lib/format';
-import { formatWorkingHours, isOpenAt } from '../lib/schedule';
-import { placeTypeLabel } from '../lib/placeTypes';
-import { useDismiss } from '../lib/useDismiss';
-import { Avatar } from './Avatar';
-import React, { useState } from 'react';
+import React, { useState, lazy, Suspense } from 'react';
 import { Event } from '../types';
-import { ArrowRight, MapPin, Map, Calendar, Clock, DollarSign, Share2, Heart, Tag, Ticket, ExternalLink, CheckCircle, X, Info, Sparkles } from 'lucide-react';
+import { useAuth } from '../lib/AuthContext';
+import { ArrowRight, MapPin, Map, Calendar, Clock, DollarSign, Share2, Heart, Tag, Ticket, ExternalLink, CheckCircle, X, Info, Sparkles, Flag, Users } from 'lucide-react';
+import { api, showToast } from '../lib/apiClient';
+import { promptDialog } from '../lib/dialog';
+import { absoluteUrl } from '../lib/router';
+import { useAppData } from '../lib/appData';
+import { VibeChips } from './VibeChips';
+import { GoTogether } from './GoTogether';
+import { formatDateParts, formatEventDate, fuzzyTimeLabel, pNum, softPrice, placeTypeLabel, hoursLabel } from '../lib/format';
+import { tehranParts } from '../lib/time';
+
+export const REPORT_REASONS = ['اطلاعات نادرست یا گمراه‌کننده', 'کلاهبرداری یا فروش بلیت جعلی', 'محتوای نامناسب یا توهین‌آمیز', 'رویداد لغو شده است', 'تکراری یا اسپم'];
 import { getEventBackgroundIcon } from '../lib/icons';
 import { PriceWidget } from './PriceWidget';
+import { GeneratedAvatar } from './Avatar';
+import { NavigationLinks } from './NavigationLinks';
+import { WaitlistControl, WaitlistBanner, useWaitlist } from './WaitlistControl';
+const MiniMap = lazy(() => import('./MiniMap'));
 
 interface EventDetailProps {
   isSaved: boolean;
   onToggleSave: () => void;
   event: Event;
   onBack: () => void;
-  onBuyTicket: (event: Event) => void;
-  onRsvp: (event: Event) => void;
-  onEventClick: (event: Event) => void;
-  onPlaceClick: (place: any) => void;
+  onBuyTicket: (e: React.MouseEvent, event: Event) => void;
+  onRsvp: (e: React.MouseEvent, event: Event) => void;
   isRsvp?: boolean;
   onOrganizerClick?: (organizerId: number) => void;
 }
 
 
-const HALF_HOUR = 30 * 60 * 1000;
+// Dates are shown in Iran time for every visitor.
+const formatDetailDate = (dateString: string | Date) => formatDateParts(dateString);
+const advancedLabels: Record<string, string> = {
 
-/** Suggests a visit when a place is open within two hours after or before the event. */
-function visitSuggestion(event: Event, place: { workingHours?: string; holidays?: string }): string | null {
-  if (!event.startTime) return null;
-  const start = new Date(event.startTime).getTime();
-  const end = event.endTime ? new Date(event.endTime).getTime() : start + 4 * HALF_HOUR;
-  const opensNear = (time: number, direction: 1 | -1) =>
-    [1, 2, 3, 4].some((n) => isOpenAt(place.workingHours, place.holidays, new Date(time + direction * n * HALF_HOUR)));
-  if (opensNear(end, 1)) return 'بعدش بریم';
-  return opensNear(start, -1) ? 'قبلش بریم' : null;
-}
+  director: 'کارگردان',
+  producer: 'تهیه‌کننده',
+  writer: 'نویسنده / فیلمنامه‌نویس',
+  mainCast: 'بازیگران اصلی',
+  supportingCast: 'بازیگران فرعی',
+  cinematographer: 'مدیر فیلمبرداری',
+  editor: 'تدوین‌گر',
+  composer: 'آهنگساز',
+  soundDesigner: 'طراح صدا / صداگذار',
+  productionDesign: 'طراح صحنه و لباس',
+  makeupArtist: 'طراح چهره‌پردازی',
+  vfx: 'جلوه‌های ویژه (VFX)',
+  genre: 'ژانر فیلم',
+  ageRating: 'رده سنی',
+  productionYear: 'سال ساخت',
+  duration: 'مدت زمان فیلم',
+  originalLanguage: 'زبان اصلی',
+  subtitles: 'وضعیت زیرنویس/دوبله',
+  nationalAwards: 'جوایز داخلی',
+  internationalAwards: 'جوایز بین‌المللی',
+  festivals: 'حضور در جشنواره‌ها',
 
-export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave, onRsvp, isRsvp, onOrganizerClick, onEventClick, onPlaceClick }: EventDetailProps) {
+  dressCode: 'کد پوشش (Dress Code)',
+  parking: 'وضعیت پارکینگ',
+  accessibility: 'امکانات برای توان‌یابان',
+  ageRestriction: 'محدودیت سنی',
+  foodAndDrink: 'پذیرایی و غذا',
+  weatherPolicy: 'شرایط آب و هوایی',
+  cancellationPolicy: 'قوانین لغو بلیت',
+  itemsToBring: 'لوازم مورد نیاز',
+  prohibitedItems: 'لوازم ممنوعه',
+  scheduleDetails: 'جزئیات زمان‌بندی',
+  speakersOrPerformers: 'سخنرانان / اجراکنندگان',
+  networkingOpportunities: 'فرصت‌های شبکه‌سازی',
+  photographyPolicy: 'قوانین عکاسی',
+  merchandise: 'فروش محصولات/مرچندایز',
+  wifiAvailability: 'وضعیت اینترنت (Wi-Fi)',
+  restrooms: 'سرویس‌های بهداشتی',
+  securityInfo: 'اطلاعات امنیتی',
+  firstAid: 'کمک‌های اولیه',
+  publicTransport: 'دسترسی با نقلیه عمومی',
+  accommodationOptions: 'امکانات اقامتی',
+};
+
+export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave, onRsvp, isRsvp, onOrganizerClick }: EventDetailProps) {
 
   const [advancedFieldsConfig, setAdvancedFieldsConfig] = React.useState<any[]>([]);
   const [basicFieldsConfig, setBasicFieldsConfig] = React.useState<any[]>([]);
   
   React.useEffect(() => {
-    apiFetch('/api/settings')
-      .then(res => res.json())
+    api('/api/admin/settings', { silent: true })
       .then(data => {
         if (data.data?.event_basic_fields) {
           setBasicFieldsConfig(data.data.event_basic_fields);
@@ -57,13 +97,13 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
       .catch(console.error);
   }, []);
   const [isMapModalOpen, setIsMapModalOpen] = useState(false);
+  const coord = (v: unknown) => (v === null || v === undefined || v === '' || isNaN(Number(v)) ? null : Number(v));
+  const mapLat = coord(event.location?.lat ?? (event as any).lat);
+  const mapLng = coord(event.location?.lng ?? (event as any).lng);
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
   const [activeModalImage, setActiveModalImage] = useState<string | null>(null);
   const [similarEvents, setSimilarEvents] = useState<Event[]>([]);
   const [nearbyPlaces, setNearbyPlaces] = useState<any[]>([]);
-
-  useDismiss(() => setIsMapModalOpen(false), isMapModalOpen);
-  useDismiss(() => setIsImageModalOpen(false), isImageModalOpen);
 
   const containerRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -73,8 +113,7 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
   }, [event.id]);
 
   React.useEffect(() => {
-    apiFetch(`/api/events/${event.id}/similar`)
-      .then(res => res.json())
+    api(`/api/events/${event.id}/similar`, { silent: true })
       .then(data => {
         if (data && data.data) {
           setSimilarEvents(data.data);
@@ -82,64 +121,135 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
       })
       .catch(console.error);
 
-    apiFetch(`/api/events/${event.id}/nearby-places`)
-      .then(res => res.json())
+    api(`/api/events/${event.id}/nearby-places`, { silent: true })
       .then(data => {
         if (data && data.data) {
-          // Only places that are open around the event are worth suggesting.
-          setNearbyPlaces(
-            data.data
-              .map((p: any) => ({ ...p, timingTag: visitSuggestion(event, p) }))
-              .filter((p: any) => p.timingTag !== null)
-          );
+          // Filter by time and assign tags
+          const getTimingTag = (place: any) => {
+            if (!place.workingHours || !event.startTime) return null;
+            
+            const persianToEnglishDigits = (str: string) => {
+              const persianNumbers = [/۰/g, /۱/g, /۲/g, /۳/g, /۴/g, /۵/g, /۶/g, /۷/g, /۸/g, /۹/g];
+              for (let i = 0; i < 10; i++) {
+                str = str.replace(persianNumbers[i], i.toString());
+              }
+              return str;
+            };
+            
+            const normalized = persianToEnglishDigits(place.workingHours);
+            const nums = normalized.match(/\d+/g);
+            if (!nums || nums.length < 2) return null;
+            
+            let start = parseInt(nums[0]);
+            let end = parseInt(nums[nums.length - 1]);
+            
+            if (end >= 1 && end <= 11) end += 12;
+            if (start >= 1 && start <= 5) start += 12;
+            
+            // Opening hours are local (Tehran) wall-clock times, so compare in Tehran time.
+            const eventStart = new Date(event.startTime);
+            const startParts = tehranParts(eventStart);
+            const eventStartHour = startParts.hour + startParts.minute / 60;
+            const eventEnd = event.endTime ? new Date(event.endTime) : new Date(eventStart.getTime() + 2 * 60 * 60 * 1000);
+            const endParts = tehranParts(eventEnd);
+            const eventEndHour = endParts.hour + endParts.minute / 60;
+            
+            const isOpenAt = (hour: number) => {
+               const h = (hour + 24) % 24;
+               if (start <= end) {
+                   return h >= start && h < end;
+               } else {
+                   return h >= start || h < end;
+               }
+            };
+            
+            let isOpenAfter = false;
+            for (let i = 0.5; i <= 2; i += 0.5) {
+                if (isOpenAt(eventEndHour + i)) {
+                    isOpenAfter = true;
+                    break;
+                }
+            }
+            
+            let isOpenBefore = false;
+            for (let i = 0.5; i <= 2; i += 0.5) {
+                if (isOpenAt(eventStartHour - i)) {
+                    isOpenBefore = true;
+                    break;
+                }
+            }
+            
+            // Open both before and after: no badge (it would sit on every place and say nothing).
+            if (isOpenAfter && isOpenBefore) return '';
+            if (isOpenAfter) return 'بعدش بریم';
+            if (isOpenBefore) return 'قبلش بریم';
+            return null;
+          };
+
+          const placesWithTags = data.data.map((p: any) => {
+             return { ...p, timingTag: getTimingTag(p) };
+          }).filter((p: any) => p.timingTag !== null);
+
+          setNearbyPlaces(placesWithTags);
         }
       })
       .catch(console.error);
   }, [event.id]);
+  const { dbUserId } = useAuth();
+  const { requireLogin } = useAppData();
   
   const getFieldLabel = (name: string, defaultLabel: string) => {
     return basicFieldsConfig.find(f => f.name === name)?.label || defaultLabel;
   };
   
   const handleShare = async () => {
-    const url = `${window.location.origin}/?event=${event.id}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: event.title, text: event.description, url });
-      } else {
-        await navigator.clipboard.writeText(url);
-        showToast('لینک رویداد کپی شد', 'success');
-      }
-    } catch (err) {
-      // Closing the share sheet is not an error.
-      if ((err as Error).name !== 'AbortError') showToast('اشتراک‌گذاری انجام نشد.', 'error');
-      return;
+    if (dbUserId) {
+      try {
+        // Sharing is rewarded once per event; the server decides whether points are due.
+        const data = await api<any>('/api/interactions', { body: { eventId: event.id, type: 'SHARE' }, silent: true });
+        if (data?.pointsAwarded > 0) {
+          showToast(`${pNum(data.pointsAwarded)} امتیاز بابت اشتراک‌گذاری رویداد دریافت کردید!`, 'success');
+        }
+      } catch (err) {}
     }
-    try {
-      const res = await apiFetch('/api/interactions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ eventId: event.id, type: 'SHARE' }),
-      });
-      if (res.ok && (await res.json()).pointsAwarded > 0) showToast('۵۰ امتیاز بابت اشتراک‌گذاری رویداد دریافت کردید!', 'success');
-    } catch (err) {
-      console.error(err);
+
+    // Always share the event's own address, not whatever page the user is on.
+    const url = absoluteUrl(`/events/${event.id}`);
+    if (navigator.share) {
+      navigator.share({ title: event.title, text: event.description, url }).catch(() => {});
+    } else {
+      navigator.clipboard.writeText(url).then(() => showToast('لینک رویداد کپی شد', 'success')).catch(() => {});
     }
   };
 
-  const date = persianDateParts(event.startTime);
-  const isPast = !!event.startTime && new Date(event.endTime ?? new Date(event.startTime).getTime() + 6 * HALF_HOUR) < new Date();
-  const closed = event.status === 'CANCELLED' ? 'این رویداد لغو شده است.'
-    : event.status === 'DRAFT' ? 'این رویداد فعلا منتشر نشده است.'
-      : isPast ? 'این رویداد برگزار شده است.' : null;
+  const handleReport = async () => {
+    if (!requireLogin()) return;
+    const reason = await promptDialog({
+      title: 'گزارش تخلف',
+      message: 'چه مشکلی در این رویداد وجود دارد؟ گزارش شما توسط مدیران بررسی می‌شود.',
+      choices: REPORT_REASONS,
+      placeholder: 'یا دلیل را بنویسید...',
+      confirmText: 'ارسال گزارش',
+    });
+    if (!reason) return;
+    api<any>('/api/reports', { body: { targetType: 'EVENT', targetId: event.id, reason } })
+      .then(res => showToast(res.message, 'success'))
+      .catch(() => {});
+  };
+
+  const seatsLeft = typeof event.seatsLeft === 'number' ? event.seatsLeft : null;
+  const isCancelled = (event as any).status === 'CANCELLED';
+  const [waitlist, setWaitlist] = useWaitlist(event);
+  const soldOut = seatsLeft === 0 && !isRsvp;
+
   const isCinema = event.tags?.includes('سینما');
 
   return (
     <>
-    <div ref={containerRef} className="fixed inset-0 bg-gradient-to-br from-teal-50/95 via-white to-cyan-50/95 dark:from-surface dark:via-surface dark:to-surface z-[100] overflow-y-auto flex flex-col animate-in slide-in-from-bottom-full duration-300" dir="rtl">
+    <div ref={containerRef} className="fixed inset-0 liquid-bg z-[100] overflow-y-auto flex flex-col animate-in slide-in-from-bottom-full duration-300" dir="rtl">
       {/* Header Image & Actions */}
       {event.imageUrl ? (
-        <div className="relative h-72 sm:h-96 bg-white dark:bg-surface flex-shrink-0 overflow-hidden">
+        <div className="relative h-72 sm:h-96 glass flex-shrink-0 overflow-hidden">
           <img 
             onClick={() => { setActiveModalImage(event.imageUrl || null); setIsImageModalOpen(true); }}
             loading="lazy" 
@@ -154,22 +264,32 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
           
           {/* Top actions */}
           <div className="absolute top-0 left-0 right-0 p-4 flex justify-between items-center bg-gradient-to-b from-black/60 via-black/20 to-transparent z-10">
-            <button aria-label="بازگشت" 
+            <button 
               onClick={onBack}
+              aria-label="بازگشت"
               className="w-10 h-10 bg-black/40 backdrop-blur-md rounded-full flex items-center justify-center text-white hover:bg-black/60 transition-colors border border-white/10"
             >
               <ArrowRight className="w-5 h-5" />
             </button>
             
             <div className="flex items-center gap-2">
-              <button aria-label="اشتراک‌گذاری" 
+              <button 
+                onClick={handleReport}
+                aria-label="گزارش تخلف"
+                className="w-10 h-10 bg-black/40 backdrop-blur-md rounded-full flex items-center justify-center text-white hover:bg-black/60 transition-colors border border-white/10"
+              >
+                <Flag className="w-5 h-5" />
+              </button>
+              <button 
                 onClick={handleShare}
+                aria-label="اشتراک‌گذاری"
                 className="w-10 h-10 bg-black/40 backdrop-blur-md rounded-full flex items-center justify-center text-white hover:bg-black/60 transition-colors border border-white/10"
               >
                 <Share2 className="w-5 h-5" />
               </button>
-              <button aria-label="نشان کردن" 
+              <button 
                 onClick={onToggleSave}
+                aria-label={isSaved ? 'حذف از ذخیره‌ها' : 'ذخیره'}
                 className="w-10 h-10 bg-black/40 backdrop-blur-md rounded-full flex items-center justify-center text-white hover:bg-black/60 transition-colors border border-white/10"
               >
                 <Heart className={`w-5 h-5 ${isSaved ? 'fill-red-500 text-red-500' : ''}`} />
@@ -178,26 +298,36 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
           </div>
 
           {/* Bottom fade out gradient */}
-          <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-white via-white/80 to-transparent dark:from-surface dark:via-surface/80 dark:to-transparent pointer-events-none z-10" />
+          <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-white via-white/80 to-transparent dark:from-[#18181b] dark:via-[#18181b]/80 dark:to-transparent pointer-events-none z-10" />
         </div>
       ) : (
-        <div className="flex justify-between items-center p-4 sticky top-0 z-50">
-          <button aria-label="بازگشت" 
+        <div className="flex justify-between items-center px-4 py-3 sticky top-0 z-50 glass-strong border-b ">
+          <button 
             onClick={onBack}
-            className="w-10 h-10 bg-white/90 dark:bg-surface-2 rounded-full flex items-center justify-center text-gray-800 dark:text-gray-200 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/10 transition-colors shadow-sm"
+            aria-label="بازگشت"
+            className="w-10 h-10 glass-soft rounded-full flex items-center justify-center text-gray-800 dark:text-gray-200 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/10 transition-colors shadow-sm"
           >
             <ArrowRight className="w-5 h-5" />
           </button>
           <div className="flex items-center gap-2">
-            <button aria-label="اشتراک‌گذاری" 
+            <button 
+              onClick={handleReport}
+              aria-label="گزارش تخلف"
+              className="w-10 h-10 glass-soft rounded-full flex items-center justify-center text-gray-800 dark:text-gray-200 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/10 transition-colors shadow-sm"
+            >
+              <Flag className="w-5 h-5" />
+            </button>
+            <button 
               onClick={handleShare}
-              className="w-10 h-10 bg-white/90 dark:bg-surface-2 rounded-full flex items-center justify-center text-gray-800 dark:text-gray-200 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/10 transition-colors shadow-sm"
+              aria-label="اشتراک‌گذاری"
+              className="w-10 h-10 glass-soft rounded-full flex items-center justify-center text-gray-800 dark:text-gray-200 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/10 transition-colors shadow-sm"
             >
               <Share2 className="w-5 h-5" />
             </button>
-            <button aria-label="نشان کردن" 
+            <button 
               onClick={onToggleSave}
-              className="w-10 h-10 bg-white/90 dark:bg-surface-2 rounded-full flex items-center justify-center text-gray-800 dark:text-gray-200 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/10 transition-colors shadow-sm"
+                aria-label={isSaved ? 'حذف از ذخیره‌ها' : 'ذخیره'}
+              className="w-10 h-10 glass-soft rounded-full flex items-center justify-center text-gray-800 dark:text-gray-200 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/10 transition-colors shadow-sm"
             >
               <Heart className={`w-5 h-5 ${isSaved ? 'fill-red-500 text-red-500' : ''}`} />
             </button>
@@ -209,7 +339,7 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
       <div className={`flex-1 px-5 md:px-10 pb-10 relative z-20 max-w-5xl mx-auto w-full ${event.imageUrl ? '-mt-20 pt-2' : 'py-6 md:py-10'}`}>
         <div className="flex flex-wrap gap-2 mb-4">
           {event.tags && event.tags.map((tag, i) => (
-            <span key={i} className="inline-flex items-center gap-1 text-xs font-medium text-teal-600 dark:text-accent bg-teal-600/10 dark:bg-accent/10 px-2.5 py-1 rounded-full">
+            <span key={i} className="inline-flex items-center gap-1 text-xs font-medium text-teal-600 dark:text-[#C4B5FD] bg-teal-600/10 dark:bg-[#8B5CF6]/10 px-2.5 py-1 rounded-full">
               <Tag className="w-3 h-3" />
               {tag.replace('#', '')}
             </span>
@@ -221,10 +351,10 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
             className="flex items-center gap-3 cursor-pointer hover:bg-gray-50 dark:hover:bg-white/5 p-2 rounded-xl transition-colors"
             onClick={() => onOrganizerClick && onOrganizerClick(event.organizerId)}
           >
-            <Avatar id={event.organizerId} name={event.organizer?.name} className="w-12 h-12" />
+            <GeneratedAvatar loading="lazy" seed={event.organizerId || event.title} alt="Organizer" className="w-12 h-12 rounded-full border border-gray-200 dark:border-white/10 shrink-0 glass-soft" />
             <div className="flex flex-col">
               <span className="text-xs text-gray-600 dark:text-gray-400">برگزارکننده اصلی</span>
-              <span className="font-bold text-gray-900 dark:text-gray-100 text-sm">{event.organizer?.name || 'برگزارکننده'}</span>
+              <span className="font-bold text-gray-900 dark:text-gray-100 text-sm">{event.organizer?.name || 'مجری رویداد'}</span>
             </div>
           </div>
           
@@ -234,7 +364,7 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
               className="flex items-center gap-3 cursor-pointer hover:bg-gray-50 dark:hover:bg-white/5 p-2 rounded-xl transition-colors"
               onClick={() => onOrganizerClick && onOrganizerClick(coId)}
             >
-              <Avatar id={coId} className="w-10 h-10" />
+              <GeneratedAvatar loading="lazy" seed={coId} alt="Co-Organizer" className="w-10 h-10 rounded-full border border-gray-200 dark:border-white/10 shrink-0 glass-soft" />
               <div className="flex flex-col">
                 <span className="text-xs text-gray-600 dark:text-gray-400">همکار</span>
               </div>
@@ -242,38 +372,47 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
           ))}
         </div>
                 {event.city && (
-          <div className="flex items-center gap-1 mb-2 text-teal-600 dark:text-accent font-bold text-sm bg-teal-50 dark:bg-accent/10 w-fit px-3 py-1 rounded-full border border-teal-200 dark:border-accent/20">
+          <div className="flex items-center gap-1 mb-2 text-teal-600 dark:text-[#C4B5FD] font-bold text-sm bg-teal-50 dark:bg-[#8B5CF6]/10 w-fit px-3 py-1 rounded-full border border-teal-200 dark:border-[#8B5CF6]/20">
             <MapPin className="w-4 h-4" />
             {event.city}
           </div>
         )}
-        <h1 className="text-2xl sm:text-3xl font-bold text-olive dark:text-gray-100 mb-6 leading-tight">{event.title}</h1>
-        {closed && (
-          <p role="status" className="mb-6 p-4 rounded-2xl font-bold text-sm bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300">{closed}</p>
+        <h1 className="text-2xl sm:text-3xl font-bold text-[#4C1D95] dark:text-gray-100 mb-3 leading-tight">{event.title}</h1>
+        <VibeChips vibes={event.vibes} max={4} className="mb-6" />
+        {isCancelled && (
+          <div role="status" className="mb-6 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 p-4 text-sm text-red-800 dark:text-red-300">
+            <b>این رویداد لغو شده است.</b>{(event as any).cancelReason && <> دلیل: {(event as any).cancelReason}</>}
+            {event.cost > 0 && <span className="block mt-1">مبلغ بلیت‌های خریداری‌شده بدون نیاز به درخواست بازگردانده می‌شود.</span>}
+          </div>
+        )}
+        {!isCancelled && (event as any).postponedFrom && (
+          <div role="status" className="mb-6 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-4 text-sm text-amber-900 dark:text-amber-200">
+            <b>زمان این رویداد تغییر کرده است.</b> زمان قبلی: {formatEventDate((event as any).postponedFrom)}.{(event as any).cancelReason && <> {(event as any).cancelReason}</>}
+          </div>
         )}
 
         <div className="space-y-5 mb-8">
-          {!isCinema && <div className="flex items-start gap-4 p-4 rounded-2xl bg-gray-100 dark:bg-surface-2 border border-gray-200 dark:border-white/10">
-            <div className="w-12 h-12 bg-white dark:bg-surface rounded-xl shadow-sm flex items-center justify-center flex-shrink-0 text-teal-600 dark:text-accent">
+          {!isCinema && <div className="flex items-start gap-4 p-4 rounded-2xl glass-soft border border-gray-200 dark:border-white/10">
+            <div className="w-12 h-12 glass rounded-xl shadow-sm flex items-center justify-center flex-shrink-0 text-teal-600 dark:text-[#C4B5FD]">
               <Calendar className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="font-bold text-olive dark:text-gray-100 mb-1">تاریخ و زمان</h3>
-              {date ? <><p className="text-sm text-gray-700 dark:text-gray-300 font-medium">{date.datePart}</p>{date.timePart && <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">ساعت {date.timePart}</p>}</> : <p className="text-sm text-gray-700 dark:text-gray-300 font-medium">{eventTimeLabel(event)}</p>}
+              <h3 className="font-bold text-[#4C1D95] dark:text-gray-100 mb-1">تاریخ و زمان</h3>
+              {event.startTime ? <><p className="text-sm text-gray-700 dark:text-gray-300 font-medium">{formatDetailDate(event.startTime).datePart}</p><p className="text-xs text-gray-600 dark:text-gray-400 mt-1">ساعت {formatDetailDate(event.startTime).timePart}</p></> : <p className="text-sm text-gray-700 dark:text-gray-300 font-medium">{fuzzyTimeLabel(event.fuzzyTime) || 'زمان نامشخص'}</p>}
             </div>
           </div>}
-          {!isCinema && <div className="flex items-start gap-4 p-4 rounded-2xl bg-gray-100 dark:bg-surface-2 border border-gray-200 dark:border-white/10">
-            <div className="w-12 h-12 bg-white dark:bg-surface rounded-xl shadow-sm flex items-center justify-center flex-shrink-0 text-teal-600 dark:text-accent">
+          {!isCinema && <div className="flex items-start gap-4 p-4 rounded-2xl glass-soft border border-gray-200 dark:border-white/10">
+            <div className="w-12 h-12 glass rounded-xl shadow-sm flex items-center justify-center flex-shrink-0 text-teal-600 dark:text-[#C4B5FD]">
               <MapPin className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="font-bold text-olive dark:text-gray-100 mb-1">{getFieldLabel('address', 'مکان برگزاری')}</h3>
+              <h3 className="font-bold text-[#4C1D95] dark:text-gray-100 mb-1">{getFieldLabel('address', 'مکان برگزاری')}</h3>
               <div className="flex items-start gap-2">
-                <p dir="auto" className="text-sm text-gray-700 dark:text-gray-300 font-medium leading-relaxed mt-0.5">{event.location?.address || event.address || 'مکان نامشخص'}</p>
-                {((event.location?.lat && event.location?.lng) || (event.lat && event.lng)) && (
+                <p dir="auto" className="text-sm text-gray-700 dark:text-gray-300 font-medium leading-relaxed mt-0.5">{event.location?.address || (event as any).address || 'مکان نامشخص'}</p>
+                {((event.location?.lat && event.location?.lng) || ((event as any).lat && (event as any).lng)) && (
                   <button 
                     onClick={() => setIsMapModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 bg-teal-50 dark:bg-accent/10 hover:bg-teal-100 dark:hover:bg-accent/20 text-teal-700 dark:text-accent px-2.5 py-1 rounded-lg transition-colors text-xs font-bold shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 bg-teal-50 dark:bg-[#8B5CF6]/10 hover:bg-teal-100 dark:hover:bg-[#8B5CF6]/20 text-teal-700 dark:text-[#C4B5FD] px-3 py-2.5 -my-1 rounded-lg transition-colors text-xs font-bold shrink-0 cursor-pointer"
                     title="مشاهده روی نقشه"
                   >
                     <Map className="w-3.5 h-3.5" />
@@ -283,26 +422,26 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
               </div>
             </div>
           </div>}
-          {!isCinema && <div className="flex items-start gap-4 p-4 rounded-2xl bg-gray-100 dark:bg-surface-2 border border-gray-200 dark:border-white/10">
-            <div className="w-12 h-12 bg-white dark:bg-surface rounded-xl shadow-sm flex items-center justify-center flex-shrink-0 text-teal-600 dark:text-accent">
+          {!isCinema && <div className="flex items-start gap-4 p-4 rounded-2xl glass-soft border border-gray-200 dark:border-white/10">
+            <div className="w-12 h-12 glass rounded-xl shadow-sm flex items-center justify-center flex-shrink-0 text-teal-600 dark:text-[#C4B5FD]">
               <DollarSign className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="font-bold text-olive dark:text-gray-100 mb-1">{getFieldLabel('cost', 'هزینه شرکت')}</h3>
-              <div className="text-sm text-gray-700 dark:text-gray-300 font-medium"><PriceWidget cost={event.cost} currency={event.currency} /></div>
+              <h3 className="font-bold text-[#4C1D95] dark:text-gray-100 mb-1">{getFieldLabel('cost', 'هزینه شرکت')}</h3>
+              <div className="text-sm text-gray-700 dark:text-gray-300 font-medium"><PriceWidget cost={event.cost} /></div>
             </div>
           </div>}
         </div>
 
         <div>
-          <h2 className="text-lg font-bold text-olive dark:text-gray-100 mb-3">درباره رویداد</h2>
+          <h2 className="text-lg font-bold text-[#4C1D95] dark:text-gray-100 mb-3">درباره رویداد</h2>
           <div className="prose prose-sm text-gray-700 dark:text-gray-300 leading-loose">
             
             <div className="flex gap-4 mt-6">
               {(event.website || event.instagram || event.telegram || event.twitter) && (
-                <div className="flex flex-wrap gap-3 w-full bg-gray-50 dark:bg-white/5 p-4 rounded-2xl border border-gray-100 dark:border-white/10">
+                <div className="flex flex-wrap gap-3 w-full glass-soft p-4 rounded-2xl border border-gray-100 dark:border-white/10">
                   {event.website && (
-                    <a href={externalUrl(event.website)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-teal-600 dark:hover:text-accent transition-colors">
+                    <a href={event.website} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-teal-600 dark:hover:text-[#C4B5FD] transition-colors">
                       <ExternalLink className="w-4 h-4" />
                       وب‌سایت
                     </a>
@@ -337,95 +476,76 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
           </div>
         </div>
 
+        <GoTogether eventId={event.id} />
+
         {similarEvents.length > 0 && (
-          <div className="mt-8 mb-8 bg-gray-50 dark:bg-white/5 p-6 rounded-3xl border border-gray-100 dark:border-white/5">
-            <h2 className="text-lg font-bold text-gray-800 dark:text-gray-100 mb-4 flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-teal-600 dark:text-accent" />
-              رویدادهای مشابه پیشنهادی
+          <section className="mt-8 mb-8" aria-label="اینا هم شاید خوشت بیاد">
+            <h2 className="text-lg font-bold text-gray-800 dark:text-gray-100 mb-3 flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" />
+              اینا هم شاید خوشت بیاد
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {similarEvents.map(simEvent => (
-                <div 
+                <button
                   key={simEvent.id}
-                  className="bg-white dark:bg-surface-2 rounded-2xl border border-gray-100 dark:border-white/10 overflow-hidden cursor-pointer hover:border-teal-500/50 transition-colors group flex"
-                  onClick={() => onEventClick(simEvent)}
+                  className="text-right glass-soft rounded-2xl border border-gray-100 dark:border-white/10 p-2.5 flex items-center gap-3 hover:border-teal-500/50 transition-colors group"
+                  onClick={() => window.dispatchEvent(new CustomEvent('navToEvent', { detail: simEvent }))}
                 >
-                  <div className="w-1/3 min-h-[100px] relative">
-                     {simEvent.imageUrl ? (
-                        <img src={simEvent.imageUrl} alt={simEvent.title} className="w-full h-full object-cover" />
-                     ) : (
-                        getEventBackgroundIcon(simEvent.bgIcon, simEvent.tags || [], false)
-                     )}
-                  </div>
-                  <div className="p-3 w-2/3 flex flex-col justify-center">
-                    <h4 className="font-bold text-sm text-gray-800 dark:text-gray-100 line-clamp-2 group-hover:text-teal-600 dark:group-hover:text-accent transition-colors">{simEvent.title}</h4>
-                    <div className="flex items-center gap-1.5 mt-2 text-xs text-gray-500 dark:text-gray-400">
-                      <Calendar className="w-3.5 h-3.5" />
-                      <span className="truncate">{eventTimeLabel(simEvent)}</span>
-                    </div>
-                  </div>
-                </div>
+                  <span className="w-16 h-16 rounded-xl overflow-hidden shrink-0 relative glass-soft">
+                    {simEvent.imageUrl
+                      ? <img src={simEvent.imageUrl} alt="" loading="lazy" className="w-full h-full object-cover" />
+                      : <span className="absolute inset-0 flex items-center justify-center"><Calendar className="w-6 h-6 text-gray-300 dark:text-gray-600" /></span>}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-bold text-sm text-gray-800 dark:text-gray-100 line-clamp-2 group-hover:text-teal-600 dark:group-hover:text-[#C4B5FD]">{simEvent.title}</span>
+                    <span className="block mt-1 text-xs text-gray-500 dark:text-gray-400 truncate">
+                      {fuzzyTimeLabel(simEvent.fuzzyTime) || (simEvent.startTime ? formatDetailDate(simEvent.startTime).datePart : 'زمان نامشخص')} · {softPrice(simEvent.cost)}
+                    </span>
+                  </span>
+                </button>
               ))}
             </div>
-          </div>
+          </section>
         )}
 
         {nearbyPlaces.length > 0 && (
-          <div className="mt-8 mb-8 bg-orange-50 dark:bg-white/5 p-6 rounded-3xl border border-orange-100 dark:border-white/5">
-            <h2 className="text-lg font-bold text-gray-800 dark:text-gray-100 mb-4 flex items-center gap-2">
-              <MapPin className="w-5 h-5 text-orange-500 dark:text-accent" />
-              پاتوق‌های نزدیک (پیشنهادی)
+          <section className="mt-8 mb-8" aria-label="قبل یا بعدش کجا بریم؟">
+            <h2 className="text-lg font-bold text-gray-800 dark:text-gray-100 mb-3 flex items-center gap-2">
+              <MapPin className="w-5 h-5 text-orange-500 dark:text-[#C4B5FD]" />
+              قبل یا بعدش کجا بریم؟
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {nearbyPlaces.map(place => (
-                <div 
+                <button
                   key={place.id}
-                  className="bg-white dark:bg-surface-2 rounded-2xl border border-gray-100 dark:border-white/10 overflow-hidden group relative cursor-pointer hover:border-teal-500/50 transition-colors"
-                  onClick={() => onPlaceClick(place)}
+                  className="text-right glass-soft rounded-2xl border border-gray-100 dark:border-white/10 p-2.5 flex items-center gap-3 hover:border-teal-500/50 transition-colors"
+                  onClick={() => window.dispatchEvent(new CustomEvent('navToPlace', { detail: place }))}
                 >
-                  <div className="absolute top-3 left-3 z-10">
-                    <span className={`text-xs font-bold px-2.5 py-1.5 rounded-full text-white shadow-lg backdrop-blur-sm border border-white/20 ${place.timingTag === 'بعدش بریم' ? 'bg-orange-500/90 dark:bg-accent/90 dark:text-surface' : 'bg-teal-500/90 dark:bg-[#a855f7]/90 dark:text-white'}`}>
-                      {place.timingTag}
+                  {place.imageUrl && <img src={place.imageUrl} alt="" loading="lazy" className="w-16 h-16 rounded-xl object-cover shrink-0" />}
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-gray-800 dark:text-gray-100 truncate">{place.name}</span>
+                      {place.timingTag && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 dark:bg-[#8B5CF6]/15 dark:text-[#C4B5FD] shrink-0">{place.timingTag}</span>}
                     </span>
-                  </div>
-                  <div className="h-32 relative">
-                    {place.imageUrl ? (
-                      <img src={place.imageUrl} alt={place.name} className="w-full h-full object-cover brightness-95" />
-                    ) : (
-                      <div className="w-full h-full bg-gray-100 dark:bg-white/5 flex items-center justify-center">
-                        <MapPin className="w-8 h-8 text-gray-300 dark:text-gray-600" />
-                      </div>
-                    )}
-                  </div>
-                  <div className="p-4">
-                    <h4 className="font-bold text-gray-800 dark:text-gray-100 mb-1">{place.name}</h4>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-2 truncate">{[placeTypeLabel(place.type), place.address].filter(Boolean).join(' • ')}</p>
-                    <div className="flex items-center justify-between text-xs text-gray-600 dark:text-gray-300">
-                      <div className="flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5" />
-                        <span>{formatWorkingHours(place.workingHours, place.holidays) || 'ساعت کاری نامشخص'}</span>
-                      </div>
-                      <div className="flex items-center gap-1 font-medium text-orange-500 dark:text-accent">
-                        <span>{Math.round(place.distance * 10) / 10} کیلومتر</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                    <span className="block text-xs text-gray-500 dark:text-gray-400 truncate mt-0.5">{placeTypeLabel(place.type)}{place.distance != null ? ` · ${pNum(Math.round(place.distance * 10) / 10)} کیلومتر` : ''}</span>
+                    <span className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300 mt-0.5"><Clock className="w-3.5 h-3.5" /> {hoursLabel(place.workingHours) || 'ساعت کاری نامشخص'}</span>
+                  </span>
+                </button>
               ))}
             </div>
-          </div>
+          </section>
         )}
 
         {event.advancedDetails && (event.advancedDetails as any).cinemas && (event.advancedDetails as any).cinemas.length > 0 && (
           <div className="mt-8">
-            <h2 className="text-lg font-bold text-olive dark:text-gray-100 mb-4 flex items-center gap-2">
-              <Ticket className="w-5 h-5 text-teal-600 dark:text-accent" />
+            <h2 className="text-lg font-bold text-[#4C1D95] dark:text-gray-100 mb-4 flex items-center gap-2">
+              <Ticket className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" />
               سینماها و سانس‌های اکران
             </h2>
             <div className="space-y-4">
               {(event.advancedDetails as any).cinemas.map((cinema: any, idx: number) => (
-                <div key={idx} className="bg-white dark:bg-surface border border-gray-100 dark:border-white/5 rounded-2xl overflow-hidden shadow-sm">
-                  <div className="px-5 py-4 bg-gray-50 dark:bg-white/5 border-b border-gray-100 dark:border-white/5 flex items-center gap-3">
+                <div key={idx} className="glass border rounded-2xl overflow-hidden shadow-sm">
+                  <div className="px-5 py-4 glass-soft border-b border-gray-100 dark:border-white/5 flex items-center gap-3">
                     <div className="bg-white dark:bg-black/20 p-2 rounded-xl shadow-sm">
                       <MapPin className="w-5 h-5 text-rose-500" />
                     </div>
@@ -439,14 +559,14 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
                       {cinema.showtimes.map((st: any, sIdx: number) => (
                         <a 
                           key={sIdx}
-                          href={externalUrl(st.ticketUrl || event.ticketUrl)}
+                          href={st.ticketUrl || event.ticketUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="flex flex-col items-center justify-center p-3 rounded-xl border border-teal-100 dark:border-teal-900/30 bg-teal-50/50 dark:bg-teal-900/10 hover:bg-teal-50 dark:hover:bg-teal-900/30 hover:border-teal-300 dark:hover:border-teal-700 transition-all group"
                         >
                           <span className="text-xs text-gray-500 dark:text-gray-400 mb-1">{st.date}</span>
-                          <span className="text-lg font-bold text-teal-700 dark:text-accent mb-2">{st.time}</span>
-                          <span className="text-xs font-bold bg-teal-600 text-white dark:bg-accent dark:text-black px-3 py-1.5 rounded-lg w-full text-center flex items-center justify-center gap-1 opacity-90 group-hover:opacity-100 transition-opacity">
+                          <span className="text-lg font-bold text-teal-700 dark:text-[#C4B5FD] mb-2">{st.time}</span>
+                          <span className="text-xs font-bold bg-teal-600 text-white dark:bg-[#7C3AED] dark:text-white px-3 py-1.5 rounded-lg w-full text-center flex items-center justify-center gap-1 opacity-90 group-hover:opacity-100 transition-opacity">
                             خرید بلیت
                             <ExternalLink className="w-3 h-3" />
                           </span>
@@ -468,7 +588,7 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
           return false;
         }).length > 0 && (
           <div className="mt-8">
-            <h2 className="text-lg font-bold text-olive dark:text-gray-100 mb-4">توضیحات تخصصی رویداد</h2>
+            <h2 className="text-lg font-bold text-[#4C1D95] dark:text-gray-100 mb-4">توضیحات تخصصی رویداد</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {Object.entries(event.advancedDetails).filter(([_, v]) => {
                 if (!v) return false;
@@ -492,12 +612,12 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
                 }
                 
                 return (
-                  <div key={key} className="bg-white dark:bg-surface-2 border border-gray-100 dark:border-white/5 p-3 rounded-xl flex items-start gap-3">
-                    <div className="mt-0.5 text-teal-600 dark:text-accent bg-teal-50 dark:bg-white/5 p-1.5 rounded-lg shrink-0">
+                  <div key={key} className="glass-soft border border-gray-100 dark:border-white/5 p-3 rounded-xl flex items-start gap-3">
+                    <div className="mt-0.5 text-teal-600 dark:text-[#C4B5FD] bg-teal-50 dark:bg-white/5 p-1.5 rounded-lg shrink-0">
                       <Info className="w-4 h-4" />
                     </div>
                     <div>
-                      <h4 className="text-xs font-bold text-gray-500 dark:text-gray-400 mb-1">{advancedFieldsConfig.find(f => f.name === key)?.label || fieldLabels[key] || key}</h4>
+                      <h4 className="text-xs font-bold text-gray-500 dark:text-gray-400 mb-1">{advancedFieldsConfig.find(f => f.name === key)?.label || advancedLabels[key] || key}</h4>
                       <p className="text-sm font-medium text-gray-800 dark:text-gray-200 leading-relaxed">{displayValue}</p>
                     </div>
                   </div>
@@ -510,7 +630,7 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
         {/* Gallery Section */}
         {event.galleryUrls && event.galleryUrls.length > 0 && (
           <div className="mt-8 mb-4">
-            <h2 className="text-lg font-bold text-olive dark:text-gray-100 mb-4">گالری تصاویر رویداد</h2>
+            <h2 className="text-lg font-bold text-[#4C1D95] dark:text-gray-100 mb-4">گالری تصاویر رویداد</h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {event.galleryUrls.map((url, i) => (
                 <div key={i} onClick={() => { setActiveModalImage(url); setIsImageModalOpen(true); }} className="rounded-xl overflow-hidden aspect-[4/3] bg-teal-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 relative group cursor-pointer">
@@ -527,30 +647,40 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
         )}
       </div>
 
-      {/* Undoing a registration stays possible after the event has closed. */}
-      {(!closed || (isRsvp && event.cost === 0 && !isPast)) && (
-      <div className="sticky bottom-0 w-full p-4 bg-white dark:bg-surface border-t border-gray-200 dark:border-white/10 shadow-[0_-4px_20px_rgba(0,0,0,0.05)] z-50 mt-auto">
+      {/* Fixed Bottom Bar for Action */}
+      <div className="sticky bottom-0 w-full p-4 glass-strong border-t shadow-[0_-4px_20px_rgba(0,0,0,0.05)] z-50 mt-auto">
         <div className="max-w-md mx-auto w-full">
+        {seatsLeft !== null && !event.ticketUrl && (
+          <p className={`text-xs text-center mb-2 flex items-center justify-center gap-1 ${seatsLeft <= 10 ? 'text-orange-600 font-bold' : 'text-gray-500'}`}>
+            <Users className="w-3.5 h-3.5" /> {seatsLeft === 0 ? 'ظرفیت این رویداد تکمیل شده است' : `${pNum(seatsLeft)} جای خالی از ${pNum(event.capacity)}`}
+          </p>
+        )}
+        <WaitlistBanner waitlist={waitlist} />
+        {soldOut && !isCancelled && !event.ticketUrl ? (
+          <WaitlistControl event={event} waitlist={waitlist} onChange={setWaitlist} />
+        ) : (
         <button 
-          onClick={() => event.cost > 0 || event.ticketUrl ? onBuyTicket(event) : onRsvp(event)}
-          className={`w-full ${isRsvp ? 'bg-teal-600/20 dark:bg-accent/20 text-teal-600 dark:text-accent shadow-teal-600/5 dark:shadow-accent/5 hover:bg-teal-600/30 dark:hover:bg-accent/30' : 'bg-teal-600 dark:bg-accent text-white dark:text-black shadow-teal-600/20 dark:shadow-accent/20 hover:bg-teal-700 dark:hover:bg-accent-hover'} font-bold py-4 rounded-xl shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2`}
+          disabled={soldOut || isCancelled}
+          onClick={(e) => event.cost > 0 || event.ticketUrl ? onBuyTicket(e, event) : onRsvp(e, event)}
+          className={`w-full disabled:opacity-60 ${isRsvp ? 'bg-teal-600/20 dark:bg-[#8B5CF6]/20 text-teal-600 dark:text-[#C4B5FD] shadow-teal-600/5 dark:shadow-[#8B5CF6]/5 hover:bg-teal-600/30 dark:bg-[#8B5CF6]/30' : 'bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white shadow-teal-600/20 dark:shadow-[#8B5CF6]/20 hover:bg-teal-700 dark:hover:bg-[#6D28D9]'} font-bold py-4 rounded-xl shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2`}
         >
           {event.ticketUrl ? <ExternalLink className="w-5 h-5" /> : (isRsvp ? <CheckCircle className="w-5 h-5" /> : <Ticket className="w-5 h-5" />)}
-          {event.ticketUrl ? 'تهیه بلیت از سایت رسمی' : (event.cost > 0 ? (isRsvp ? 'بلیت دارید — خرید دوباره' : 'خرید بلیت') : (isRsvp ? 'منم میرم (لغو)' : 'ثبت نام رایگان'))}
+          {isCancelled ? 'رویداد لغو شده است' : event.ticketUrl ? 'تهیه بلیت از سایت رسمی' : soldOut ? 'ظرفیت تکمیل' : (event.cost > 0 ? (isRsvp ? 'یه بلیت دیگه می‌خوام' : 'می‌خوام برم') : (isRsvp ? 'میام ✓ (لغو)' : 'منم میام'))}
+          {!isCancelled && !event.ticketUrl && !soldOut && <span className="text-xs font-normal opacity-75">· {softPrice(event.cost)}</span>}
         </button>
+        )}
         </div>
       </div>
-      )}
 
       {isMapModalOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setIsMapModalOpen(false)}>
           <div 
-            className="w-full max-w-lg bg-white dark:bg-surface rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]" 
+            className="w-full max-w-lg glass-strong rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]" 
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between p-4 border-b border-gray-100 dark:border-white/10">
-              <h3 className="font-bold text-olive dark:text-gray-100">مکان روی نقشه</h3>
-              <button aria-label="بستن" 
+              <h3 className="font-bold text-[#4C1D95] dark:text-gray-100">مکان روی نقشه</h3>
+              <button 
                 onClick={() => setIsMapModalOpen(false)}
                 className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 dark:text-gray-400 transition-colors"
               >
@@ -558,28 +688,18 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
               </button>
             </div>
             
-            <div className="flex-1 w-full bg-gray-100 dark:bg-surface-2 min-h-[300px]">
-              <iframe
-                title="map"
-                width="100%"
-                height="100%"
-                frameBorder="0"
-                style={{ border: 0, minHeight: '300px' }}
-                src={`https://maps.google.com/maps?q=${event.location?.lat || event.lat},${event.location?.lng || event.lng}&t=&z=15&ie=UTF8&iwloc=&output=embed`}
-                allowFullScreen
-              />
-            </div>
-            
-            <div className="p-4 bg-gray-50 dark:bg-surface-2 border-t border-gray-100 dark:border-white/10">
-              <a 
-                href={`https://www.google.com/maps/search/?api=1&query=${event.location?.lat || event.lat},${event.location?.lng || event.lng}`}
-                target="_blank"
-                rel="noreferrer"
-                className="w-full bg-teal-600 dark:bg-accent text-white dark:text-black font-bold py-3 rounded-xl shadow-lg hover:shadow-xl hover:bg-teal-700 dark:hover:bg-accent-hover transition-all flex items-center justify-center gap-2"
-              >
-                <Map className="w-5 h-5" />
-                مسیریابی در نقشه خوان
-              </a>
+            {mapLat != null && mapLng != null ? (
+              <div className="flex-1 w-full glass-soft min-h-[300px] relative z-0">
+                <Suspense fallback={<div className="min-h-[300px]" />}>
+                  <MiniMap lat={mapLat} lng={mapLng} fallback={<p className="p-6 text-sm text-gray-600 dark:text-gray-300">{event.location?.address || (event as any).address || 'نقشه در حال حاضر بارگذاری نمی‌شود.'}</p>} />
+                </Suspense>
+              </div>
+            ) : (
+              <p className="p-6 text-sm text-gray-600 dark:text-gray-300">{event.location?.address || (event as any).address}</p>
+            )}
+
+            <div className="p-4 glass-soft border-t border-gray-100 dark:border-white/10">
+              <NavigationLinks lat={mapLat} lng={mapLng} query={event.location?.address || (event as any).address} />
             </div>
           </div>
         </div>
@@ -587,7 +707,7 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
 
       {isImageModalOpen && (activeModalImage || event.imageUrl) && (
         <div className="fixed inset-0 z-[110] flex flex-col items-center justify-center p-4 bg-black/90 backdrop-blur-sm" onClick={() => setIsImageModalOpen(false)}>
-          <button aria-label="بستن" 
+          <button 
             onClick={() => setIsImageModalOpen(false)}
             className="absolute top-4 left-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors z-10"
           >
@@ -612,7 +732,7 @@ export function EventDetail({ event, onBack, onBuyTicket, isSaved, onToggleSave,
                 key={idx}
                 src={url}
                 alt={`thumbnail ${idx}`}
-                onClick={() => setActiveModalImage(url ?? null)}
+                onClick={() => setActiveModalImage(url)}
                 className={`h-full w-auto aspect-square object-cover rounded-md cursor-pointer border-2 transition-all ${
                   (activeModalImage || event.imageUrl) === url ? 'border-teal-500 scale-105 opacity-100' : 'border-transparent opacity-50 hover:opacity-100'
                 }`}

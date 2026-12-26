@@ -9,11 +9,11 @@
       "DOM",
       "DOM.Iterable"
     ],
-    "strict": true,
     "skipLibCheck": true,
     "moduleResolution": "bundler",
     "isolatedModules": true,
     "moduleDetection": "force",
+    "allowJs": true,
     "jsx": "react-jsx",
     "paths": {
       "@/*": [
@@ -21,8 +21,6 @@
       ]
     },
     "allowImportingTsExtensions": true,
-    "noEmit": true,
-    "resolveJsonModule": true
-  },
-  "exclude": ["node_modules", "dist"]
+    "noEmit": true
+  }
 }

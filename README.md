@@ -1,57 +1,119 @@
 # Mevent
 
-Persian (RTL) event discovery: events, places, vibes, itineraries, communities, tickets, a search guide and a trip planner.
+کشف رویدادها، پاتوق‌ها و برنامه‌ریزی سفر — Express + React (Vite) + PostgreSQL (Drizzle) + ورود پیامکی (کاوه‌نگار / sms.ir). هیچ وابستگی‌ای به Firebase یا سرویس‌های گوگل ندارد؛ همه‌چیز روی هاست خودتان اجرا می‌شود.
 
-**Stack:** React 19, Vite, Tailwind 4 · Express, Drizzle, PostgreSQL · own accounts with a password, and Google through Firebase Auth
-
-## Run it
-
-Needs Node 22+ and PostgreSQL.
+## راه‌اندازی
 
 ```bash
-npm install
-cp .env.example .env   # fill in the database settings
+npm ci
+cp .env.example .env   # مقادیر را تکمیل کنید
+npx drizzle-kit push --config src/db/drizzle.config.ts   # ساخت جدول‌ها (اولین بار)
 npm run dev            # http://localhost:3000
 ```
 
-The server applies the migrations in `drizzle/` when it starts.
+ستون‌ها و جدول‌های جدید هنگام بالا آمدن سرور هم به‌صورت خودکار ساخته می‌شوند
+(`src/db/index.ts`)، و سرور تا پایان این مرحله درخواستی نمی‌پذیرد.
 
-The first admin:
+تولید: `npm run build && npm start`.
 
-- With Google: put your address in `ADMIN_EMAILS` and sign in.
-- With a password: make an account in the app, then run `npm run make-admin -- <e-mail, phone or username>`. `ADMIN_EMAILS` does not work here, because nothing proves who owns the address.
+برای هاست‌هایی مثل سی‌پنل که فقط پوشه‌ی آماده را آپلود می‌کنند: `npm run release` پوشه‌ی `release/` را می‌سازد
+(برنامه‌ی build‌شده، یک `package.json` فقط با پکیج‌هایی که سرور هنگام اجرا لازم دارد، قفل نسخه‌ها، و
+`mevent-tables.sql` برای ساخت جدول‌های اولیه با phpPgAdmin). نصب این بسته حدود ۱۱۰ مگابایت است، نه ۴۲۰.
+فایل شروع برنامه روی هاست `app.js` است (پیش‌فرض سی‌پنل): نسخه‌ی Node را بررسی می‌کند و اگر کمتر از ۲۰٫۱۸
+باشد پیام روشنی در لاگ می‌نویسد. نسخه‌ی پیشنهادی Node.js ۲۲ است.
 
-Production: `npm run build`, then `npm start` from the project root (the server reads `drizzle/` and `dist/` from there).
+## ساختار سرور
 
-## Signing up
-
-People can sign up in three ways: with an e-mail address, with a mobile number, or with neither (a username). An admin chooses which are open, one, two or all three, under **مدیریت سیستم ← تنظیمات ← روش‌های ثبت‌نام**. New Google accounts count as e-mail. The setting is only about new accounts; existing ones can always sign in.
-
-- E-mail addresses and phone numbers are **not verified**: there is no e-mail or SMS service. They give no rights and are never matched with a Google account.
-- There is no "forgot password" message for the same reason. Each account gets a recovery code once, at sign-up. An admin can make a new one in the user list.
-- Ten wrong passwords lock an account for 10 minutes.
-
-## Checks
-
-| Command | What it does |
+| مسیر | محتوا |
 | --- | --- |
-| `npm run lint` | Type check and ESLint |
-| `npm test` | Unit and API tests. **Wipes** the database named by `TEST_DB_NAME` (default `mevent_test`) |
-| `npm run db:generate` | Writes a migration after a change to `src/db/schema.ts` |
+| `server.ts` | راه‌اندازی، middlewareها، SPA و متاتگ‌های اشتراک‌گذاری |
+| `src/server/routes/*` | APIها: کاربران، کشف و جستجو، محتوا و بررسی، خرید و بلیت، اکیپ‌ها/اعلان/سفر، مدیریت، برنامه سفر و جستجوی سریع |
+| `src/server/routes/auth.ts` | ورود با کد پیامکی، اتصال شماره به حساب، خروج از همه دستگاه‌ها |
+| `src/server/session.ts` | نشست‌های سمت سرور (کوکی httpOnly، تمدید خودکار) |
+| `src/lib/sms.ts` | ارسال کد با کاوه‌نگار یا sms.ir |
+| `src/middleware/auth.ts` | احراز هویت (نشست سمت سرور) و سطح دسترسی |
+| `src/lib/payments.ts` | درگاه زرین‌پال |
+| `src/lib/sharedStore.ts` | کش و rate limit مشترک بین چند instance (Postgres) |
+| `src/lib/notifications.ts` | اعلان‌های درون‌برنامه، Web Push و یادآوری رویدادها |
+| `src/lib/storage.ts` | ذخیره عکس‌ها در فضای S3 (مثل ابرآروان)، Cloud Storage یا دیسک |
+| `src/lib/dependencies.ts` | پایش سرویس‌های بیرونی و جابه‌جایی فوری به پلن B |
+| `src/server/queryParser.ts` | فهم جستجوی متنی («کنسرت آخر هفته در شیراز») بدون هوش مصنوعی |
+| `src/server/eventExtractor.ts` | استخراج رویداد از صفحه وب یا تقویم (برای خزشگر) بدون هوش مصنوعی |
 
-## Layout
+## پیکربندی مهم
 
-| Path | Contents |
-| --- | --- |
-| `server.ts`, `server/` | Startup; config, middleware, routes and services |
-| `src/db/` | Schema, queries and the migration runner |
-| `src/screens/`, `src/components/` | The user interface |
-| `src/lib/` | API client, sign-in state, dates, opening hours, filters |
-| `scripts/` | Migrations and sample data |
+همه متغیرها در `.env.example` توضیح داده شده‌اند. برای محیط واقعی حتماً:
 
-## Limits to know about
+- `SMS_PROVIDER` و کلید/الگوی همان سرویس، و `OTP_SECRET` — بدون آن‌ها ورود پیامکی در production غیرفعال است.
+  متن الگو باید فقط یک توکن (کد) داشته باشد. اگر خط آخر آن `@دامنه-شما #کد` باشد، کروم اندروید کد را خودش پر می‌کند.
+- `ZARINPAL_MERCHANT_ID` — بدون آن، فروش بلیت پولی در production غیرفعال است.
+- `S3_*` — فضای ذخیره‌سازی فایل (مثلاً ابرآروان). بدون آن عکس‌ها روی دیسک همان سرور می‌مانند.
+- `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` — برای اعلان روی گوشی (یادآوری رویدادها).
+- `APP_URL` — آدرس عمومی سایت (برای لینک بازگشت درگاه و متاتگ‌ها).
+- `BASE_PATH` — فقط وقتی برنامه زیر یک زیرمسیر از دامنه اجرا می‌شود (مثلاً برنامه‌ی Node.js سی‌پنل روی
+  `https://example.ir/mevent` که `BASE_PATH=/mevent` می‌خواهد). برای ریشه‌ی دامنه خالی بگذارید. یک build
+  برای هر دو حالت کافی است. سرور درخواست را چه با این پیشوند و چه بدون آن (اگر هاست خودش حذفش کند)
+  می‌پذیرد، و `APP_URL` می‌تواند با پیشوند یا بدون آن نوشته شود. مسیر عکس‌های آپلودی در دیتابیس همیشه
+  به شکل `/uploads/...` ذخیره می‌ماند و پیشوند فقط هنگام ارسال به مرورگر اضافه می‌شود. اجرای `npm run dev`
+  زیر زیرمسیر پشتیبانی نمی‌شود؛ فقط نسخه‌ی build.
 
-- **Payments:** no gateway is connected. Orders for paid events are refused unless `PAYMENT_MODE=mock`, which issues tickets without charging.
-- **Refunds:** cancelled tickets wait in the organizer's panel. The money is returned outside the app and then marked there.
-- **Uploads:** images are re-encoded and kept in the database, so they survive a restart. With very many images, move them to object storage.
-- **One instance:** the cache, rate limits and background jobs live in memory and are not shared between instances.
+## احراز هویت برگزارکننده
+
+فروش بلیت پولی فقط برای برگزارکننده احرازشده ممکن است (رویداد رایگان نیازی ندارد). برگزارکننده
+از پنل خودش مشخصات (حقیقی: نام، کد ملی، تاریخ تولد، کارت ملی؛ حقوقی: شناسه ملی، شماره ثبت،
+مدیرعامل، روزنامه رسمی) را می‌فرستد و مدیر در بخش «احراز هویت برگزارکنندگان» تأیید یا رد می‌کند.
+کد ملی، شناسه ملی و شبا با الگوریتم رسمی بررسی می‌شوند و هر کد ملی فقط به یک حساب تعلق می‌گیرد.
+مدارک خصوصی‌اند (فقط صاحب مدرک و مدیران). تطبیق خودکار موبایل با کد ملی (شاهکار) به قرارداد با
+سرویس‌دهنده‌ای مثل فینوتک یا جیبیت نیاز دارد؛ تا آن زمان مدیر آن را دستی بررسی می‌کند.
+
+## میزبانی در ایران و پلن B
+
+هیچ فایلی (فونت، آیکن، آواتار، عکس پیش‌فرض) از سرور خارجی بارگذاری نمی‌شود و برنامه هیچ وابستگی‌ای به
+هوش مصنوعی ندارد. برای سرویس‌هایی که نمی‌شود داخل سیستم آورد:
+
+| سرویس | پلن A | پلن B (خودکار) |
+| --- | --- | --- |
+| پیامک ورود | سرویس انتخاب‌شده در `SMS_PROVIDER` | سرویس پیامک دیگر (اگر کلیدش تنظیم شده باشد) |
+| ذخیره عکس | فضای S3 | دیسک همان سرور؛ بعد از وصل شدن، خودکار منتقل می‌شود |
+| کاشی نقشه | سرورهای `MAP_TILE_URLS` و Map.ir | CARTO، سپس OpenStreetMap، در آخر آدرس متنی و لینک نشان/بلد |
+| درگاه پرداخت | زرین‌پال | پیام فوری «درگاه در دسترس نیست» بدون نگه‌داشتن صندلی |
+| اعلان مرورگر | سرویس push مرورگر | فقط اعلان داخل برنامه |
+
+سرور وضعیت هر سرویس را در پس‌زمینه بررسی می‌کند و درخواست کاربر هرگز منتظر سرویسِ قطع نمی‌ماند. وضعیت
+لحظه‌ای در پنل مدیریت (بخش «سرویس‌های بیرونی») و در `GET /api/admin/dependencies` دیده می‌شود.
+
+## پشتیبان‌گیری، خطاها و پشتیبانی
+
+- **پشتیبان‌گیری:** هر روز بعد از ساعت `BACKUP_HOUR` (به وقت تهران) با `pg_dump` یک نسخه گرفته
+  می‌شود (حتی با چند سرور، فقط یک نسخه در روز)، روی سرور و در صورت وجود فضای S3 در آن هم نگه داشته
+  و پس از `BACKUP_KEEP_DAYS` روز حذف می‌شود. از پنل مدیریت (سیستم و مانیتورینگ) می‌توان همان لحظه
+  نسخه گرفت یا دانلود کرد. بازگردانی:
+  ```bash
+  pg_restore --clean --if-exists --no-owner -d "$SQL_DB_NAME" mevent-<زمان>.dump
+  ```
+  روی سرور بسته `postgresql-client` (هم‌نسخه یا جدیدتر از پایگاه داده) لازم است.
+- **خطاها:** خطاهای سرور، کارهای پس‌زمینه و مرورگر کاربران گروه‌بندی و شمارش می‌شوند؛ اولین بار
+  (و حداکثر ساعتی یک بار) و هنگام قطع شدن یک سرویس بیرونی به مدیران اعلان داده می‌شود.
+- **پایش بیرونی:** `GET /api/health` برای سرویس‌های uptime (۲۰۰ = سرور و پایگاه داده سالم).
+- **پشتیبانی:** کاربران از پروفایل یا «تماس با ما» درخواست ثبت می‌کنند و پاسخ را با اعلان می‌گیرند؛
+  مدیران در زبانه «پشتیبانی» پاسخ می‌دهند.
+
+اولین مدیر را دستی تعیین کنید:
+
+```sql
+UPDATE users SET role = 'ADMIN', organizer_status = 'APPROVED' WHERE phone = '+989123456789';
+```
+
+شماره‌ها همیشه به شکل `+989XXXXXXXXX` ذخیره می‌شوند.
+
+## تست محلی ورود پیامکی
+
+بیرون از production، `SMS_PROVIDER` به‌طور پیش‌فرض `console` است: کد در لاگ سرور چاپ می‌شود و
+صفحه ورود هم آن را نشان می‌دهد.
+
+## ورود در تست‌های خودکار
+
+فقط وقتی متغیر `TEST_LOGIN_SECRET` (حداقل ۲۴ نویسه) تنظیم شده باشد، مسیر `POST /api/auth/test-login` با
+`{ "email": "..." }` و سرآیند `X-Test-Login` برابر همان مقدار، یک حساب آزمایشی می‌سازد (یا همان قبلی را
+برمی‌گرداند) و نشست را باز می‌کند؛ پاسخ شامل `token` (مقدار کوکی `mevent_session`) است. روی سایت واقعی
+این متغیر را هرگز تنظیم نکنید؛ بدون آن، این مسیر وجود ندارد.
