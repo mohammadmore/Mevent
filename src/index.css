@@ -1,7 +1,12 @@
-@import url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css');
 @import "tailwindcss";
 @theme {
-  --font-sans: "Vazirmatn", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --color-accent: #d9ff00;
+  --color-accent-hover: #c6eb00;
+  --color-surface: #18181b;
+  --color-surface-2: #1f1f23;
+  --color-olive: #515739;
+
+  --font-sans: "Vazirmatn Variable", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 }
 @layer utilities {
   .scrollbar-hide::-webkit-scrollbar {
@@ -78,5 +83,25 @@
     --color-blue-700: #7e22ce;
     --color-blue-800: #6b21a8;
     --color-blue-900: #3b0764;
+  }
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-teal-600);
+    outline-offset: 2px;
+  }
+  .dark :focus-visible {
+    outline-color: var(--color-accent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

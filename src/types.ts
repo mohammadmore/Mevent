@@ -1,7 +1,7 @@
 export type Role = 'USER' | 'ORGANIZER' | 'ADMIN';
 
 export interface User {
-  id: string;
+  id: number;
   name: string;
   city?: string;
   email?: string;
@@ -45,10 +45,13 @@ export interface Event {
   startTime?: Date;
   endTime?: Date;
   fuzzyTime?: string;
+  address?: string;
+  lat?: number | null;
+  lng?: number | null;
   location?: {
-    address: string;
-    lat: number;
-    lng: number;
+    address?: string;
+    lat?: number | null;
+    lng?: number | null;
   };
   website?: string;
   instagram?: string;
@@ -63,6 +66,7 @@ export interface Event {
   ticketUrl?: string;
   bgIcon?: string;
   hubId?: number; // If organized by a Hub
+  organizer?: Pick<User, 'id' | 'name'> | null;
   organizerId: number;
   coOrganizerIds?: number[];
   source: 'UGC' | 'CRAWLER'; // User Generated vs Crawler
@@ -92,16 +96,6 @@ export interface Event {
   createdAt: Date;
 }
 
-export type InteractionType = 'RSVP' | 'VIEW' | 'COMMENT' | 'RATING' | 'SHARE';
-
-export interface Interaction {
-  id: string;
-  userId: string;
-  eventId: string;
-  type: InteractionType;
-  metadata?: any; // e.g., rating value, comment text
-  createdAt: Date;
-}
 export type EntityStatus = 'PUBLISHED' | 'CANCELLED' | 'DRAFT';
 
 export interface Place {
@@ -109,14 +103,12 @@ export interface Place {
   name: string;
   city?: string;
   description?: string;
-  type: 'CAFE' | 'ESCAPE_ROOM' | 'MUSEUM' | 'CINEMA' | 'THEATER' | 'OTHER';
+  type: string;
   workingHours?: string;
   holidays?: string;
-  location: {
-    address: string;
-    lat: number;
-    lng: number;
-  };
+  address?: string;
+  lat?: number | null;
+  lng?: number | null;
   amenities?: string[];
   imageUrl?: string;
   galleryUrls?: string[];
@@ -178,11 +170,10 @@ export interface Vibe {
   title: string;
   city?: string;
   description: string;
-  location: {
-    areaName: string;
-    polygon?: { lat: number; lng: number }[]; // For rendering heatmap/polygon on map
-    center?: { lat: number; lng: number };
-  };
+  areaName?: string;
+  polygon?: { lat: number; lng: number }[] | null;
+  centerLat?: number | null;
+  centerLng?: number | null;
   bestTimeToExperience?: string;
   imageUrls: string[];
   tags: string[];

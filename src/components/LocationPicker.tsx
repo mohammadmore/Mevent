@@ -1,17 +1,9 @@
-import { useState, useEffect } from 'react';
 import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
-import L from 'leaflet';
 
-// Fix for default marker icon in leaflet
-delete (L.Icon.Default.prototype as any)._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png',
-  iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png',
-  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
-});
+import '../lib/leafletIcons';
 
-function LocationMarker({ position, setPosition }: { position: [number, number], setPosition: (p: [number, number]) => void }) {
+function LocationMarker({ position, setPosition }: { position: [number, number] | null, setPosition: (p: [number, number]) => void }) {
   useMapEvents({
     click(e) {
       setPosition([e.latlng.lat, e.latlng.lng]);
@@ -31,12 +23,13 @@ export default function LocationPicker({
   onChange: (val: {lat: number, lng: number}) => void 
 }) {
   const defaultCenter: [number, number] = [35.6892, 51.3890];
-  const position: [number, number] = value ? [value.lat, value.lng] : defaultCenter;
+  // No marker until a point is chosen, so an unset location does not look like Tehran.
+  const position: [number, number] | null = value ? [value.lat, value.lng] : null;
 
   return (
     <div className="w-full h-48 rounded-xl overflow-hidden shadow-sm border border-white/20 relative z-0">
       <MapContainer 
-        center={defaultCenter} 
+        center={position ?? defaultCenter} 
         zoom={12} 
         className="w-full h-full"
       >

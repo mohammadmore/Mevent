@@ -27,7 +27,7 @@ export const ToastContainer: React.FC = () => {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed bottom-20 right-4 left-4 sm:left-auto sm:right-6 sm:w-96 z-50 flex flex-col gap-2 pointer-events-none">
+    <div role="status" aria-live="polite" className="fixed bottom-28 right-4 left-4 sm:left-auto sm:right-6 sm:w-96 z-[300] flex flex-col gap-2 pointer-events-none">
       {toasts.map(toast => {
         const bgColors = {
           success: 'bg-emerald-900/90 text-emerald-100 border-emerald-700/50',
@@ -53,6 +53,7 @@ export const ToastContainer: React.FC = () => {
               <span className="text-sm font-medium leading-relaxed">{toast.text}</span>
             </div>
             <button
+              aria-label="بستن پیام"
               onClick={() => setToasts(prev => prev.filter(t => t.id !== toast.id))}
               className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors"
             >

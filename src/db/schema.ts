@@ -1,5 +1,5 @@
 import { relations } from 'drizzle-orm';
-import { integer, pgTable, serial, text, timestamp, doublePrecision, jsonb } from 'drizzle-orm/pg-core';
+import { primaryKey, integer, pgTable, serial, text, timestamp, doublePrecision, jsonb, index, uniqueIndex } from 'drizzle-orm/pg-core';
 
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
@@ -9,7 +9,7 @@ export const users = pgTable('users', {
   email: text('email'),
   phone: text('phone'),
   role: text('role').default('USER').notNull(),
-  preferences: jsonb('preferences').default('[]').notNull(),
+  preferences: jsonb('preferences').default([]).notNull(),
   points: integer('points').default(0).notNull(),
   lat: doublePrecision('lat'),
   lng: doublePrecision('lng'),
@@ -55,20 +55,24 @@ export const events = pgTable('events', {
   currency: text('currency').default('IRT'),
   cost: integer('cost').default(0).notNull(),
   capacity: integer('capacity').default(100).notNull(),
-  tags: jsonb('tags').default('[]').notNull(),
-  hubIds: jsonb('hub_ids').default('[]'),
-  galleryUrls: jsonb('gallery_urls').default('[]'),
+  tags: jsonb('tags').default([]).notNull(),
+  hubIds: jsonb('hub_ids').default([]),
+  galleryUrls: jsonb('gallery_urls').default([]),
   hubId: integer('hub_id').references(() => hubs.id),
   organizerId: integer('organizer_id').references(() => users.id).notNull(),
-  coOrganizerIds: jsonb('co_organizer_ids').default('[]'),
-  advancedDetails: jsonb('advanced_details').default('{}'),
+  coOrganizerIds: jsonb('co_organizer_ids').default([]),
+  advancedDetails: jsonb('advanced_details').default({}),
   source: text('source').default('UGC').notNull(),
   status: text('status').default('PUBLISHED').notNull(),
   imageUrl: text('image_url'),
   ticketUrl: text('ticket_url'),
   bgIcon: text('bg_icon').default('Ticket'),
   createdAt: timestamp('created_at').defaultNow(),
-});
+}, (t) => [
+  index('idx_events_start_status').on(t.startTime, t.status),
+  index('idx_events_lat_lng').on(t.lat, t.lng),
+  index('idx_events_organizer').on(t.organizerId),
+]);
 
 export const interactions = pgTable('interactions', {
   id: serial('id').primaryKey(),
@@ -77,7 +81,10 @@ export const interactions = pgTable('interactions', {
   type: text('type').notNull(),
   metadata: jsonb('metadata'),
   createdAt: timestamp('created_at').defaultNow(),
-});
+}, (t) => [
+  index('idx_interactions_user_type').on(t.userId, t.type),
+  index('idx_interactions_event_type').on(t.eventId, t.type),
+]);
 
 export const tickets = pgTable('tickets', {
   id: serial('id').primaryKey(),
@@ -87,7 +94,31 @@ export const tickets = pgTable('tickets', {
   paymentId: text('payment_id'),
   amount: integer('amount').notNull(),
   createdAt: timestamp('created_at').defaultNow(),
-});
+}, (t) => [
+  index('idx_tickets_event_id').on(t.eventId),
+  index('idx_tickets_user_id').on(t.userId),
+]);
+
+// Ledger of awarded points. The unique index makes every award idempotent, so
+// repeating an action (save/unsave, share, ...) cannot be used to farm points.
+export const pointAwards = pgTable('point_awards', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  eventId: integer('event_id').references(() => events.id, { onDelete: 'set null' }),
+  reason: text('reason').notNull(),
+  points: integer('points').notNull(),
+  createdAt: timestamp('created_at').defaultNow(),
+}, (t) => [
+  uniqueIndex('uq_point_awards').on(t.userId, t.eventId, t.reason),
+]);
+
+export const hubFollows = pgTable('hub_follows', {
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  hubId: integer('hub_id').references(() => hubs.id, { onDelete: 'cascade' }).notNull(),
+  createdAt: timestamp('created_at').defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.userId, t.hubId] }),
+]);
 
 export const usersRelations = relations(users, ({ many }) => ({
   hubs: many(hubs),
@@ -158,9 +189,9 @@ export const places = pgTable('places', {
   address: text('address'),
   lat: doublePrecision('lat'),
   lng: doublePrecision('lng'),
-  amenities: jsonb('amenities').default('[]'),
+  amenities: jsonb('amenities').default([]),
   imageUrl: text('image_url'),
-  galleryUrls: jsonb('gallery_urls').default('[]'),
+  galleryUrls: jsonb('gallery_urls').default([]),
   status: text('status').default('PUBLISHED').notNull(),
   createdAt: timestamp('created_at').defaultNow(),
 });
@@ -172,7 +203,7 @@ export const chains = pgTable('chains', {
   description: text('description'),
   coverImage: text('cover_image'),
   organizerId: integer('organizer_id').references(() => users.id).notNull(),
-  tags: jsonb('tags').default('[]'),
+  tags: jsonb('tags').default([]),
   status: text('status').default('PUBLISHED').notNull(),
   createdAt: timestamp('created_at').defaultNow(),
 });
@@ -185,7 +216,7 @@ export const flows = pgTable('flows', {
   coverImage: text('cover_image'),
   activeFrom: timestamp('active_from'),
   activeTo: timestamp('active_to'),
-  tags: jsonb('tags').default('[]').notNull(),
+  tags: jsonb('tags').default([]).notNull(),
   status: text('status').default('PUBLISHED').notNull(),
   createdAt: timestamp('created_at').defaultNow(),
 });
@@ -198,7 +229,7 @@ export const movies = pgTable('movies', {
   trailerUrl: text('trailer_url'),
   coverImage: text('cover_image'),
   durationMinutes: integer('duration_minutes'),
-  tags: jsonb('tags').default('[]'),
+  tags: jsonb('tags').default([]),
   status: text('status').default('PUBLISHED').notNull(),
   createdAt: timestamp('created_at').defaultNow(),
 });
@@ -224,8 +255,8 @@ export const vibes = pgTable('vibes', {
   centerLat: doublePrecision('center_lat'),
   centerLng: doublePrecision('center_lng'),
   bestTimeToExperience: text('best_time'),
-  imageUrls: jsonb('image_urls').default('[]'),
-  tags: jsonb('tags').default('[]'),
+  imageUrls: jsonb('image_urls').default([]),
+  tags: jsonb('tags').default([]),
   status: text('status').default('PUBLISHED').notNull(),
   createdAt: timestamp('created_at').defaultNow(),
 });

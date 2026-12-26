@@ -1,3 +1,4 @@
+import { fetchList } from '../lib/apiClient';
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 import MarkerClusterGroup from 'react-leaflet-cluster';
 import 'leaflet/dist/leaflet.css';
@@ -7,13 +8,7 @@ import { useState, useEffect } from 'react';
 import { Circle, Polygon } from 'react-leaflet';
 import { PriceWidget } from './PriceWidget';
 
-// Fix for default marker icon in leaflet
-delete (L.Icon.Default.prototype as any)._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png',
-  iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png',
-  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
-});
+import '../lib/leafletIcons';
 
 interface MapProps {
   events: Event[];
@@ -25,8 +20,8 @@ export default function MapComponent({ events, userLocation, onEventSelect, onPl
   const [vibes, setVibes] = useState<any[]>([]);
 
   useEffect(() => {
-    fetch('/api/places').then(res => res.json()).then(data => setPlaces(data || []));
-    fetch('/api/vibes').then(res => res.json()).then(data => setVibes(data || []));
+    fetchList('/api/places').then(setPlaces).catch(console.error);
+    fetchList('/api/vibes').then(setVibes).catch(console.error);
   }, []);
 
   // Default center (e.g., Tehran)
@@ -51,10 +46,10 @@ export default function MapComponent({ events, userLocation, onEventSelect, onPl
               <Marker key={event.id} position={[event.location.lat, event.location.lng]}>
                 <Popup>
                   <div className="text-right" dir="rtl">
-                    <h3 className="font-bold text-gray-100 text-sm mb-1">{event.title}</h3>
-                    <p className="text-xs text-gray-400 leading-relaxed">{event.location.address}</p>
-                    <div className="text-xs font-semibold text-teal-600 dark:text-[#d9ff00] mt-2">
-                      <PriceWidget cost={event.cost} />
+                    <h3 className="font-bold text-gray-900 dark:text-gray-100 text-sm mb-1">{event.title}</h3>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">{event.location.address}</p>
+                    <div className="text-xs font-semibold text-teal-600 dark:text-accent mt-2">
+                      <PriceWidget cost={event.cost} currency={event.currency} />
                     </div>
                     {onEventSelect && <button className="mt-2 text-xs bg-teal-600 text-white px-2 py-1 rounded w-full" onClick={() => onEventSelect(event)}>جزئیات</button>}
                   </div>
@@ -81,8 +76,8 @@ export default function MapComponent({ events, userLocation, onEventSelect, onPl
               <Marker key={`place-${place.id}`} position={[place.lat, place.lng]} icon={placeIcon}>
                 <Popup>
                   <div className="text-right" dir="rtl">
-                    <h3 className="font-bold text-gray-800 text-sm mb-1">پاتوق: {place.name}</h3>
-                    <p className="text-xs text-gray-600">{place.type}</p>
+                    <h3 className="font-bold text-gray-800 dark:text-gray-300 text-sm mb-1">پاتوق: {place.name}</h3>
+                    <p className="text-xs text-gray-600 dark:text-gray-300">{place.type}</p>
                     <p className="text-xs text-gray-500 leading-relaxed">{place.address}</p>
                     {onPlaceSelect && <button className="mt-2 text-xs bg-teal-600 text-white px-2 py-1 rounded w-full" onClick={() => onPlaceSelect(place)}>جزئیات</button>}
                   </div>
@@ -100,7 +95,7 @@ export default function MapComponent({ events, userLocation, onEventSelect, onPl
                 <Popup>
                   <div className="text-right" dir="rtl">
                     <h3 className="font-bold text-indigo-600 text-sm mb-1">{vibe.title}</h3>
-                    <p className="text-xs text-gray-600 leading-relaxed">{vibe.description}</p>
+                    <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed">{vibe.description}</p>
                     {onVibeSelect && <button className="mt-2 text-xs bg-indigo-600 text-white px-2 py-1 rounded w-full" onClick={() => onVibeSelect(vibe)}>جزئیات</button>}
                   </div>
                 </Popup>
@@ -112,7 +107,7 @@ export default function MapComponent({ events, userLocation, onEventSelect, onPl
                 <Popup>
                   <div className="text-right" dir="rtl">
                     <h3 className="font-bold text-indigo-600 text-sm mb-1">{vibe.title}</h3>
-                    <p className="text-xs text-gray-600 leading-relaxed">{vibe.description}</p>
+                    <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed">{vibe.description}</p>
                     {onVibeSelect && <button className="mt-2 text-xs bg-indigo-600 text-white px-2 py-1 rounded w-full" onClick={() => onVibeSelect(vibe)}>جزئیات</button>}
                   </div>
                 </Popup>

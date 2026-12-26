@@ -1,5 +1,8 @@
+import { apiFetch, fetchList } from '../lib/apiClient';
+import { eventTimeLabel } from '../lib/format';
+import { formatWorkingHours } from '../lib/schedule';
 import React, { useState, useEffect } from 'react';
-import { ArrowRight, MapPin, Map, Clock, Calendar, CheckCircle, X, Navigation, Compass, Camera } from 'lucide-react';
+import { ArrowRight, MapPin, Map, Clock, Calendar, X, Navigation, Compass, Camera } from 'lucide-react';
 import { Event } from '../types';
 
 interface PlaceDetailProps {
@@ -10,7 +13,9 @@ interface PlaceDetailProps {
 }
 
 export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: PlaceDetailProps) {
-  const [placeData, setPlaceData] = useState<any>(null);
+  const [loadedPlace, setPlaceData] = useState<any>(null);
+  // Until the new place has loaded, do not show the previous one's details.
+  const placeData = loadedPlace?.id === place.id ? loadedPlace : null;
   const [nearbyPlaces, setNearbyPlaces] = useState<any[]>([]);
   const [nearbyEvents, setNearbyEvents] = useState<any[]>([]);
   const [isMapModalOpen, setIsMapModalOpen] = useState(false);
@@ -18,20 +23,13 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
   const [activeModalImage, setActiveModalImage] = useState<string | null>(null);
   
   useEffect(() => {
-    fetch(`/api/places/${place.id}`)
-      .then(res => res.json())
-      .then(data => setPlaceData(data.data ? data.data : data))
+    apiFetch(`/api/places/${place.id}`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => data && setPlaceData(data.data ? data.data : data))
       .catch(console.error);
 
-    fetch(`/api/places/${place.id}/nearby-places`)
-      .then(res => res.json())
-      .then(data => setNearbyPlaces(data || []))
-      .catch(console.error);
-      
-    fetch(`/api/places/${place.id}/nearby-events`)
-      .then(res => res.json())
-      .then(data => setNearbyEvents(data || []))
-      .catch(console.error);
+    fetchList(`/api/places/${place.id}/nearby-places`).then(setNearbyPlaces).catch(console.error);
+    fetchList(`/api/places/${place.id}/nearby-events`).then(setNearbyEvents).catch(console.error);
 
   }, [place.id]);
 
@@ -43,9 +41,9 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
   p.events = placeData?.events || place?.events || [];
 
   return (
-    <div className="fixed inset-0 bg-white dark:bg-[#18181b] z-[100] overflow-y-auto animate-in slide-in-from-bottom-full duration-300" dir="rtl">
+    <div className="fixed inset-0 bg-white dark:bg-surface z-[100] overflow-y-auto animate-in slide-in-from-bottom-full duration-300" dir="rtl">
       {p.imageUrl ? (
-        <div className="relative h-72 sm:h-96 flex-shrink-0 bg-white dark:bg-[#18181b] overflow-hidden">
+        <div className="relative h-72 sm:h-96 flex-shrink-0 bg-white dark:bg-surface overflow-hidden">
           <img 
             onClick={() => { setActiveModalImage(p.imageUrl || null); setIsImageModalOpen(true); }}
             loading="lazy" 
@@ -58,16 +56,16 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
             }} 
           />
           <div className="absolute top-0 left-0 right-0 p-4 flex justify-between items-center bg-gradient-to-b from-black/60 via-black/20 to-transparent z-10">
-            <button onClick={onBack} className="w-10 h-10 bg-black/40 backdrop-blur-md rounded-full flex items-center justify-center text-white hover:bg-black/60 transition-colors border border-white/10">
+            <button aria-label="بازگشت" onClick={onBack} className="w-10 h-10 bg-black/40 backdrop-blur-md rounded-full flex items-center justify-center text-white hover:bg-black/60 transition-colors border border-white/10">
               <ArrowRight className="w-5 h-5" />
             </button>
           </div>
           {/* Bottom fade gradient */}
-          <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-white via-white/80 to-transparent dark:from-[#18181b] dark:via-[#18181b]/80 dark:to-transparent pointer-events-none z-10" />
+          <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-white via-white/80 to-transparent dark:from-surface dark:via-surface/80 dark:to-transparent pointer-events-none z-10" />
         </div>
       ) : (
         <div className="p-4 flex items-center gap-4 bg-gray-50 dark:bg-white/5 border-b border-gray-200 dark:border-white/10 sticky top-0 z-10 backdrop-blur-md">
-          <button onClick={onBack} className="p-2 -mr-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors">
+          <button aria-label="بازگشت" onClick={onBack} className="p-2 -mr-2 text-gray-500 hover:text-gray-700 dark:hover:text-gray-400 dark:hover:text-gray-200 transition-colors">
             <ArrowRight className="w-6 h-6" />
           </button>
           <span className="font-bold text-gray-800 dark:text-gray-100 truncate">{p.name}</span>
@@ -76,9 +74,9 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
 
       <div className={`p-6 max-w-3xl mx-auto space-y-8 relative z-20 ${p.imageUrl ? '-mt-20 pt-2' : ''}`}>
         <div>
-          <span className="inline-block bg-teal-100 text-teal-800 dark:bg-[#d9ff00]/20 dark:text-[#d9ff00] px-3 py-1 rounded-full text-xs font-bold mb-4">{p.type}</span>
+          <span className="inline-block bg-teal-100 text-teal-800 dark:bg-accent/20 dark:text-accent px-3 py-1 rounded-full text-xs font-bold mb-4">{p.type}</span>
                     {p.city && (
-            <div className="flex items-center gap-1 mb-2 text-teal-600 dark:text-[#d9ff00] font-bold text-sm bg-teal-50 dark:bg-[#d9ff00]/10 w-fit px-3 py-1 rounded-full border border-teal-200 dark:border-[#d9ff00]/20">
+            <div className="flex items-center gap-1 mb-2 text-teal-600 dark:text-accent font-bold text-sm bg-teal-50 dark:bg-accent/10 w-fit px-3 py-1 rounded-full border border-teal-200 dark:border-accent/20">
               <MapPin className="w-4 h-4" />
               {p.city}
             </div>
@@ -90,10 +88,10 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div 
             onClick={() => setIsMapModalOpen(true)}
-            className="flex items-center justify-between p-4 bg-gray-50 dark:bg-[#1f1f23] rounded-2xl border border-gray-100 dark:border-white/5 cursor-pointer hover:border-teal-500/50 dark:hover:border-[#d9ff00]/50 transition-colors group"
+            className="flex items-center justify-between p-4 bg-gray-50 dark:bg-surface-2 rounded-2xl border border-gray-100 dark:border-white/5 cursor-pointer hover:border-teal-500/50 dark:hover:border-accent/50 transition-colors group"
           >
             <div className="flex items-center gap-3">
-              <MapPin className="text-teal-600 dark:text-[#d9ff00] w-6 h-6 shrink-0 group-hover:scale-110 transition-transform" />
+              <MapPin className="text-teal-600 dark:text-accent w-6 h-6 shrink-0 group-hover:scale-110 transition-transform" />
               <div>
                 <p className="text-xs text-gray-500 mb-1">آدرس پاتوق</p>
                 <p className="text-sm font-bold text-gray-800 dark:text-gray-200">{p.address || 'ثبت نشده'}</p>
@@ -101,18 +99,18 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
             </div>
             <button 
               type="button"
-              className="inline-flex items-center gap-1.5 bg-teal-50 dark:bg-[#d9ff00]/10 text-teal-700 dark:text-[#d9ff00] px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 hover:bg-teal-100 dark:hover:bg-[#d9ff00]/20 transition-colors"
+              className="inline-flex items-center gap-1.5 bg-teal-50 dark:bg-accent/10 text-teal-700 dark:text-accent px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 hover:bg-teal-100 dark:hover:bg-accent/20 transition-colors"
             >
               <Map className="w-3.5 h-3.5" />
               روی نقشه
             </button>
           </div>
 
-          <div className="flex items-center gap-3 p-4 bg-gray-50 dark:bg-[#1f1f23] rounded-2xl border border-gray-100 dark:border-white/5">
-            <Clock className="text-teal-600 dark:text-[#d9ff00] w-6 h-6 shrink-0" />
+          <div className="flex items-center gap-3 p-4 bg-gray-50 dark:bg-surface-2 rounded-2xl border border-gray-100 dark:border-white/5">
+            <Clock className="text-teal-600 dark:text-accent w-6 h-6 shrink-0" />
             <div>
               <p className="text-xs text-gray-500 mb-1">ساعات کاری</p>
-              <p className="text-sm font-bold text-gray-800 dark:text-gray-200">{p.workingHours || 'ثبت نشده'}</p>
+              <p className="text-sm font-bold text-gray-800 dark:text-gray-200">{formatWorkingHours(p.workingHours, p.holidays) || 'ثبت نشده'}</p>
             </div>
           </div>
         </div>
@@ -121,7 +119,7 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
         {p.galleryUrls && p.galleryUrls.length > 0 && (
           <div>
             <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-              <Camera className="text-teal-600 dark:text-[#d9ff00]" /> گالری تصاویر
+              <Camera className="text-teal-600 dark:text-accent" /> گالری تصاویر
             </h3>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {p.galleryUrls.map((url: string, i: number) => (
@@ -141,21 +139,21 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
         {p.events && p.events.length > 0 && (
           <div>
             <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-              <Calendar className="text-teal-600 dark:text-[#d9ff00]" /> رویدادهای پیش رو در این مکان
+              <Calendar className="text-teal-600 dark:text-accent" /> رویدادهای پیش رو در این مکان
             </h3>
             <div className="flex overflow-x-auto gap-4 pb-4 snap-x">
               {p.events.map((ev: Event) => (
-                <div key={ev.id} onClick={() => onEventClick(ev)} className="min-w-[200px] sm:min-w-[240px] bg-white dark:bg-[#18181b] border border-gray-200 dark:border-white/10 rounded-2xl overflow-hidden snap-start cursor-pointer group hover:border-teal-500 transition-colors">
+                <div key={ev.id} onClick={() => onEventClick(ev)} className="min-w-[200px] sm:min-w-[240px] bg-white dark:bg-surface border border-gray-200 dark:border-white/10 rounded-2xl overflow-hidden snap-start cursor-pointer group hover:border-teal-500 transition-colors">
                   {ev.imageUrl ? (
                     <img loading="lazy" src={ev.imageUrl} alt={ev.title} className="w-full h-32 object-cover group-hover:scale-105 transition-transform duration-500" />
                   ) : (
                     <div className="w-full h-32 bg-gray-100 dark:bg-white/5 flex items-center justify-center group-hover:scale-105 transition-transform duration-500">
-                      <Calendar className="text-gray-300 w-8 h-8" />
+                      <Calendar className="text-gray-600 dark:text-gray-300 w-8 h-8" />
                     </div>
                   )}
                   <div className="p-4">
                     <h4 className="font-bold text-gray-800 dark:text-gray-100 line-clamp-1">{ev.title}</h4>
-                    <p className="text-sm text-gray-500 mt-1 line-clamp-1">{ev.fuzzyTime?.startsWith('{') ? JSON.parse(ev.fuzzyTime).label : ev.fuzzyTime}</p>
+                    <p className="text-sm text-gray-500 mt-1 line-clamp-1">{eventTimeLabel(ev)}</p>
                   </div>
                 </div>
               ))}
@@ -166,21 +164,21 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
         {nearbyEvents && nearbyEvents.length > 0 && (
           <div>
             <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-              <Calendar className="text-teal-600 dark:text-[#d9ff00]" /> رویدادهای نزدیک
+              <Calendar className="text-teal-600 dark:text-accent" /> رویدادهای نزدیک
             </h3>
             <div className="flex overflow-x-auto gap-4 pb-4 snap-x">
               {nearbyEvents.map((ev: Event) => (
-                <div key={ev.id} onClick={() => onEventClick(ev)} className="min-w-[200px] sm:min-w-[240px] bg-white dark:bg-[#18181b] border border-gray-200 dark:border-white/10 rounded-2xl overflow-hidden snap-start cursor-pointer group hover:border-teal-500 transition-colors">
+                <div key={ev.id} onClick={() => onEventClick(ev)} className="min-w-[200px] sm:min-w-[240px] bg-white dark:bg-surface border border-gray-200 dark:border-white/10 rounded-2xl overflow-hidden snap-start cursor-pointer group hover:border-teal-500 transition-colors">
                   {ev.imageUrl ? (
                     <img loading="lazy" src={ev.imageUrl} alt={ev.title} className="w-full h-32 object-cover group-hover:scale-105 transition-transform duration-500" />
                   ) : (
                     <div className="w-full h-32 bg-gray-100 dark:bg-white/5 flex items-center justify-center group-hover:scale-105 transition-transform duration-500">
-                      <Calendar className="text-gray-300 w-8 h-8" />
+                      <Calendar className="text-gray-600 dark:text-gray-300 w-8 h-8" />
                     </div>
                   )}
                   <div className="p-4">
                     <h4 className="font-bold text-gray-800 dark:text-gray-100 line-clamp-1">{ev.title}</h4>
-                    <p className="text-sm text-gray-500 mt-1 line-clamp-1">{ev.fuzzyTime?.startsWith('{') ? JSON.parse(ev.fuzzyTime).label : ev.fuzzyTime}</p>
+                    <p className="text-sm text-gray-500 mt-1 line-clamp-1">{eventTimeLabel(ev)}</p>
                   </div>
                 </div>
               ))}
@@ -191,24 +189,24 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
         {nearbyPlaces && nearbyPlaces.length > 0 && (
           <div>
             <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-              <MapPin className="text-teal-600 dark:text-[#d9ff00]" /> پاتوق‌های نزدیک
+              <MapPin className="text-teal-600 dark:text-accent" /> پاتوق‌های نزدیک
             </h3>
             <div className="flex overflow-x-auto gap-4 pb-4 snap-x">
               {nearbyPlaces.map((np: any) => (
                 <div 
                   key={np.id} 
                   onClick={() => onPlaceClick?.(np)}
-                  className="min-w-[200px] bg-white dark:bg-[#18181b] border border-gray-200 dark:border-white/10 rounded-2xl overflow-hidden snap-start cursor-pointer group hover:border-teal-500 dark:hover:border-[#d9ff00] transition-colors"
+                  className="min-w-[200px] bg-white dark:bg-surface border border-gray-200 dark:border-white/10 rounded-2xl overflow-hidden snap-start cursor-pointer group hover:border-teal-500 dark:hover:border-accent transition-colors"
                 >
                   {np.imageUrl ? (
                     <img loading="lazy" src={np.imageUrl} alt={np.name} className="w-full h-24 object-cover group-hover:scale-105 transition-transform duration-500" />
                   ) : (
                     <div className="w-full h-24 bg-gray-100 dark:bg-white/5 flex items-center justify-center group-hover:scale-105 transition-transform duration-500">
-                      <span className="text-gray-400 text-xs font-medium">بدون عکس</span>
+                      <span className="text-gray-500 dark:text-gray-400 text-xs font-medium">بدون عکس</span>
                     </div>
                   )}
                   <div className="p-3">
-                    <h4 className="font-bold text-gray-800 dark:text-gray-100 text-sm truncate group-hover:text-teal-600 dark:group-hover:text-[#d9ff00] transition-colors">{np.name}</h4>
+                    <h4 className="font-bold text-gray-800 dark:text-gray-100 text-sm truncate group-hover:text-teal-600 dark:group-hover:text-accent transition-colors">{np.name}</h4>
                     <p className="text-xs text-gray-500 mt-1 truncate">{np.type}</p>
                   </div>
                 </div>
@@ -221,13 +219,13 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
       {/* Map Modal for Place */}
       {isMapModalOpen && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[110] flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-[#18181b] rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl border border-gray-200 dark:border-white/10 flex flex-col max-h-[90vh]">
+          <div className="bg-white dark:bg-surface rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl border border-gray-200 dark:border-white/10 flex flex-col max-h-[90vh]">
             <div className="flex items-center justify-between p-4 border-b border-gray-100 dark:border-white/10">
               <div className="flex items-center gap-2">
-                <MapPin className="w-5 h-5 text-teal-600 dark:text-[#d9ff00]" />
+                <MapPin className="w-5 h-5 text-teal-600 dark:text-accent" />
                 <h3 className="font-bold text-gray-900 dark:text-gray-100">{p.name} - نقشه و مسیریابی</h3>
               </div>
-              <button 
+              <button aria-label="بستن" 
                 onClick={() => setIsMapModalOpen(false)}
                 className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 dark:text-gray-400 transition-colors"
               >
@@ -235,7 +233,7 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
               </button>
             </div>
             
-            <div className="flex-1 w-full bg-gray-100 dark:bg-[#1f1f23] min-h-[320px] relative">
+            <div className="flex-1 w-full bg-gray-100 dark:bg-surface-2 min-h-[320px] relative">
               {(p.lat && p.lng) ? (
                 <iframe
                   title="place-map"
@@ -259,14 +257,14 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
               )}
             </div>
             
-            <div className="p-4 bg-gray-50 dark:bg-[#1f1f23] border-t border-gray-100 dark:border-white/10 space-y-2">
+            <div className="p-4 bg-gray-50 dark:bg-surface-2 border-t border-gray-100 dark:border-white/10 space-y-2">
               <p className="text-xs text-gray-500 text-center mb-1">مسیریابی مستقیم در نقشه خوان‌ها:</p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <a 
                   href={p.lat && p.lng ? `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.address || p.name)}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="bg-teal-600 dark:bg-[#d9ff00] text-white dark:text-black font-bold py-2.5 rounded-xl text-xs text-center shadow hover:opacity-90 transition-all flex items-center justify-center gap-1.5"
+                  className="bg-teal-600 dark:bg-accent text-white dark:text-black font-bold py-2.5 rounded-xl text-xs text-center shadow hover:opacity-90 transition-all flex items-center justify-center gap-1.5"
                 >
                   <Map className="w-4 h-4" />
                   گوگل مپ
@@ -298,7 +296,7 @@ export function PlaceDetail({ place, onBack, onEventClick, onPlaceClick }: Place
       {/* Image Modal */}
       {isImageModalOpen && (activeModalImage || p.imageUrl) && (
         <div className="fixed inset-0 z-[110] flex flex-col items-center justify-center p-4 bg-black/90 backdrop-blur-sm" onClick={() => setIsImageModalOpen(false)}>
-          <button 
+          <button aria-label="بستن" 
             onClick={() => setIsImageModalOpen(false)}
             className="absolute top-4 left-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors z-10"
           >

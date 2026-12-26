@@ -1,22 +1,12 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useAuth } from '../lib/AuthContext';
-import { useToast, ToastContainer } from './Toast';
+import { apiFetch, errorMessage, showToast, uploadImage } from '../lib/apiClient';
+import React, { useState, useRef } from 'react';
+import { DAYS_OF_WEEK, parseHolidays, parseSchedule } from '../lib/schedule';
 import { 
   Store, MapPin, Clock, Plus, Trash2,
   Wifi, BatteryCharging, Car, Sun, Wind, Utensils, Coffee, Dog, Users, 
   Music, VolumeX, Sofa, Gamepad2, BookOpen, Briefcase, CreditCard, Mic, Film, Baby, Camera, Check, ImageIcon
 } from 'lucide-react';
 import LocationPicker from './LocationPicker';
-
-const DAYS_OF_WEEK = [
-  { value: 6, label: 'شنبه' },
-  { value: 0, label: 'یکشنبه' },
-  { value: 1, label: 'دوشنبه' },
-  { value: 2, label: 'سه‌شنبه' },
-  { value: 3, label: 'چهارشنبه' },
-  { value: 4, label: 'پنج‌شنبه' },
-  { value: 5, label: 'جمعه' },
-];
 
 const FEATURE_LIST = [
   { id: 'wifi', label: 'وای‌فای', icon: Wifi },
@@ -73,11 +63,13 @@ const BUSINESS_TYPES = [
   { value: 'OTHER', label: 'سایر' },
 ];
 
-export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
-  const { user } = useAuth();
-  const { toasts, addToast, removeToast } = useToast();
+export default function PlaceForm({ onSuccess, initialData }: any) {
   const [loading, setLoading] = useState(false);
-  const [formData, setFormData] = useState(initialData || {
+  const [formData, setFormData] = useState(initialData ? {
+    ...initialData,
+    galleryUrls: initialData.galleryUrls || [],
+    features: initialData.amenities || [],
+  } : {
     name: '',
     city: 'تهران',
     description: '',
@@ -89,20 +81,22 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
     features: []
   });
   
+  const storedSchedule = parseSchedule(initialData?.workingHours);
+  const [scheduleTouched, setScheduleTouched] = useState(false);
   const [scheduleType, setScheduleType] = useState<'regular' | 'variable'>(
-    initialData?.advancedDetails?.scheduleType || 'regular'
+    storedSchedule?.type || 'regular'
   );
 
   const [regularTimeSlots, setRegularTimeSlots] = useState<{openTime: string, closeTime: string}[]>(
-    initialData?.advancedDetails?.regularTimeSlots || [{ openTime: '08:00', closeTime: '23:00' }]
+    storedSchedule?.type === 'regular' ? storedSchedule.slots : [{ openTime: '08:00', closeTime: '23:00' }]
   );
   
   const [regularHolidays, setRegularHolidays] = useState<number[]>(
-    initialData?.advancedDetails?.regularHolidays || []
+    parseHolidays(initialData?.holidays)
   );
 
   const [variableSchedule, setVariableSchedule] = useState<any[]>(
-    initialData?.advancedDetails?.variableSchedule || DAYS_OF_WEEK.map(d => ({
+    storedSchedule?.type === 'variable' ? storedSchedule.days : DAYS_OF_WEEK.map(d => ({
       dayOfWeek: d.value,
       isClosed: false,
       timeSlots: [{ openTime: '08:00', closeTime: '23:00' }]
@@ -112,110 +106,119 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
   const [galleryFiles, setGalleryFiles] = useState<File[]>([]);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
-  const [location, setLocation] = useState(initialData?.location || null);
+  const [location, setLocation] = useState<{ lat: number; lng: number; address?: string } | null>(
+    initialData?.lat != null && initialData?.lng != null ? { lat: initialData.lat, lng: initialData.lng } : null
+  );
 
   const availableFeatures = TYPE_FEATURES[formData.type] || [];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name) return addToast('نام پاتوق الزامی است', 'error');
+    if (!formData.name) return showToast('نام پاتوق الزامی است', 'error');
 
     setLoading(true);
     try {
-      let newGalleryUrls = [...formData.galleryUrls];
+      const newGalleryUrls = [...formData.galleryUrls];
       if (galleryFiles.length > 0) {
         for (const file of galleryFiles) {
-          const uploadFormData = new FormData();
-          uploadFormData.append('file', file);
-          const uploadRes = await fetch('/api/upload', {
-            method: 'POST',
-            body: uploadFormData,
-          });
-          const uploadData = await uploadRes.json();
-          if (uploadData.url) {
-            newGalleryUrls.push(uploadData.url);
-          }
+          newGalleryUrls.push(await uploadImage(file));
         }
       }
 
       const payload = {
-        ...formData,
+        name: formData.name,
         city: formData.city,
+        description: formData.description,
+        type: formData.type,
+        status: formData.status,
+        imageUrl: formData.imageUrl,
         galleryUrls: newGalleryUrls,
         address: formData.address || location?.address,
         lat: location?.lat,
         lng: location?.lng,
-        advancedDetails: {
-          scheduleType,
-          regularTimeSlots,
-          regularHolidays,
-          variableSchedule,
-          features: formData.features
-        }
+        amenities: formData.features,
+        // Hours typed as free text stay as they are until the schedule is edited.
+        ...((scheduleTouched || !initialData) && {
+          workingHours: JSON.stringify(
+            scheduleType === 'regular'
+              ? { type: 'regular', slots: regularTimeSlots }
+              : { type: 'variable', days: variableSchedule }
+          ),
+          holidays: JSON.stringify(regularHolidays),
+        }),
       };
 
-      const url = isAdmin && initialData ? `/api/admin/places/${initialData.id}` : '/api/places';
-      const res = await fetch(url, {
+      const url = initialData ? `/api/places/${initialData.id}` : '/api/places';
+      const res = await apiFetch(url, {
         method: initialData ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
 
       if (res.ok) {
-        addToast('پاتوق با موفقیت ذخیره شد', 'success');
+        showToast('پاتوق با موفقیت ذخیره شد', 'success');
         if (onSuccess) onSuccess();
       } else {
-        addToast('خطا در ذخیره پاتوق', 'error');
+        showToast(await errorMessage(res, 'خطا در ذخیره پاتوق'), 'error');
       }
     } catch (err) {
-      addToast('خطا در ارتباط با سرور', 'error');
+      showToast(err instanceof Error ? err.message : 'خطا در ارتباط با سرور', 'error');
     }
     setLoading(false);
   };
 
   const toggleHoliday = (dayVal: number) => {
     if (regularHolidays.includes(dayVal)) {
+      setScheduleTouched(true);
       setRegularHolidays(regularHolidays.filter(d => d !== dayVal));
     } else {
+      setScheduleTouched(true);
       setRegularHolidays([...regularHolidays, dayVal]);
     }
   };
 
   const addRegularTimeSlot = () => {
+    setScheduleTouched(true);
     setRegularTimeSlots([...regularTimeSlots, { openTime: '16:00', closeTime: '23:00' }]);
   };
 
   const removeRegularTimeSlot = (index: number) => {
+    setScheduleTouched(true);
     setRegularTimeSlots(regularTimeSlots.filter((_, i) => i !== index));
   };
 
   const updateRegularTimeSlot = (index: number, key: string, value: string) => {
     const newSlots = [...regularTimeSlots];
     newSlots[index] = { ...newSlots[index], [key]: value };
+    setScheduleTouched(true);
     setRegularTimeSlots(newSlots);
   };
 
   const addVariableTimeSlot = (dayIndex: number) => {
     const newSchedule = [...variableSchedule];
     newSchedule[dayIndex].timeSlots.push({ openTime: '16:00', closeTime: '23:00' });
+    setScheduleTouched(true);
     setVariableSchedule(newSchedule);
   };
 
   const removeVariableTimeSlot = (dayIndex: number, slotIndex: number) => {
     const newSchedule = [...variableSchedule];
     newSchedule[dayIndex].timeSlots.splice(slotIndex, 1);
+    setScheduleTouched(true);
     setVariableSchedule(newSchedule);
   };
 
   const updateVariableTimeSlot = (dayIndex: number, slotIndex: number, key: string, value: string) => {
     const newSchedule = [...variableSchedule];
     newSchedule[dayIndex].timeSlots[slotIndex] = { ...newSchedule[dayIndex].timeSlots[slotIndex], [key]: value };
+    setScheduleTouched(true);
     setVariableSchedule(newSchedule);
   };
 
   const updateVariableDay = (dayIndex: number, key: string, value: any) => {
     const newSchedule = [...variableSchedule];
     newSchedule[dayIndex] = { ...newSchedule[dayIndex], [key]: value };
+    setScheduleTouched(true);
     setVariableSchedule(newSchedule);
   };
 
@@ -230,12 +233,11 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6" dir="rtl">
-      <ToastContainer toasts={toasts} removeToast={removeToast} />
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           
         <div>
-          <label className="block text-sm text-gray-400 mb-1">شهر</label>
+          <label className="block text-sm text-gray-500 dark:text-gray-400 mb-1">شهر</label>
           <input 
             type="text" 
             className="w-full bg-gray-50 dark:bg-white/10 border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white" 
@@ -245,7 +247,7 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
           />
         </div>
 
-        <label className="block text-sm text-gray-400 mb-1">نام پاتوق</label>
+        <label className="block text-sm text-gray-500 dark:text-gray-400 mb-1">نام پاتوق</label>
           <input 
             type="text" 
             className="w-full bg-gray-50 dark:bg-white/10 border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white" 
@@ -255,7 +257,7 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
         </div>
 
         <div>
-          <label className="block text-sm text-gray-400 mb-1">آدرس متنی</label>
+          <label className="block text-sm text-gray-500 dark:text-gray-400 mb-1">آدرس متنی</label>
           <input 
             type="text" 
             className="w-full bg-gray-50 dark:bg-white/10 border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white" 
@@ -264,7 +266,7 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
           />
         </div>
         <div>
-          <label className="block text-sm text-gray-400 mb-1">لینک تصویر (کاور)</label>
+          <label className="block text-sm text-gray-500 dark:text-gray-400 mb-1">لینک تصویر (کاور)</label>
           <input 
             type="text" 
             className="w-full bg-gray-50 dark:bg-white/10 border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white" 
@@ -273,7 +275,7 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
           />
         </div>
         <div>
-          <label className="block text-sm text-gray-400 mb-1">نوع کسب‌وکار</label>
+          <label className="block text-sm text-gray-500 dark:text-gray-400 mb-1">نوع کسب‌وکار</label>
           <select 
             className="w-full bg-gray-50 dark:bg-white/10 border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white opacity-0 hover:opacity-100 focus:opacity-100 transition-opacity"
             value={formData.type || ''} 
@@ -287,7 +289,7 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
       </div>
 
       <div>
-        <label className="block text-sm text-gray-400 mb-1">گالری تصاویر</label>
+        <label className="block text-sm text-gray-500 dark:text-gray-400 mb-1">گالری تصاویر</label>
         <div className="space-y-4">
           <textarea
             rows={3}
@@ -300,15 +302,15 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
             }}
           />
           <div 
-            className="border-2 border-dashed border-gray-300 dark:border-white/20 rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 dark:bg-[#1f1f23] transition-colors"
+            className="border-2 border-dashed border-gray-300 dark:border-white/20 rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 dark:hover:bg-surface-2 transition-colors"
             onClick={() => galleryInputRef.current?.click()}
           >
             {galleryFiles.length > 0 ? (
-              <div className="text-sm text-teal-600 dark:text-[#d9ff00] font-medium">{galleryFiles.length} تصویر انتخاب شده</div>
+              <div className="text-sm text-teal-600 dark:text-accent font-medium">{galleryFiles.length} تصویر انتخاب شده</div>
             ) : (
               <>
-                <ImageIcon className="w-8 h-8 text-gray-400 mb-2" />
-                <span className="text-sm text-gray-400 leading-relaxed">برای انتخاب و آپلود مستقیم تصاویر گالری کلیک کنید</span>
+                <ImageIcon className="w-8 h-8 text-gray-500 dark:text-gray-400 mb-2" />
+                <span className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed">برای انتخاب و آپلود مستقیم تصاویر گالری کلیک کنید</span>
               </>
             )}
             <input 
@@ -328,7 +330,7 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
       </div>
       
       <div>
-        <label className="block text-sm text-gray-400 mb-1">پاتوق شما واسه چه حال و هوایی مناسبه؟</label>
+        <label className="block text-sm text-gray-500 dark:text-gray-400 mb-1">پاتوق شما واسه چه حال و هوایی مناسبه؟</label>
         <textarea 
           className="w-full bg-gray-50 dark:bg-white/10 border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white h-24"
           value={formData.description || ''}
@@ -337,8 +339,8 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
       </div>
 
       <div className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl bg-gray-50 dark:bg-white/5">
-        <label className="block text-sm text-gray-400 mb-4 flex items-center gap-2 font-bold">
-          <Store className="w-5 h-5 text-teal-600 dark:text-[#d9ff00]" />
+        <label className="block text-sm text-gray-500 dark:text-gray-400 mb-4 flex items-center gap-2 font-bold">
+          <Store className="w-5 h-5 text-teal-600 dark:text-accent" />
           امکانات و ویژگی‌ها
         </label>
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
@@ -352,14 +354,14 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
                 onClick={() => toggleFeature(feature.id)}
                 className={`flex flex-col items-center justify-center p-3 rounded-xl border transition-all ${
                   isSelected 
-                    ? 'bg-teal-600/10 border-teal-600/50 text-teal-600 dark:bg-[#d9ff00]/10 dark:border-[#d9ff00]/50 dark:text-[#d9ff00]' 
+                    ? 'bg-teal-600/10 border-teal-600/50 text-teal-600 dark:bg-accent/10 dark:border-accent/50 dark:text-accent' 
                     : 'bg-white/5 border-white/10 text-gray-500 hover:bg-white/10'
                 }`}
               >
                 <div className="relative mb-2">
                   <Icon className="w-6 h-6" />
                   {isSelected && (
-                    <div className="absolute -top-1 -right-1 bg-teal-600 dark:bg-[#d9ff00] text-white dark:text-black rounded-full p-0.5">
+                    <div className="absolute -top-1 -right-1 bg-teal-600 dark:bg-accent text-white dark:text-black rounded-full p-0.5">
                       <Check className="w-3 h-3" />
                     </div>
                   )}
@@ -374,21 +376,21 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
       <div className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl bg-gray-50 dark:bg-white/5">
         <div className="flex items-center justify-between mb-4">
           <label className="flex items-center gap-2 font-bold text-gray-900 dark:text-white">
-            <Clock className="w-5 h-5 text-teal-600 dark:text-[#d9ff00]" />
+            <Clock className="w-5 h-5 text-teal-600 dark:text-accent" />
             ساعات کاری
           </label>
           <div className="flex items-center bg-gray-200 dark:bg-white/10 rounded-lg p-1">
             <button
               type="button"
-              onClick={() => setScheduleType('regular')}
-              className={`px-3 py-1.5 rounded-md text-sm transition-colors ${scheduleType === 'regular' ? 'bg-white dark:bg-black/40 text-teal-600 dark:text-[#d9ff00] font-bold shadow-sm' : 'text-gray-600 dark:text-gray-400'}`}
+              onClick={() => { setScheduleTouched(true); setScheduleType('regular'); }}
+              className={`px-3 py-1.5 rounded-md text-sm transition-colors ${scheduleType === 'regular' ? 'bg-white dark:bg-black/40 text-teal-600 dark:text-accent font-bold shadow-sm' : 'text-gray-600 dark:text-gray-400'}`}
             >
               پیوسته
             </button>
             <button
               type="button"
-              onClick={() => setScheduleType('variable')}
-              className={`px-3 py-1.5 rounded-md text-sm transition-colors ${scheduleType === 'variable' ? 'bg-white dark:bg-black/40 text-teal-600 dark:text-[#d9ff00] font-bold shadow-sm' : 'text-gray-600 dark:text-gray-400'}`}
+              onClick={() => { setScheduleTouched(true); setScheduleType('variable'); }}
+              className={`px-3 py-1.5 rounded-md text-sm transition-colors ${scheduleType === 'variable' ? 'bg-white dark:bg-black/40 text-teal-600 dark:text-accent font-bold shadow-sm' : 'text-gray-600 dark:text-gray-400'}`}
             >
               متغیر (هفتگی)
             </button>
@@ -400,7 +402,7 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
             <div>
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm text-gray-600 dark:text-gray-400">بازه زمانی فعالیت</span>
-                <button type="button" onClick={addRegularTimeSlot} className="flex items-center gap-1 text-xs bg-teal-50 dark:bg-teal-900/30 text-teal-600 dark:text-[#d9ff00] px-2 py-1 rounded-lg">
+                <button type="button" onClick={addRegularTimeSlot} className="flex items-center gap-1 text-xs bg-teal-50 dark:bg-teal-900/30 text-teal-600 dark:text-accent px-2 py-1 rounded-lg">
                   <Plus className="w-3 h-3" />
                   افزودن بازه جدید
                 </button>
@@ -424,7 +426,7 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
                       />
                     </div>
                     {regularTimeSlots.length > 1 && (
-                      <button type="button" onClick={() => removeRegularTimeSlot(i)} className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/20 rounded-lg">
+                      <button aria-label="حذف" type="button" onClick={() => removeRegularTimeSlot(i)} className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/20 rounded-lg">
                         <Trash2 className="w-4 h-4" />
                       </button>
                     )}
@@ -469,7 +471,7 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
                     </label>
                   </div>
                   {!sch.isClosed && (
-                    <button type="button" onClick={() => addVariableTimeSlot(dayIndex)} className="text-xs text-teal-600 dark:text-[#d9ff00] hover:underline flex items-center gap-1">
+                    <button type="button" onClick={() => addVariableTimeSlot(dayIndex)} className="text-xs text-teal-600 dark:text-accent hover:underline flex items-center gap-1">
                       <Plus className="w-3 h-3" />
                       افزودن بازه
                     </button>
@@ -494,7 +496,7 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
                           className="flex-1 bg-gray-50 dark:bg-white/10 border border-gray-200 dark:border-white/10 rounded-lg p-2 text-gray-900 dark:text-white text-sm"
                         />
                         {sch.timeSlots.length > 1 && (
-                          <button type="button" onClick={() => removeVariableTimeSlot(dayIndex, slotIndex)} className="text-red-500 p-2">
+                          <button aria-label="حذف" type="button" onClick={() => removeVariableTimeSlot(dayIndex, slotIndex)} className="text-red-500 p-2">
                             <Trash2 className="w-4 h-4" />
                           </button>
                         )}
@@ -509,8 +511,8 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
       </div>
 
       <div>
-        <label className="block text-sm text-gray-400 mb-2 flex items-center gap-2 font-bold">
-          <MapPin className="w-5 h-5 text-teal-600 dark:text-[#d9ff00]" />
+        <label className="block text-sm text-gray-500 dark:text-gray-400 mb-2 flex items-center gap-2 font-bold">
+          <MapPin className="w-5 h-5 text-teal-600 dark:text-accent" />
           موقعیت مکانی دقیق روی نقشه
         </label>
         <div className="h-64 rounded-xl overflow-hidden border border-gray-200 dark:border-white/10 shadow-sm">
@@ -529,7 +531,7 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
       <button 
         type="submit" 
         disabled={loading}
-        className="w-full bg-teal-600 hover:bg-teal-700 text-white dark:bg-[#d9ff00] dark:text-gray-900 dark:hover:bg-[#c6eb00] py-3 rounded-xl font-bold disabled:opacity-50 transition-colors"
+        className="w-full bg-teal-600 hover:bg-teal-700 text-white dark:bg-accent dark:text-gray-900 dark:hover:bg-accent-hover py-3 rounded-xl font-bold disabled:opacity-50 transition-colors"
       >
         {loading ? 'در حال ذخیره...' : 'ذخیره پاتوق'}
       </button>

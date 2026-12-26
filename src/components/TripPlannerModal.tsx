@@ -1,10 +1,8 @@
+import { apiFetch, showToast } from '../lib/apiClient';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  Plane, Calendar, MapPin, Sparkles, X, Clock, Check, Share2, Bookmark, 
-  Compass, Heart, Sun, Sunset, Moon, ArrowRight, Store, Ticket, ChevronLeft,
-  Briefcase, Coffee, Music, Theater, Compass as CompassIcon, RefreshCw, Layers, Edit3, PlusCircle
-, Trash2} from 'lucide-react';
+import { Plane, Calendar, MapPin, Sparkles, X, Clock, Check, Share2, Bookmark, Compass, Heart, Sun, Sunset, Moon, Store, Ticket, ChevronLeft, Briefcase, Coffee, Music, Theater, Compass as CompassIcon, RefreshCw, Layers, Edit3, PlusCircle, Trash2 } from 'lucide-react';
+import { formatWorkingHours } from '../lib/schedule';
 import { Event, Place } from '../types';
 import JalaliCalendarPicker from './JalaliCalendarPicker';
 import { PriceWidget } from './PriceWidget';
@@ -22,6 +20,9 @@ interface TripPlannerModalProps {
 const toPersianDigits = (num: number | string): string => {
   return num.toString().replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[parseInt(d)]);
 };
+
+/** The local calendar day as YYYY-MM-DD. `toISOString` would give yesterday just after midnight in Iran. */
+const isoDay = (d: Date) => d.toLocaleDateString('en-CA');
 
 const POPULAR_CITIES = [
   'تهران', 'شیراز', 'اصفهان', 'مشهد', 'تبریز', 'کیش', 'رشت', 'یزد', 'کاشان'
@@ -117,9 +118,8 @@ export default function TripPlannerModal({
     const threeDaysLater = new Date();
     threeDaysLater.setDate(today.getDate() + 3);
 
-    const formatDate = (d: Date) => d.toISOString().split('T')[0];
-    setStartDate(formatDate(today));
-    setEndDate(formatDate(threeDaysLater));
+        setStartDate(isoDay(today));
+    setEndDate(isoDay(threeDaysLater));
 
     // Initialize interests from profile if available
     if (userProfile?.preferences) {
@@ -135,14 +135,6 @@ export default function TripPlannerModal({
       }
     }
   }, [userProfile]);
-
-  const handleQuickDate = (days: number) => {
-    const today = new Date();
-    const future = new Date();
-    future.setDate(today.getDate() + days);
-    setStartDate(today.toISOString().split('T')[0]);
-    setEndDate(future.toISOString().split('T')[0]);
-  };
 
   const toggleInterest = (tagId: string) => {
     setSelectedInterests(prev => 
@@ -163,7 +155,7 @@ export default function TripPlannerModal({
     }, 900);
 
     try {
-      const res = await fetch('/api/trip-planner', {
+      const res = await apiFetch('/api/trip-planner', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -171,8 +163,7 @@ export default function TripPlannerModal({
           startDate,
           endDate,
           preferences: selectedInterests,
-          tripStyle,
-          userId: userProfile?.id
+          tripStyle
         })
       });
 
@@ -185,12 +176,12 @@ export default function TripPlannerModal({
         setIsSaved(false);
         setViewMode('result');
       } else {
-        alert('خطا در دریافت برنامه سفر. لطفاً مجدداً تلاش کنید.');
+        showToast(data?.error || 'خطا در دریافت برنامه سفر. لطفاً مجدداً تلاش کنید.', 'error');
       }
     } catch (err) {
       console.error(err);
       clearInterval(stepInterval);
-      alert('خطا در ارتباط با سرور.');
+      showToast('خطا در ارتباط با سرور.', 'error');
     } finally {
       setIsLoading(false);
     }
@@ -211,9 +202,16 @@ export default function TripPlannerModal({
   };
 
   const handleShare = () => {
-    navigator.clipboard?.writeText(window.location.href);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2500);
+    // A plan lives only in this browser, so its text is shared rather than a link.
+    const slots = (day: any) => [['صبح', day.morning], ['عصر', day.afternoon], ['شب', day.evening]]
+      .map(([label, slot]) => (slot?.title ? `${label}: ${slot.title}` : '')).filter(Boolean).join('\n');
+    const text = [tripPackage.title, tripPackage.summary, ...(tripPackage.days || []).map((d: any) => `${d.dateLabel}\n${slots(d)}`)].join('\n\n');
+    navigator.clipboard.writeText(text)
+      .then(() => {
+        setCopiedLink(true);
+        setTimeout(() => setCopiedLink(false), 2500);
+      })
+      .catch(() => showToast('کپی انجام نشد.', 'error'));
   };
 
   const resetForm = () => {
@@ -229,18 +227,18 @@ export default function TripPlannerModal({
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="relative w-full max-w-4xl bg-white dark:bg-[#18181b] border border-gray-200 dark:border-white/10 rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col"
+          className="relative w-full max-w-4xl bg-white dark:bg-surface border border-gray-200 dark:border-white/10 rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col"
         >
           {/* Top Header */}
-          <div className="p-5 sm:p-6 bg-gradient-to-r from-teal-700 via-teal-600 to-emerald-700 dark:from-[#18181b] dark:via-[#222226] dark:to-[#18181b] border-b border-white/10 text-white flex items-center justify-between shrink-0">
+          <div className="p-5 sm:p-6 bg-gradient-to-r from-teal-700 via-teal-600 to-teal-700 dark:from-surface dark:via-[#222226] dark:to-surface border-b border-white/10 text-white flex items-center justify-between shrink-0">
             <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-white/10 dark:bg-[#d9ff00]/20 flex items-center justify-center text-white dark:text-[#d9ff00] backdrop-blur-sm border border-white/20">
+              <div className="w-12 h-12 rounded-2xl bg-white/10 dark:bg-accent/20 flex items-center justify-center text-white dark:text-accent backdrop-blur-sm border border-white/20">
                 <Plane className="w-6 h-6" />
               </div>
               <div>
                 <h2 className="text-xl sm:text-2xl font-bold flex items-center gap-2">
                   برنامه‌ریزی و پکیج سفر
-                  <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-white/20 dark:bg-[#d9ff00]/20 text-white dark:text-[#d9ff00] border border-white/20">
+                  <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-white/20 dark:bg-accent/20 text-white dark:text-accent border border-white/20">
                     هوش مصنوعی
                   </span>
                 </h2>
@@ -254,15 +252,15 @@ export default function TripPlannerModal({
               {savedPackages.length > 0 && (
                 <button
                   onClick={() => { setViewMode('list'); setTripPackage(null); }}
-                  className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 dark:bg-white/5 dark:hover:bg-white/10 text-white text-xs font-bold transition-colors flex items-center gap-2"
+                  className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 dark:hover:bg-white/5 dark:hover:bg-white/10 text-white text-xs font-bold transition-colors flex items-center gap-2"
                 >
                   <Bookmark className="w-4 h-4" />
                   سفرهای من ({toPersianDigits(savedPackages.length)})
                 </button>
               )}
-              <button
+              <button aria-label="بستن"
                 onClick={onClose}
-                className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 dark:bg-white/5 dark:hover:bg-white/10 flex items-center justify-center text-white transition-colors"
+                className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 dark:hover:bg-white/5 dark:hover:bg-white/10 flex items-center justify-center text-white transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -275,8 +273,8 @@ export default function TripPlannerModal({
             {isLoading ? (
               <div className="py-16 flex flex-col items-center justify-center text-center space-y-6">
                 <div className="relative w-20 h-20 flex items-center justify-center">
-                  <div className="absolute inset-0 rounded-full border-4 border-teal-600/20 dark:border-[#d9ff00]/20 border-t-teal-600 dark:border-t-[#d9ff00] animate-spin"></div>
-                  <Sparkles className="w-8 h-8 text-teal-600 dark:text-[#d9ff00] animate-pulse" />
+                  <div className="absolute inset-0 rounded-full border-4 border-teal-600/20 dark:border-accent/20 border-t-teal-600 dark:border-t-accent animate-spin"></div>
+                  <Sparkles className="w-8 h-8 text-teal-600 dark:text-accent animate-pulse" />
                 </div>
 
                 <div className="space-y-2 max-w-sm mx-auto">
@@ -284,13 +282,13 @@ export default function TripPlannerModal({
                     در حال چیدن پکیج سفر در {customCity || city}...
                   </h3>
                   <div className="text-sm text-gray-500 dark:text-gray-400 space-y-1">
-                    <p className={loadingStep >= 1 ? 'text-teal-600 dark:text-[#d9ff00] font-medium' : ''}>
+                    <p className={loadingStep >= 1 ? 'text-teal-600 dark:text-accent font-medium' : ''}>
                       ✓ بررسی رویدادها و همایش‌های فعال شهر
                     </p>
-                    <p className={loadingStep >= 2 ? 'text-teal-600 dark:text-[#d9ff00] font-medium' : ''}>
+                    <p className={loadingStep >= 2 ? 'text-teal-600 dark:text-accent font-medium' : ''}>
                       ✓ یافتن بهترین پاتوق‌ها و کافه‌های متناسب با علایق
                     </p>
-                    <p className={loadingStep >= 3 ? 'text-teal-600 dark:text-[#d9ff00] font-medium' : ''}>
+                    <p className={loadingStep >= 3 ? 'text-teal-600 dark:text-accent font-medium' : ''}>
                       ✓ تنظیم برنامه زمان‌بندی روزانه با هوش مصنوعی
                     </p>
                   </div>
@@ -300,7 +298,7 @@ export default function TripPlannerModal({
               /* Generated Package Result View */
               <div className="space-y-6 animate-in fade-in duration-300">
                 {/* Edit / New Trip Action Banner */}
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 bg-gradient-to-r from-teal-50 to-emerald-50 dark:from-teal-950/30 dark:to-emerald-950/30 border border-teal-200 dark:border-teal-500/30 rounded-2xl text-xs">
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 bg-gradient-to-r from-teal-50 to-teal-100 dark:from-teal-950/30 dark:to-teal-900/30 border border-teal-200 dark:border-teal-500/30 rounded-2xl text-xs">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                     <p className="text-gray-800 dark:text-gray-200 font-medium">
@@ -309,7 +307,7 @@ export default function TripPlannerModal({
                   </div>
                   <button
                     onClick={() => { setTripPackage(null); setViewMode('form'); }}
-                    className="w-full sm:w-auto px-4 py-2 rounded-xl bg-teal-600 dark:bg-[#d9ff00] text-white dark:text-black font-bold flex items-center justify-center gap-1.5 hover:opacity-90 transition-all shadow-sm shrink-0"
+                    className="w-full sm:w-auto px-4 py-2 rounded-xl bg-teal-600 dark:bg-accent text-white dark:text-black font-bold flex items-center justify-center gap-1.5 hover:opacity-90 transition-all shadow-sm shrink-0"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     ویرایش پارامترها و سفر جدید
@@ -317,11 +315,11 @@ export default function TripPlannerModal({
                 </div>
 
                 {/* Package Banner Header */}
-                <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-teal-500/10 via-emerald-500/10 to-indigo-500/10 dark:from-[#d9ff00]/10 dark:via-teal-500/10 dark:to-indigo-500/10 border border-teal-500/20 dark:border-[#d9ff00]/20 p-5 sm:p-6">
+                <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-teal-500/10 via-teal-700/10 to-indigo-500/10 dark:from-accent/10 dark:via-teal-500/10 dark:to-indigo-500/10 border border-teal-500/20 dark:border-accent/20 p-5 sm:p-6">
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                     <div>
                       <div className="flex items-center gap-2 mb-2">
-                        <span className="bg-teal-600 dark:bg-[#d9ff00] text-white dark:text-black font-bold text-xs px-3 py-1 rounded-full flex items-center gap-1">
+                        <span className="bg-teal-600 dark:bg-accent text-white dark:text-black font-bold text-xs px-3 py-1 rounded-full flex items-center gap-1">
                           <MapPin className="w-3.5 h-3.5" /> {tripPackage.city}
                         </span>
                         <span className="bg-gray-200 dark:bg-white/10 text-gray-700 dark:text-gray-300 text-xs px-3 py-1 rounded-full">
@@ -345,7 +343,7 @@ export default function TripPlannerModal({
                         className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all shadow-sm ${
                           isSaved
                             ? 'bg-emerald-600 text-white'
-                            : 'bg-teal-600 dark:bg-[#d9ff00] text-white dark:text-black hover:opacity-90'
+                            : 'bg-teal-600 dark:bg-accent text-white dark:text-black hover:opacity-90'
                         }`}
                       >
                         <Bookmark className="w-4 h-4" />
@@ -379,12 +377,12 @@ export default function TripPlannerModal({
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h4 className="font-bold text-gray-800 dark:text-gray-200 text-lg flex items-center gap-2">
-                      <Calendar className="w-5 h-5 text-teal-600 dark:text-[#d9ff00]" />
+                      <Calendar className="w-5 h-5 text-teal-600 dark:text-accent" />
                       برنامه روزانه سفر
                     </h4>
                     <button
                       onClick={resetForm}
-                      className="text-xs text-teal-600 dark:text-[#d9ff00] hover:underline flex items-center gap-1 font-medium whitespace-nowrap"
+                      className="text-xs text-teal-600 dark:text-accent hover:underline flex items-center gap-1 font-medium whitespace-nowrap"
                     >
                       <RefreshCw className="w-3.5 h-3.5" /> برنامه‌ریزی مجدد
                     </button>
@@ -405,7 +403,7 @@ export default function TripPlannerModal({
                             onClick={() => setActiveDayTab(isActive ? -1 : idx)}
                             className={`flex items-center justify-between w-full px-5 py-4 rounded-2xl text-sm font-bold transition-all ${
                               isActive
-                                ? 'bg-teal-600 dark:bg-[#d9ff00] text-white dark:text-black shadow-md'
+                                ? 'bg-teal-600 dark:bg-accent text-white dark:text-black shadow-md'
                                 : 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-white/10 border border-transparent dark:border-white/5'
                             }`}
                           >
@@ -475,7 +473,7 @@ export default function TripPlannerModal({
                 {tripPackage.events && tripPackage.events.length > 0 && (
                   <div className="space-y-3 pt-4 border-t border-gray-200 dark:border-white/10">
                     <h4 className="font-bold text-gray-800 dark:text-gray-200 text-base flex items-center gap-2">
-                      <Ticket className="w-5 h-5 text-teal-600 dark:text-[#d9ff00]" />
+                      <Ticket className="w-5 h-5 text-teal-600 dark:text-accent" />
                       رویدادهای پیشنهادی در این پکیج ({toPersianDigits(tripPackage.events.length)})
                     </h4>
 
@@ -484,25 +482,25 @@ export default function TripPlannerModal({
                         <div
                           key={evt.id}
                           onClick={() => onSelectEvent && onSelectEvent(evt)}
-                          className="bg-white dark:bg-[#18181b] border border-gray-200 dark:border-white/10 hover:border-teal-500 dark:hover:border-[#d9ff00] p-3.5 rounded-2xl cursor-pointer transition-all flex items-center gap-3 group shadow-sm"
+                          className="bg-white dark:bg-surface border border-gray-200 dark:border-white/10 hover:border-teal-500 dark:hover:border-accent p-3.5 rounded-2xl cursor-pointer transition-all flex items-center gap-3 group shadow-sm"
                         >
                           {evt.imageUrl ? (
                             <img src={evt.imageUrl} alt={evt.title} className="w-16 h-16 rounded-xl object-cover shrink-0" />
                           ) : (
-                            <div className="w-16 h-16 rounded-xl bg-teal-50 dark:bg-white/5 flex items-center justify-center text-teal-600 dark:text-[#d9ff00] shrink-0">
+                            <div className="w-16 h-16 rounded-xl bg-teal-50 dark:bg-white/5 flex items-center justify-center text-teal-600 dark:text-accent shrink-0">
                               <Ticket className="w-7 h-7" />
                             </div>
                           )}
                           <div className="flex-1 min-w-0">
-                            <h5 className="font-bold text-gray-900 dark:text-gray-100 text-sm truncate group-hover:text-teal-600 dark:group-hover:text-[#d9ff00] transition-colors">
+                            <h5 className="font-bold text-gray-900 dark:text-gray-100 text-sm truncate group-hover:text-teal-600 dark:group-hover:text-accent transition-colors">
                               {evt.title}
                             </h5>
                             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 truncate">
                               {(evt as any).address || evt.location?.address || 'مکان نامشخص'}
                             </p>
-                            <PriceWidget cost={evt.cost} className="mt-1 text-teal-600 dark:text-[#d9ff00] bg-teal-50 dark:bg-[#d9ff00]/10 px-2 py-1 rounded-md" />
+                            <PriceWidget cost={evt.cost} className="mt-1 text-teal-600 dark:text-accent bg-teal-50 dark:bg-accent/10 px-2 py-1 rounded-md" />
                           </div>
-                          <ChevronLeft className="w-5 h-5 text-gray-400 group-hover:translate-x-1 transition-transform" />
+                          <ChevronLeft className="w-5 h-5 text-gray-500 dark:text-gray-400 group-hover:translate-x-1 transition-transform" />
                         </div>
                       ))}
                     </div>
@@ -522,7 +520,7 @@ export default function TripPlannerModal({
                         <div
                           key={plc.id}
                           onClick={() => onSelectPlace && onSelectPlace(plc)}
-                          className="bg-white dark:bg-[#18181b] border border-gray-200 dark:border-white/10 hover:border-indigo-500 p-3.5 rounded-2xl cursor-pointer transition-all flex items-center gap-3 group shadow-sm"
+                          className="bg-white dark:bg-surface border border-gray-200 dark:border-white/10 hover:border-indigo-500 p-3.5 rounded-2xl cursor-pointer transition-all flex items-center gap-3 group shadow-sm"
                         >
                           {plc.imageUrl ? (
                             <img src={plc.imageUrl} alt={plc.name} className="w-16 h-16 rounded-xl object-cover shrink-0" />
@@ -536,13 +534,13 @@ export default function TripPlannerModal({
                               {plc.name}
                             </h5>
                             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 truncate">
-                              {(plc as any).address || plc.location?.address || 'مکان مشخص نشده'}
+                              {plc.address || 'مکان مشخص نشده'}
                             </p>
                             <span className="inline-block mt-1 text-[11px] font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/30 px-2 py-0.5 rounded-md">
-                              ساعت کاری: {plc.workingHours || '۱۰:۰۰ تا ۲۳:۰۰'}
+                              ساعت کاری: {formatWorkingHours(plc.workingHours, plc.holidays) || 'نامشخص'}
                             </span>
                           </div>
-                          <ChevronLeft className="w-5 h-5 text-gray-400 group-hover:translate-x-1 transition-transform" />
+                          <ChevronLeft className="w-5 h-5 text-gray-500 dark:text-gray-400 group-hover:translate-x-1 transition-transform" />
                         </div>
                       ))}
                     </div>
@@ -554,7 +552,7 @@ export default function TripPlannerModal({
                   <button
                     type="button"
                     onClick={() => { setTripPackage(null); setViewMode('form'); }}
-                    className="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-gradient-to-r from-teal-600 via-emerald-600 to-teal-700 dark:from-[#d9ff00] dark:via-lime-400 dark:to-[#d9ff00] text-white dark:text-black font-black text-sm flex items-center justify-center gap-2 shadow-lg hover:opacity-90 transition-all cursor-pointer"
+                    className="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-gradient-to-r from-teal-600 via-teal-700 to-teal-700 dark:from-accent dark:via-lime-400 dark:to-accent text-white dark:text-black font-black text-sm flex items-center justify-center gap-2 shadow-lg hover:opacity-90 transition-all cursor-pointer"
                   >
                     <PlusCircle className="w-5 h-5" />
                     ویرایش پارامترها و ایجاد سفر جدید
@@ -586,9 +584,9 @@ export default function TripPlannerModal({
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {savedPackages.map(pkg => (
-                      <div key={pkg.id} className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl flex flex-col gap-3 bg-gray-50 dark:bg-white/5 cursor-pointer hover:border-teal-500 dark:hover:border-[#d9ff00] transition-colors" onClick={() => { setTripPackage(pkg); setViewMode('result'); setIsSaved(true); }}>
+                      <div key={pkg.id} className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl flex flex-col gap-3 bg-gray-50 dark:bg-white/5 cursor-pointer hover:border-teal-500 dark:hover:border-accent transition-colors" onClick={() => { setTripPackage(pkg); setViewMode('result'); setIsSaved(true); }}>
                         <div className="flex items-center gap-2 font-bold text-gray-900 dark:text-gray-100">
-                          <MapPin className="w-4 h-4 text-teal-600 dark:text-[#d9ff00]" />
+                          <MapPin className="w-4 h-4 text-teal-600 dark:text-accent" />
                           {pkg.city}
                         </div>
                         <div className="text-xs text-gray-500 flex items-center gap-2">
@@ -597,7 +595,7 @@ export default function TripPlannerModal({
                         <div className="text-xs text-gray-600 dark:text-gray-400">
                           {toPersianDigits(pkg.days?.length || 3)} روز
                         </div>
-                        <button
+                        <button aria-label="حذف"
                           onClick={(e) => {
                             e.stopPropagation();
                             setSavedPackages(prev => prev.filter(p => p.id !== pkg.id));
@@ -617,7 +615,7 @@ export default function TripPlannerModal({
                 {/* Destination City Selection */}
                 <div className="space-y-3">
                   <label className="block text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-                    <MapPin className="w-4 h-4 text-teal-600 dark:text-[#d9ff00]" />
+                    <MapPin className="w-4 h-4 text-teal-600 dark:text-accent" />
                     شهر مقصد سفر
                   </label>
 
@@ -629,7 +627,7 @@ export default function TripPlannerModal({
                         onClick={() => { setCity(c); setCustomCity(''); }}
                         className={`px-4 py-2 rounded-xl text-sm font-medium transition-all ${
                           city === c && !customCity
-                            ? 'bg-teal-600 dark:bg-[#d9ff00] text-white dark:text-black font-bold shadow-sm'
+                            ? 'bg-teal-600 dark:bg-accent text-white dark:text-black font-bold shadow-sm'
                             : 'bg-gray-100 dark:bg-white/5 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10'
                         }`}
                       >
@@ -643,14 +641,14 @@ export default function TripPlannerModal({
                     placeholder="یا نام شهر دیگری را وارد کنید..."
                     value={customCity}
                     onChange={(e) => setCustomCity(e.target.value)}
-                    className="w-full bg-gray-50 dark:bg-[#222226] border border-gray-200 dark:border-white/10 rounded-xl px-4 py-2.5 text-sm text-gray-900 dark:text-gray-100 outline-none focus:border-teal-600 dark:focus:border-[#d9ff00]"
+                    className="w-full bg-gray-50 dark:bg-[#222226] border border-gray-200 dark:border-white/10 rounded-xl px-4 py-2.5 text-sm text-gray-900 dark:text-gray-100 outline-none focus:border-teal-600 dark:focus:border-accent"
                   />
                 </div>
 
                 {/* Date Selection with Jalali Calendar Table */}
                 <div className="space-y-3">
                   <label className="block text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-                    <Calendar className="w-4 h-4 text-teal-600 dark:text-[#d9ff00]" />
+                    <Calendar className="w-4 h-4 text-teal-600 dark:text-accent" />
                     تاریخ سفر (جدول تقویم شمسی)
                   </label>
 
@@ -681,7 +679,7 @@ export default function TripPlannerModal({
                           onClick={() => toggleInterest(tag.id)}
                           className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all border ${
                             isSelected
-                              ? 'bg-teal-600/10 dark:bg-[#d9ff00]/10 border-teal-600 dark:border-[#d9ff00] text-teal-700 dark:text-[#d9ff00]'
+                              ? 'bg-teal-600/10 dark:bg-accent/10 border-teal-600 dark:border-accent text-teal-700 dark:text-accent'
                               : 'bg-gray-50 dark:bg-white/5 border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10'
                           }`}
                         >
@@ -724,7 +722,7 @@ export default function TripPlannerModal({
                   <button
                     type="button"
                     onClick={handleGenerate}
-                    className="w-full bg-gradient-to-r from-teal-600 via-emerald-600 to-teal-700 dark:from-[#d9ff00] dark:via-lime-400 dark:to-[#d9ff00] text-white dark:text-black py-4 rounded-2xl font-black text-base flex items-center justify-center gap-3 shadow-lg hover:opacity-95 transition-all"
+                    className="w-full bg-gradient-to-r from-teal-600 via-teal-700 to-teal-700 dark:from-accent dark:via-lime-400 dark:to-accent text-white dark:text-black py-4 rounded-2xl font-black text-base flex items-center justify-center gap-3 shadow-lg hover:opacity-95 transition-all"
                   >
                     <Sparkles className="w-5 h-5" />
                     چیدن پکیج هوشمند سفر در {customCity || city}
@@ -787,7 +785,7 @@ function ItineraryBlockCard({
       {matchedEvent && (
         <button
           onClick={() => onSelectEvent && onSelectEvent(matchedEvent)}
-          className="w-full mt-2 bg-teal-600/10 dark:bg-[#d9ff00]/10 border border-teal-600/30 dark:border-[#d9ff00]/30 hover:bg-teal-600/20 dark:hover:bg-[#d9ff00]/20 p-2 rounded-xl text-xs font-bold text-teal-700 dark:text-[#d9ff00] flex items-center justify-between transition-colors"
+          className="w-full mt-2 bg-teal-600/10 dark:bg-accent/10 border border-teal-600/30 dark:border-accent/30 hover:bg-teal-600/20 dark:hover:bg-accent/20 p-2 rounded-xl text-xs font-bold text-teal-700 dark:text-accent flex items-center justify-between transition-colors"
         >
           <span className="truncate flex items-center gap-1">
             <Ticket className="w-3.5 h-3.5 shrink-0" />
