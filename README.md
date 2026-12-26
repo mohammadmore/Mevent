@@ -1,8 +1,8 @@
 # Mevent
 
-Persian (RTL) event discovery: events, places, vibes, itineraries, communities, tickets and an AI assistant.
+Persian (RTL) event discovery: events, places, vibes, itineraries, communities, tickets, a search guide and a trip planner.
 
-**Stack:** React 19, Vite, Tailwind 4 · Express, Drizzle, PostgreSQL · Firebase Auth · Gemini
+**Stack:** React 19, Vite, Tailwind 4 · Express, Drizzle, PostgreSQL · Firebase Auth
 
 ## Run it
 

@@ -141,7 +141,7 @@ export const preferencesInput = z.object({ preferences: tags });
 export const roleInput = z.object({ role: z.enum(['USER', 'ORGANIZER', 'ADMIN']) });
 export const interactionInput = z.object({ eventId: id, type: z.enum(['SAVE', 'RSVP', 'VIEW', 'SHARE']) });
 export const ticketInput = z.object({ eventId: id, plusOne: z.boolean().default(false) });
-export const chatInput = z.object({ message: text(1000).min(1) });
+export const finderInput = z.object({ message: text(1000).min(1) });
 export const crawlInput = z.object({ url: z.string().max(2000).optional() });
 
 export const SETTING_KEYS = ['event_categories', 'event_bg_icons', 'event_basic_fields', 'event_advanced_fields'] as const;

@@ -92,7 +92,7 @@ export function DiscoverScreen(props: DiscoverScreenProps) {
             <Plane className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="font-bold text-base">برنامه‌ریزی هوشمند سفر</h3>
+            <h3 className="font-bold text-base">برنامه‌ریزی سفر</h3>
             <p className="text-xs text-white/90 dark:text-gray-300 mt-0.5">شهر، تاریخ و علایقت رو بگو؛ پکیج رویدادها و پاتوق‌ها رو یکجا تحویل بگیر!</p>
           </div>
         </div>

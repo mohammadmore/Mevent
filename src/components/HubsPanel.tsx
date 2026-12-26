@@ -114,7 +114,7 @@ export const HubsPanel = ({ events, onNavigateToEvent }: { events: Event[]; onNa
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="w-full bg-gray-100 dark:bg-surface-2 border border-gray-300 dark:border-white/20 rounded-xl px-4 py-3 text-sm outline-none focus:border-teal-600 dark:focus:border-accent focus:ring-2 focus:ring-teal-600 dark:focus:ring-accent/30 transition-all"
-              placeholder="مثلا: علاقه‌مندان به هوش مصنوعی"
+              placeholder="مثلا: علاقه‌مندان به عکاسی"
             />
           </div>
           <div>

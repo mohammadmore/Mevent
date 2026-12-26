@@ -4,7 +4,6 @@ export const metrics = {
   totalRequests: 0,
   successfulRequests: 0,
   failedRequests: 0,
-  aiRequestsCount: 0,
   totalLatencyMs: 0,
   startTime: Date.now(),
 };

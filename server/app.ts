@@ -11,7 +11,7 @@ import { authenticate, verifyFirebaseToken, type TokenVerifier } from './middlew
 import { metricsMiddleware } from './middleware/metrics.ts';
 import { createRateLimiter } from './middleware/rateLimit.ts';
 import { adminRouter } from './routes/admin.ts';
-import { assistantRouter } from './routes/assistant.ts';
+import { planningRouter } from './routes/planning.ts';
 import { catalogRouter } from './routes/catalog.ts';
 import { eventsRouter } from './routes/events.ts';
 import { authSyncRouter, usersRouter } from './routes/users.ts';
@@ -69,7 +69,7 @@ export function createApp({ verifyToken = verifyFirebaseToken }: AppOptions = {}
   api.use(express.json({ limit: '2mb' }));
   api.use(authSyncRouter(verifyToken));
   api.use(authenticate(verifyToken));
-  api.use(uploadsRouter, usersRouter, eventsRouter, catalogRouter, assistantRouter, adminRouter);
+  api.use(uploadsRouter, usersRouter, eventsRouter, catalogRouter, planningRouter, adminRouter);
   api.use((_req, _res, next) => next(new HttpError(404, 'مسیر یافت نشد.')));
 
   app.use('/api', api);

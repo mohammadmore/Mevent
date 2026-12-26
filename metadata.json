@@ -1,10 +1,8 @@
 {
   "name": "Mevent",
-  "description": "A smart personalized event discovery assistant with AI-driven recommendations based on time, location, and user micro-habits.",
+  "description": "A personalized event discovery app with recommendations based on time, location, and user interests.",
   "requestFramePermissions": [
     "geolocation"
   ],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "majorCapabilities": []
 }

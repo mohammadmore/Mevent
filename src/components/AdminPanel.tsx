@@ -1,6 +1,6 @@
 import { apiFetch, errorMessage, showToast } from '../lib/apiClient';
 import { useState, useEffect, useRef } from 'react';
-import { Shield, Users, Calendar, Activity, DollarSign, Edit, X, Settings, MapPin, Film, Wind, Cpu, Database, RefreshCw, Trash2, Play, Zap, Server } from 'lucide-react';
+import { Shield, Users, Calendar, Activity, DollarSign, Edit, X, Settings, MapPin, Film, Wind, Cpu, Database, RefreshCw, Trash2, Play, Server } from 'lucide-react';
 import EventForm from './EventForm';
 import PlaceForm from './PlaceForm';
 import ChainForm from './ChainForm';
@@ -475,23 +475,22 @@ export default function AdminPanel() {
               <div className="bg-white/90 dark:bg-surface border border-gray-200 dark:border-white/10 p-5 rounded-2xl shadow-sm space-y-3">
                 <div className="flex items-center justify-between text-sm text-gray-500 font-bold">
                   <span className="flex items-center gap-2">
-                    <Zap className="w-4 h-4 text-amber-500" />
-                    وضعیت مدارشکن هوش مصنوعی (Circuit Breaker)
-                  </span>
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
-                    metricsData?.circuitBreaker?.state === 'CLOSED' ? 'bg-emerald-500/10 text-emerald-500' : 'bg-rose-500/10 text-rose-500'
-                  }`}>
-                    {metricsData?.circuitBreaker?.state || 'CLOSED'}
+                    <Activity className="w-4 h-4 text-amber-500" />
+                    درخواست‌ها
                   </span>
                 </div>
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-gray-500 dark:text-gray-400">تعداد خطاها:</span>
-                    <span className="font-mono font-bold text-gray-800 dark:text-gray-200">{pNum(metricsData?.circuitBreaker?.failures || 0)}</span>
+                    <span className="text-gray-500 dark:text-gray-400">کل درخواست‌ها:</span>
+                    <span className="font-mono font-bold text-gray-800 dark:text-gray-200">{pNum(metricsData?.metrics?.totalRequests || 0)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-gray-500 dark:text-gray-400">درخواست‌های AI:</span>
-                    <span className="font-mono font-bold text-amber-500">{pNum(metricsData?.metrics?.aiRequestsCount || 0)}</span>
+                    <span className="text-gray-500 dark:text-gray-400">ناموفق:</span>
+                    <span className="font-mono font-bold text-rose-500">{pNum(metricsData?.metrics?.failedRequests || 0)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500 dark:text-gray-400">میانگین پاسخ (میلی‌ثانیه):</span>
+                    <span className="font-mono font-bold text-amber-500">{pNum(metricsData?.metrics?.averageLatencyMs || 0)}</span>
                   </div>
                 </div>
               </div>

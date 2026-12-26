@@ -340,11 +340,22 @@ describe('uploads', () => {
   });
 });
 
-describe('assistant without an AI key', () => {
-  it('needs an account and falls back to stored events', async () => {
-    await newEvent({ title: 'کنسرت' });
-    expect((await call('post', '/chat', undefined, { message: 'سلام' })).status).toBe(401);
-    expect((await call('post', '/chat', 'alice', { message: 'سلام' })).body.reply).toContain('کنسرت');
+describe('finder and trip planner', () => {
+  it('needs an account and searches stored events and places', async () => {
+    await newEvent({ title: 'کنسرت سنتور', city: 'شیراز', cost: 200_000 });
+    await newEvent({ title: 'شب موسیقی', city: 'شيراز', cost: 0 });
+    await newEvent({ title: 'کنسرت پاپ', city: 'تهران', cost: 0 });
+    await db.insert(places).values({ name: 'کافه باغ', city: 'شیراز' });
+    const ask = async (message: string) => (await call('post', '/finder', 'alice', { message })).body.data;
+    const titles = (r: { events: { title: string }[] }) => r.events.map((e) => e.title);
+
+    expect((await call('post', '/finder', undefined, { message: 'سلام' })).status).toBe(401);
+    expect(titles(await ask('سلام'))).toHaveLength(3);
+    expect(titles(await ask('کنسرت رایگان در شیراز؟'))).toEqual(['شب موسیقی']);
+    expect((await ask('کافه در شیراز')).places.map((p: { name: string }) => p.name)).toEqual(['کافه باغ']);
+    const none = await ask('والیبال');
+    expect([none.events, none.places]).toEqual([[], []]);
+    expect(none.reply).toContain('ثبت نشده');
   });
 
   it('plans trips with places of the requested city only', async () => {

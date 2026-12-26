@@ -27,10 +27,6 @@ export const config = {
   autoMigrate: process.env.AUTO_MIGRATE !== 'false',
   /** `mock` marks paid tickets as PAID without charging. Anything else refuses paid orders. */
   paymentMode: process.env.PAYMENT_MODE === 'mock' ? 'mock' : 'disabled',
-  geminiApiKey: process.env.GEMINI_API_KEY,
-  geminiModels: process.env.GEMINI_MODELS
-    ? list(process.env.GEMINI_MODELS)
-    : ['gemini-3.6-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
   crawlerAllowedHosts: process.env.CRAWLER_ALLOWED_HOSTS
     ? list(process.env.CRAWLER_ALLOWED_HOSTS).map((h) => h.toLowerCase())
     : ['calendar.iranfair.com', 'iranfair.com', 'evand.com', 'tiwall.com'],

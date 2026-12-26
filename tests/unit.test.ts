@@ -3,8 +3,7 @@ import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../server/config.ts';
 import { cache } from '../server/lib/cache.ts';
-import { CircuitBreaker } from '../server/lib/circuitBreaker.ts';
-import { assertCrawlable, extractText, parseCrawledEvents } from '../server/lib/crawler.ts';
+import { assertCrawlable, extractEvents, findDate } from '../server/lib/crawler.ts';
 import { imageExtension } from '../server/lib/uploads.ts';
 import { createRateLimiter } from '../server/middleware/rateLimit.ts';
 import { ticketPrices } from '../src/db/tickets.ts';
@@ -27,27 +26,6 @@ describe('rate limiter', () => {
   });
 });
 
-describe('circuit breaker', () => {
-  it('opens after repeated failures and closes after a success', async () => {
-    vi.useFakeTimers();
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const breaker = new CircuitBreaker(2, 1000);
-    const fail = vi.fn(async () => { throw new Error('down'); });
-    const fallback = async () => 'fallback';
-
-    await breaker.execute(fail, fallback);
-    await breaker.execute(async () => 'ok', fallback); // resets the count
-    await breaker.execute(fail, fallback);
-    expect(breaker.getStats().state).toBe('CLOSED');
-    await breaker.execute(fail, fallback);
-    expect(breaker.getStats().state).toBe('OPEN');
-    expect(await breaker.execute(async () => 'ok', fallback)).toBe('fallback');
-    vi.advanceTimersByTime(1001);
-    expect(await breaker.execute(async () => 'ok', fallback)).toBe('ok');
-    expect(breaker.getStats().state).toBe('CLOSED');
-  });
-});
-
 describe('cache', () => {
   it('counts what it evicts', () => {
     cache.set('a', 1, 1000);
@@ -66,17 +44,35 @@ describe('crawler', () => {
     }
   });
 
-  it('drops unusable model output', () => {
-    const json = JSON.stringify({ events: [{ title: 'a', startTime: 'soon', cost: 'free', role: 'x' }, { title: '' }, 5] });
-    expect(parseCrawledEvents(json)).toEqual([
-      { title: 'a', description: null, startTime: null, address: null, lat: null, lng: null, cost: 0, capacity: 100 },
-    ]);
-    expect(parseCrawledEvents('not json')).toEqual([]);
-    expect(parseCrawledEvents('null')).toEqual([]);
+  const now = new Date('2026-12-26T12:00:00Z');
+  const base = new URL('https://evand.com/list');
+
+  it('reads schema.org events, converts rials and skips past or broken ones', () => {
+    const page = (json: string) => `<script type="application/ld+json">${json}</script>`;
+    const html = page('{broken') + page(JSON.stringify({ '@graph': [
+      { '@type': 'MusicEvent', name: 'کنسرت &amp; آواز', startDate: '2027-01-02T20:00:00+03:30', url: 'https://evand.com/e/1',
+        location: { name: 'تالار وحدت', geo: { latitude: '35.7', longitude: 51.4 } }, offers: [{ price: '3500000', priceCurrency: 'IRR' }] },
+      { '@type': 'Event', name: 'قدیمی', startDate: '2020-01-01' },
+      { '@type': 'Event', name: '', startDate: '2027-01-01' },
+      { '@type': 'Event', name: 'بد', url: 'javascript:alert(1)' },
+    ] }));
+    const events = extractEvents(html, base, now);
+    expect(events.map((e) => e.title)).toEqual(['کنسرت & آواز', 'بد']);
+    expect(events[0]).toMatchObject({ cost: 350_000, lat: 35.7, address: 'تالار وحدت', ticketUrl: 'https://evand.com/e/1' });
+    expect(events[1].ticketUrl).toBeNull();
   });
 
-  it('extracts text without scripts', () => {
-    expect(extractText('<body><script>x()</script><p>سلام   دنیا</p></body>')).toBe('سلام دنیا');
+  it('falls back to rows that have a name and a date', () => {
+    const html = `<ul><li>منو</li></ul><table><tr><th>عنوان</th><th>تاریخ</th></tr>
+      <tr><td><a href="/x">نمایشگاه کتاب</a></td><td>تهران</td><td>۱۲ تا ۱۵ دی ۱۴۰۵</td></tr>
+      <tr><td>نمایشگاه گل</td><td>1405/10/20</td></tr></table>`;
+    const events = extractEvents(html, base, now);
+    expect(events.map((e) => [e.title, e.startTime?.toISOString(), e.ticketUrl])).toEqual([
+      ['نمایشگاه کتاب', '2027-01-01T20:30:00.000Z', 'https://evand.com/x'],
+      ['نمایشگاه گل', '2027-01-09T20:30:00.000Z', null],
+    ]);
+    expect(extractEvents('<p>بدون رویداد</p>', base, now)).toEqual([]);
+    expect(findDate('1405/13/40')).toBeNull();
   });
 });
 

@@ -2,7 +2,6 @@ import { Router } from 'express';
 import { asc, count, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../../src/db/index.ts';
 import { chains, events, flows, places, settings, tickets, users, vibes } from '../../src/db/schema.ts';
-import { aiCircuitBreaker } from '../lib/ai.ts';
 import { cache } from '../lib/cache.ts';
 import { assertCrawlable, crawl, DEFAULT_CRAWL_URL } from '../lib/crawler.ts';
 import { HttpError, route } from '../lib/errors.ts';
@@ -30,11 +29,9 @@ adminRouter.get('/health/metrics', (_req, res) => {
       totalRequests: metrics.totalRequests,
       successfulRequests: metrics.successfulRequests,
       failedRequests: metrics.failedRequests,
-      aiRequestsCount: metrics.aiRequestsCount,
       averageLatencyMs: metrics.totalRequests ? Math.round(metrics.totalLatencyMs / metrics.totalRequests) : 0,
     },
     cache: { activeKeys: cache.size, hits, misses, hitRateRatio: hits + misses ? (hits / (hits + misses)).toFixed(2) : 0 },
-    circuitBreaker: aiCircuitBreaker.getStats(),
     memoryUsage: { rssMb: mb(mem.rss), heapTotalMb: mb(mem.heapTotal), heapUsedMb: mb(mem.heapUsed) },
   });
 });
@@ -106,12 +103,16 @@ adminRouter.put('/admin/users/:id/role', route(async (req, res) => {
   res.json({ success: true, message: 'نقش کاربر با موفقیت تغییر کرد.' });
 }));
 
+const crawlMessage = ({ found, created }: Awaited<ReturnType<typeof crawl>>) => (found
+  ? `${found} رویداد در صفحه پیدا شد و ${created.length} مورد جدید ثبت شد.`
+  : 'در این صفحه رویداد قابل خواندنی پیدا نشد.');
+
 adminRouter.post('/jobs/crawler', crawlLimiter, route(async (req, res) => {
   const url = assertCrawlable(crawlInput.parse(req.body).url || DEFAULT_CRAWL_URL);
   const organizerId = currentUser(req).id;
   const job = startJob('CRAWLER', async (j) => {
-    const created = await crawl(url, organizerId, (percent) => { j.progress = percent; });
-    return { message: `تعداد ${created.length} رویداد جدید استخراج و ثبت شد.`, eventsCount: created.length };
+    const result = await crawl(url, organizerId, (percent) => { j.progress = percent; });
+    return { message: crawlMessage(result), eventsCount: result.created.length };
   });
   res.status(202).json({ message: 'فرآیند خزشگر در پس‌زمینه شروع شد.', jobId: job.id, statusUrl: `/api/jobs/${job.id}` });
 }));
@@ -123,6 +124,6 @@ adminRouter.get('/jobs/:id', (req, res) => {
 
 adminRouter.post('/crawler/run', crawlLimiter, route(async (req, res) => {
   const url = assertCrawlable(crawlInput.parse(req.body).url || DEFAULT_CRAWL_URL);
-  const created = await crawl(url, currentUser(req).id);
-  res.json({ message: `استخراج با موفقیت انجام شد. ${created.length} رویداد جدید افزوده شد.`, data: created });
+  const result = await crawl(url, currentUser(req).id);
+  res.json({ message: crawlMessage(result), data: result.created });
 }));

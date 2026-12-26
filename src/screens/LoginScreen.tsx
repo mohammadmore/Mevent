@@ -10,7 +10,7 @@ export function LoginScreen() {
       </div>
       <div>
         <h1 className="text-3xl font-bold text-olive dark:text-gray-100 mb-2">Mevent</h1>
-        <p className="text-gray-600 dark:text-gray-400 leading-relaxed">کشف هوشمند رویدادها و ارتباط با افراد</p>
+        <p className="text-gray-600 dark:text-gray-400 leading-relaxed">کشف رویدادها و ارتباط با افراد</p>
       </div>
       <button
         onClick={login}

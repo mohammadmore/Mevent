@@ -1,10 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Bell, MapPin, MessageCircle, Moon, Plane, Search, Sun, X } from 'lucide-react';
 import type { Chain, Event, Flow, Place, User, Vibe } from './types';
-import AiAssistant from './components/AiAssistant';
 import { ChainDetail } from './components/ChainDetail';
 import DockMenu from './components/DockMenu';
 import { EventDetail } from './components/EventDetail';
+import { EventFinder } from './components/EventFinder';
 import { FlowDetail } from './components/FlowDetail';
 import { HubsPanel } from './components/HubsPanel';
 import Onboarding from './components/Onboarding';
@@ -123,7 +123,7 @@ function Main({ userId, profile, setProfile, reloadProfile, isDark, toggleTheme 
   const [isLocating, setIsLocating] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [showAssistant, setShowAssistant] = useState(false);
+  const [showFinder, setShowFinder] = useState(false);
   const [showTripPlanner, setShowTripPlanner] = useState(false);
   const [paymentEvent, setPaymentEvent] = useState<Event | null>(null);
 
@@ -178,7 +178,7 @@ function Main({ userId, profile, setProfile, reloadProfile, isDark, toggleTheme 
   }, []);
 
   const goTo = (tab: string) => {
-    setShowAssistant(false);
+    setShowFinder(false);
     setSelectedEvent(null);
     setActiveTab(tab);
     if (tab === 'saved') mine.refresh();
@@ -337,14 +337,14 @@ function Main({ userId, profile, setProfile, reloadProfile, isDark, toggleTheme 
         </Suspense>
       </main>
 
-      {!showAssistant && (
-        <button aria-label="دستیار هوشمند" onClick={() => setShowAssistant(true)} className="absolute bottom-28 left-4 bg-teal-600 dark:bg-accent text-white dark:text-black p-3 rounded-full shadow-lg hover:scale-105 transition-transform z-30">
+      {!showFinder && (
+        <button aria-label="راهنمای رویدادها" onClick={() => setShowFinder(true)} className="absolute bottom-28 left-4 bg-teal-600 dark:bg-accent text-white dark:text-black p-3 rounded-full shadow-lg hover:scale-105 transition-transform z-30">
           <MessageCircle className="w-6 h-6" />
         </button>
       )}
-      {showAssistant && (
+      {showFinder && (
         <div className="absolute inset-0 z-[60] bg-white dark:bg-surface flex flex-col">
-          <AiAssistant onClose={() => setShowAssistant(false)} />
+          <EventFinder onClose={() => setShowFinder(false)} onOpenEvent={openEvent} onOpenPlace={setSelectedPlace} />
         </div>
       )}
 

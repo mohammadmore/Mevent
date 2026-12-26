@@ -238,9 +238,6 @@ export default function TripPlannerModal({
               <div>
                 <h2 className="text-xl sm:text-2xl font-bold flex items-center gap-2">
                   برنامه‌ریزی و پکیج سفر
-                  <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-white/20 dark:bg-accent/20 text-white dark:text-accent border border-white/20">
-                    هوش مصنوعی
-                  </span>
                 </h2>
                 <p className="text-xs sm:text-sm text-teal-100 dark:text-gray-400 mt-0.5">
                   پکیج پیشنهادی رویدادها و پاتوق‌های برتر بر اساس شهر، تاریخ و علایق شما
@@ -289,7 +286,7 @@ export default function TripPlannerModal({
                       ✓ یافتن بهترین پاتوق‌ها و کافه‌های متناسب با علایق
                     </p>
                     <p className={loadingStep >= 3 ? 'text-teal-600 dark:text-accent font-medium' : ''}>
-                      ✓ تنظیم برنامه زمان‌بندی روزانه با هوش مصنوعی
+                      ✓ تنظیم برنامه روزانه بر اساس ساعت کاری
                     </p>
                   </div>
                 </div>
@@ -725,7 +722,7 @@ export default function TripPlannerModal({
                     className="w-full bg-gradient-to-r from-teal-600 via-teal-700 to-teal-700 dark:from-accent dark:via-lime-400 dark:to-accent text-white dark:text-black py-4 rounded-2xl font-black text-base flex items-center justify-center gap-3 shadow-lg hover:opacity-95 transition-all"
                   >
                     <Sparkles className="w-5 h-5" />
-                    چیدن پکیج هوشمند سفر در {customCity || city}
+                    چیدن پکیج سفر در {customCity || city}
                   </button>
                 </div>
               </div>
