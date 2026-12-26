@@ -4,6 +4,7 @@ import express, { type Express } from 'express';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import firebaseConfig from '../firebase-applet-config.json' with { type: 'json' };
+import { pool } from '../src/db/index.ts';
 import { config } from './config.ts';
 import { errorHandler, HttpError } from './lib/errors.ts';
 import { serveUploads, uploadsRouter } from './lib/uploads.ts';
@@ -12,6 +13,7 @@ import { metricsMiddleware } from './middleware/metrics.ts';
 import { createRateLimiter } from './middleware/rateLimit.ts';
 import { adminRouter } from './routes/admin.ts';
 import { planningRouter } from './routes/planning.ts';
+import { accountRouter, localAuthRouter } from './routes/auth.ts';
 import { catalogRouter } from './routes/catalog.ts';
 import { eventsRouter } from './routes/events.ts';
 import { authSyncRouter, usersRouter } from './routes/users.ts';
@@ -62,14 +64,19 @@ export function createApp({ verifyToken = verifyFirebaseToken }: AppOptions = {}
 
   const api = express.Router();
   api.use(metricsMiddleware);
-  api.get('/health', (_req, res) => {
-    res.json({ status: 'ok' });
+  api.get('/health', async (_req, res) => {
+    try {
+      await pool.query('SELECT 1');
+      res.json({ status: 'ok' });
+    } catch {
+      res.status(503).json({ status: 'database unavailable' });
+    }
   });
   api.use(createRateLimiter(300));
   api.use(express.json({ limit: '2mb' }));
-  api.use(authSyncRouter(verifyToken));
+  api.use(localAuthRouter, authSyncRouter(verifyToken));
   api.use(authenticate(verifyToken));
-  api.use(uploadsRouter, usersRouter, eventsRouter, catalogRouter, planningRouter, adminRouter);
+  api.use(accountRouter, uploadsRouter, usersRouter, eventsRouter, catalogRouter, planningRouter, adminRouter);
   api.use((_req, _res, next) => next(new HttpError(404, 'مسیر یافت نشد.')));
 
   app.use('/api', api);

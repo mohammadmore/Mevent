@@ -2,6 +2,8 @@ import path from 'path';
 import express from 'express';
 import { createApp } from './server/app.ts';
 import { config } from './server/config.ts';
+import { scheduleCleanup } from './server/lib/maintenance.ts';
+import { pool } from './src/db/index.ts';
 import { runMigrations } from './src/db/migrate.ts';
 
 async function start() {
@@ -33,9 +35,21 @@ async function start() {
     app.use(vite.middlewares);
   }
 
-  app.listen(config.port, '0.0.0.0', () => {
+  const server = app.listen(config.port, '0.0.0.0', () => {
     console.log(`Server running on http://localhost:${config.port}`);
   });
+  scheduleCleanup();
+
+  // The host sends SIGTERM before it replaces the server. Requests in progress may finish.
+  const stop = () => {
+    server.close(() => {
+      void pool.end().finally(() => process.exit(0));
+    });
+    server.closeIdleConnections();
+    setTimeout(() => process.exit(1), 9_000).unref();
+  };
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
 }
 
 start().catch((err) => {

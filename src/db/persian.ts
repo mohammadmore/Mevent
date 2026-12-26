@@ -15,6 +15,6 @@ export function normalizePersianText(str: string | null | undefined): string {
 }
 
 /** SQL counterpart of `normalizePersianText(column).includes(needle)`. */
-export const containsNormalized = (column: AnyPgColumn, normalizedNeedle: string): SQL => sql`
+export const containsNormalized = (column: AnyPgColumn | SQL, normalizedNeedle: string): SQL => sql`
   POSITION(${normalizedNeedle}::text IN
     translate(lower(coalesce(${column}::text, '')), 'يكأإآئ', 'یکااای')) > 0`;

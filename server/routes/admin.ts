@@ -1,16 +1,20 @@
 import { Router } from 'express';
-import { asc, count, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, or, sql } from 'drizzle-orm';
 import { db } from '../../src/db/index.ts';
-import { chains, events, flows, places, settings, tickets, users, vibes } from '../../src/db/schema.ts';
+import { auditLog, chains, credentials, events, sessions, flows, places, settings, tickets, users, vibes } from '../../src/db/schema.ts';
+import { existingAccount, renewRecoveryCode } from '../../src/db/accounts.ts';
+import { containsNormalized, normalizePersianText } from '../../src/db/persian.ts';
+import { audit } from '../lib/audit.ts';
 import { cache } from '../lib/cache.ts';
+import { readSettings } from '../lib/settings.ts';
 import { assertCrawlable, crawl, DEFAULT_CRAWL_URL } from '../lib/crawler.ts';
 import { HttpError, route } from '../lib/errors.ts';
 import { getJob, startJob } from '../lib/jobs.ts';
-import { crawlInput, idParam, roleInput, settingInput } from '../lib/validation.ts';
+import { blockInput, crawlInput, idParam, pageQuery, roleInput, settingInput } from '../lib/validation.ts';
 import { currentUser, requireRole } from '../middleware/auth.ts';
 import { metrics } from '../middleware/metrics.ts';
 import { createRateLimiter } from '../middleware/rateLimit.ts';
-import { readSettings } from './catalog.ts';
+
 
 export const adminRouter = Router();
 // The guard is on the whole prefix, so a new admin route cannot be left open by mistake.
@@ -47,13 +51,19 @@ adminRouter.delete('/admin/cache', (_req, res) => {
 adminRouter.get('/admin/stats', route(async (_req, res) => {
   let data = cache.get('admin_stats');
   if (!data) {
-    const [[u], [e], [t]] = await Promise.all([
-      db.select({ total: count() }).from(users),
+    const [[u], [e], [t], revenue] = await Promise.all([
+      db.select({ total: count() }).from(users).where(existingAccount()),
       db.select({ total: count() }).from(events),
-      db.select({ total: count(), revenue: sql<number>`coalesce(sum(${tickets.amount}), 0)`.mapWith(Number) })
-        .from(tickets).where(eq(tickets.paymentStatus, 'PAID')),
+      db.select({ total: count() }).from(tickets).where(eq(tickets.paymentStatus, 'PAID')),
+      // Amounts in different currencies cannot be added up.
+      db.select({ currency: sql<string>`coalesce(${events.currency}, 'IRT')`.as('currency'), revenue: sql<number>`sum(${tickets.amount})`.mapWith(Number) })
+        .from(tickets).innerJoin(events, eq(tickets.eventId, events.id)).where(eq(tickets.paymentStatus, 'PAID')).groupBy(sql`1`),
     ]);
-    data = { totalUsers: u.total, totalEvents: e.total, totalTickets: t.total, totalRevenue: t.revenue };
+    data = {
+      totalUsers: u.total, totalEvents: e.total, totalTickets: t.total,
+      totalRevenue: revenue.find((r) => r.currency === 'IRT')?.revenue ?? 0,
+      foreignRevenue: revenue.filter((r) => r.currency !== 'IRT' && r.revenue > 0),
+    };
     cache.set('admin_stats', data, 10_000);
   }
   res.json({ data });
@@ -66,6 +76,7 @@ adminRouter.put('/admin/settings', route(async (req, res) => {
   const { key, value } = settingInput.parse(req.body);
   await db.insert(settings).values({ key, value })
     .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
+  await audit(req, 'settings.update', key, key === 'signup_methods' || key === 'require_approval' ? value : undefined);
   res.json({ success: true, message: 'تنظیمات با موفقیت به روز شد.' });
 }));
 
@@ -83,15 +94,64 @@ adminRouter.get('/admin/flows', route(async (_req, res) => {
   res.json(await db.select().from(flows).orderBy(asc(flows.id)));
 }));
 
-adminRouter.get('/admin/events', route(async (_req, res) => {
-  const rows = await db.select({ event: events, organizerName: users.name }).from(events)
-    .leftJoin(users, eq(events.organizerId, users.id)).orderBy(desc(events.createdAt)).limit(100);
-  res.json({ data: rows.map((r) => ({ ...r.event, organizerName: r.organizerName })) });
+const PAGE_SIZE = 50;
+
+adminRouter.get('/admin/events', route(async (req, res) => {
+  const { q, page } = pageQuery.parse(req.query);
+  const where = q ? or(containsNormalized(events.title, normalizePersianText(q)), containsNormalized(users.name, normalizePersianText(q))) : undefined;
+  const [rows, [{ total }]] = await Promise.all([
+    db.select({ event: events, organizerName: users.name }).from(events)
+      .leftJoin(users, eq(events.organizerId, users.id)).where(where)
+      .orderBy(desc(events.id)).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE),
+    db.select({ total: count() }).from(events).leftJoin(users, eq(events.organizerId, users.id)).where(where),
+  ]);
+  res.json({ data: rows.map((r) => ({ ...r.event, organizerName: r.organizerName })), total, pageSize: PAGE_SIZE });
 }));
 
-adminRouter.get('/admin/users', route(async (_req, res) => {
-  res.json({ data: await db.select().from(users).orderBy(desc(users.createdAt)).limit(100) });
+adminRouter.get('/admin/users', route(async (req, res) => {
+  const { q, page } = pageQuery.parse(req.query);
+  const text = normalizePersianText(q);
+  // A number typed as 0912… is stored as +98912….
+  const phone = text.replace(/^0(?=9)/, '');
+  const where = and(existingAccount(), q
+    ? or(...[users.name, users.email, credentials.identifier].map((c) => containsNormalized(c, text)), containsNormalized(users.phone, phone))
+    : undefined);
+  const [rows, [{ total }]] = await Promise.all([
+    db.select({ user: users, method: credentials.method, identifier: credentials.identifier }).from(users)
+      .leftJoin(credentials, eq(credentials.userId, users.id)).where(where)
+      .orderBy(desc(users.id)).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE),
+    db.select({ total: count() }).from(users).leftJoin(credentials, eq(credentials.userId, users.id)).where(where),
+  ]);
+  res.json({ data: rows.map((r) => ({ ...r.user, signIn: r.method ? { method: r.method, identifier: r.identifier } : null })), total, pageSize: PAGE_SIZE });
 }));
+
+adminRouter.put('/admin/users/:id/block', route(async (req, res) => {
+  const id = idParam(req);
+  const { blocked } = blockInput.parse(req.body);
+  if (id === currentUser(req).id) throw new HttpError(400, 'نمی‌توانید حساب خودتان را مسدود کنید.');
+  const [updated] = await db.update(users).set({ blockedAt: blocked ? new Date() : null }).where(eq(users.id, id)).returning({ id: users.id });
+  if (!updated) throw new HttpError(404, 'کاربر یافت نشد.');
+  if (blocked) await db.delete(sessions).where(eq(sessions.userId, id));
+  await audit(req, blocked ? 'user.block' : 'user.unblock', id);
+  cache.invalidate('leaderboard');
+  res.json({ success: true });
+}));
+
+// There is no e-mail or SMS service to send this with: the admin passes it on.
+adminRouter.post('/admin/users/:id/recovery-code', route(async (req, res) => {
+  const id = idParam(req);
+  const recoveryCode = await renewRecoveryCode(id);
+  if (!recoveryCode) throw new HttpError(409, 'این کاربر با گوگل وارد می‌شود و رمز عبور ندارد.');
+  await audit(req, 'user.recovery-code', id);
+  res.json({ data: { recoveryCode } });
+}));
+
+adminRouter.get('/admin/audit', route(async (_req, res) => {
+  const rows = await db.select({ log: auditLog, actorName: users.name }).from(auditLog)
+    .leftJoin(users, eq(auditLog.actorId, users.id)).orderBy(desc(auditLog.id)).limit(100);
+  res.json({ data: rows.map((r) => ({ ...r.log, actorName: r.actorName })) });
+}));
+
 adminRouter.put('/admin/users/:id/role', route(async (req, res) => {
   const id = idParam(req);
   const { role } = roleInput.parse(req.body);
@@ -100,6 +160,7 @@ adminRouter.put('/admin/users/:id/role', route(async (req, res) => {
   }
   const [updated] = await db.update(users).set({ role }).where(eq(users.id, id)).returning({ id: users.id });
   if (!updated) throw new HttpError(404, 'کاربر یافت نشد.');
+  await audit(req, 'user.role', id, { role });
   res.json({ success: true, message: 'نقش کاربر با موفقیت تغییر کرد.' });
 }));
 

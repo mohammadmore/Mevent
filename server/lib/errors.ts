@@ -23,8 +23,10 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
     return res.status(err.status).json({ error: err.message });
   }
   if (err instanceof ZodError) {
+    // Our own messages are Persian; zod's defaults are not meant for users.
+    const ours = err.issues.map((i) => i.message).find((m) => /[\u0600-\u06ff]/.test(m));
     return res.status(400).json({
-      error: 'اطلاعات ارسالی نامعتبر است.',
+      error: ours ?? 'اطلاعات ارسالی نامعتبر است.',
       details: err.issues.map((i) => ({ field: i.path.join('.'), message: i.message })),
     });
   }
@@ -34,6 +36,9 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
       error: tooLarge ? 'حجم فایل بیش از حد مجاز است (حداکثر ۸ مگابایت).' : 'فایل ارسالی نامعتبر است.',
     });
   }
+  const dbCode = err?.cause?.code ?? err?.code;
+  if (dbCode === '23503') return res.status(409).json({ error: 'این مورد به چیزی وابسته است که وجود ندارد یا هنوز در حال استفاده است.' });
+  if (dbCode === '23505') return res.status(409).json({ error: 'این مورد پیش‌تر ثبت شده است.' });
   // body-parser errors (malformed JSON, payload too large, ...)
   if (typeof err?.status === 'number' && err.status >= 400 && err.status < 500) {
     return res.status(err.status).json({ error: 'درخواست نامعتبر است.' });

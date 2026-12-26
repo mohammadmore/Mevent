@@ -4,9 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../server/config.ts';
 import { cache } from '../server/lib/cache.ts';
 import { assertCrawlable, extractEvents, findDate } from '../server/lib/crawler.ts';
-import { imageExtension } from '../server/lib/uploads.ts';
 import { createRateLimiter } from '../server/middleware/rateLimit.ts';
-import { ticketPrices } from '../src/db/tickets.ts';
+import { normalizeIdentifier } from '../src/lib/identifiers.ts';
+import { cancelHours, ticketPrices } from '../src/db/tickets.ts';
 
 afterEach(() => vi.useRealTimers());
 
@@ -76,10 +76,18 @@ describe('crawler', () => {
   });
 });
 
-it('detects images by content', () => {
-  expect(imageExtension(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg">'))).toBeNull();
-  expect(imageExtension(Buffer.from('GIF89a......'))).toBe('.gif');
-  expect(imageExtension(Buffer.from('RIFF0000WEBP'))).toBe('.webp');
+it('stores one form of each identifier, however it was typed', () => {
+  for (const typed of ['09123456789', '۰۹۱۲۳۴۵۶۷۸۹', '+98 912 345 6789', '0098-912-3456789', '9123456789']) {
+    expect(normalizeIdentifier(typed)).toBe('+989123456789');
+  }
+  expect(normalizeIdentifier(' A@B.Co ')).toBe('a@b.co');
+  expect(normalizeIdentifier('Ali_12')).toBe('ali_12');
+  for (const bad of ['a@b', 'a b@c.d', '0211234567', 'علی', '12', '']) expect(normalizeIdentifier(bad)).toBeNull();
+});
+
+it('reads the deadline for returning a ticket from the event', () => {
+  const policy = (option: string) => cancelHours({ cancellationPolicy: { hasFeature: true, option } });
+  expect([cancelHours(null), policy('غیرقابل لغو'), policy('لغو تا ۴۸ ساعت قبل'), policy('لغو تا ۲۴ ساعت قبل')]).toEqual([0, null, 48, 24]);
 });
 
 it('discounts the second ticket by 10%', () => {

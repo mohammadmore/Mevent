@@ -1,9 +1,11 @@
 import { relations } from 'drizzle-orm';
-import { primaryKey, integer, pgTable, serial, text, timestamp, doublePrecision, jsonb, index, uniqueIndex } from 'drizzle-orm/pg-core';
+import { primaryKey, integer, pgTable, serial, text, timestamp, doublePrecision, jsonb, index, uniqueIndex, customType } from 'drizzle-orm/pg-core';
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
-  uid: text('uid').notNull().unique(), // Firebase Auth UID
+  uid: text('uid').notNull().unique(), // Firebase UID, or "local:<uuid>" for an account made here
   name: text('name').notNull(),
   city: text('city').notNull().default('تهران'),
   email: text('email'),
@@ -20,8 +22,36 @@ export const users = pgTable('users', {
   coverImage: text('cover_image'),
   bio: text('bio'),
   organizerType: text('organizer_type').default('INDIVIDUAL'),
-  createdAt: timestamp('created_at').defaultNow(),
+  /** Set when an admin blocked the account. */
+  blockedAt: timestamp('blocked_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 });
+
+/**
+ * Sign-in details of accounts that were made here instead of with Google.
+ * Kept apart from `users`, whose rows are sent to the client.
+ */
+export const credentials = pgTable('credentials', {
+  userId: integer('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  method: text('method').notNull(), // email | phone | username
+  /** Normalised. The three kinds cannot collide: only an e-mail has '@' and only a phone starts with '+'. */
+  identifier: text('identifier').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  recoveryHash: text('recovery_hash').notNull(),
+  failedAttempts: integer('failed_attempts').default(0).notNull(),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+});
+
+export const sessions = pgTable('sessions', {
+  /** SHA-256 of the token, so the table alone is not enough to sign in. */
+  tokenHash: text('token_hash').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+}, (t) => [
+  index('idx_sessions_user').on(t.userId),
+]);
 
 export const hubs = pgTable('hubs', {
   id: serial('id').primaryKey(),
@@ -32,7 +62,7 @@ export const hubs = pgTable('hubs', {
   type: text('type').notNull(),
   imageUrl: text('image_url'),
   followersCount: integer('followers_count').default(0).notNull(),
-  createdAt: timestamp('created_at').defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 });
 
 export const events = pgTable('events', {
@@ -42,8 +72,8 @@ export const events = pgTable('events', {
   title: text('title').notNull(),
   city: text('city').notNull().default('تهران'),
   description: text('description'),
-  startTime: timestamp('start_time'),
-  endTime: timestamp('end_time'),
+  startTime: timestamp('start_time', { withTimezone: true }),
+  endTime: timestamp('end_time', { withTimezone: true }),
   address: text('address'),
   lat: doublePrecision('lat'),
   lng: doublePrecision('lng'),
@@ -67,7 +97,7 @@ export const events = pgTable('events', {
   imageUrl: text('image_url'),
   ticketUrl: text('ticket_url'),
   bgIcon: text('bg_icon').default('Ticket'),
-  createdAt: timestamp('created_at').defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 }, (t) => [
   index('idx_events_start_status').on(t.startTime, t.status),
   index('idx_events_lat_lng').on(t.lat, t.lng),
@@ -80,8 +110,9 @@ export const interactions = pgTable('interactions', {
   eventId: integer('event_id').references(() => events.id).notNull(),
   type: text('type').notNull(),
   metadata: jsonb('metadata'),
-  createdAt: timestamp('created_at').defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 }, (t) => [
+  uniqueIndex('uq_interactions').on(t.userId, t.eventId, t.type),
   index('idx_interactions_user_type').on(t.userId, t.type),
   index('idx_interactions_event_type').on(t.eventId, t.type),
 ]);
@@ -90,10 +121,12 @@ export const tickets = pgTable('tickets', {
   id: serial('id').primaryKey(),
   userId: integer('user_id').references(() => users.id).notNull(),
   eventId: integer('event_id').references(() => events.id).notNull(),
+  /** PENDING, PAID, CANCELLED (nothing to return), REFUND_PENDING or REFUNDED. Only PAID is valid at the door. */
   paymentStatus: text('payment_status').default('PENDING').notNull(),
-  paymentId: text('payment_id'),
+  paymentId: text('payment_id').unique(),
   amount: integer('amount').notNull(),
-  createdAt: timestamp('created_at').defaultNow(),
+  checkedInAt: timestamp('checked_in_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 }, (t) => [
   index('idx_tickets_event_id').on(t.eventId),
   index('idx_tickets_user_id').on(t.userId),
@@ -107,7 +140,7 @@ export const pointAwards = pgTable('point_awards', {
   eventId: integer('event_id').references(() => events.id, { onDelete: 'set null' }),
   reason: text('reason').notNull(),
   points: integer('points').notNull(),
-  createdAt: timestamp('created_at').defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 }, (t) => [
   uniqueIndex('uq_point_awards').on(t.userId, t.eventId, t.reason),
 ]);
@@ -115,7 +148,7 @@ export const pointAwards = pgTable('point_awards', {
 export const hubFollows = pgTable('hub_follows', {
   userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
   hubId: integer('hub_id').references(() => hubs.id, { onDelete: 'cascade' }).notNull(),
-  createdAt: timestamp('created_at').defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 }, (t) => [
   primaryKey({ columns: [t.userId, t.hubId] }),
 ]);
@@ -174,7 +207,7 @@ export const settings = pgTable('settings', {
   id: serial('id').primaryKey(),
   key: text('key').notNull().unique(),
   value: jsonb('value').notNull(),
-  updatedAt: timestamp('updated_at').defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });
 
 
@@ -193,7 +226,8 @@ export const places = pgTable('places', {
   imageUrl: text('image_url'),
   galleryUrls: jsonb('gallery_urls').default([]),
   status: text('status').default('PUBLISHED').notNull(),
-  createdAt: timestamp('created_at').defaultNow(),
+  createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 });
 
 export const chains = pgTable('chains', {
@@ -205,7 +239,7 @@ export const chains = pgTable('chains', {
   organizerId: integer('organizer_id').references(() => users.id).notNull(),
   tags: jsonb('tags').default([]),
   status: text('status').default('PUBLISHED').notNull(),
-  createdAt: timestamp('created_at').defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 });
 
 export const flows = pgTable('flows', {
@@ -214,11 +248,12 @@ export const flows = pgTable('flows', {
   city: text('city').notNull().default('تهران'),
   description: text('description'),
   coverImage: text('cover_image'),
-  activeFrom: timestamp('active_from'),
-  activeTo: timestamp('active_to'),
+  activeFrom: timestamp('active_from', { withTimezone: true }),
+  activeTo: timestamp('active_to', { withTimezone: true }),
   tags: jsonb('tags').default([]).notNull(),
   status: text('status').default('PUBLISHED').notNull(),
-  createdAt: timestamp('created_at').defaultNow(),
+  createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 });
 
 export const movies = pgTable('movies', {
@@ -231,15 +266,15 @@ export const movies = pgTable('movies', {
   durationMinutes: integer('duration_minutes'),
   tags: jsonb('tags').default([]),
   status: text('status').default('PUBLISHED').notNull(),
-  createdAt: timestamp('created_at').defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 });
 
 export const showtimes = pgTable('showtimes', {
   id: serial('id').primaryKey(),
   movieId: integer('movie_id').references(() => movies.id).notNull(),
   placeId: integer('place_id').references(() => places.id).notNull(),
-  startTime: timestamp('start_time').notNull(),
-  endTime: timestamp('end_time'),
+  startTime: timestamp('start_time', { withTimezone: true }).notNull(),
+  endTime: timestamp('end_time', { withTimezone: true }),
   price: integer('price').default(0).notNull(),
   capacity: integer('capacity'),
   ticketsSold: integer('tickets_sold').default(0),
@@ -258,5 +293,47 @@ export const vibes = pgTable('vibes', {
   imageUrls: jsonb('image_urls').default([]),
   tags: jsonb('tags').default([]),
   status: text('status').default('PUBLISHED').notNull(),
-  createdAt: timestamp('created_at').defaultNow(),
+  createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+});
+
+/** Messages about events a user has joined, shown in the app. */
+export const notifications = pgTable('notifications', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  eventId: integer('event_id').references(() => events.id, { onDelete: 'set null' }),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  readAt: timestamp('read_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  index('idx_notifications_user').on(t.userId, t.createdAt),
+]);
+
+/** Uploaded images. They are small after processing, and the server's disk does not survive a restart. */
+export const uploads = pgTable('uploads', {
+  name: text('name').primaryKey(),
+  contentType: text('content_type').notNull(),
+  data: bytea('data').notNull(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const savedTrips = pgTable('saved_trips', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  data: jsonb('data').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  index('idx_saved_trips_user').on(t.userId),
+]);
+
+/** What admins changed, and when. */
+export const auditLog = pgTable('audit_log', {
+  id: serial('id').primaryKey(),
+  actorId: integer('actor_id').references(() => users.id, { onDelete: 'set null' }),
+  action: text('action').notNull(),
+  target: text('target'),
+  details: jsonb('details'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });

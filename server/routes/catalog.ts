@@ -1,13 +1,17 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import { db } from '../../src/db/index.ts';
-import { presentEvents, setChainEvents, upcoming } from '../../src/db/events.ts';
-import { chains, events, flows, hubFollows, hubs, places, settings, vibes } from '../../src/db/schema.ts';
+import { deleteHub, listEvents, presentEvents, setChainEvents, upcoming } from '../../src/db/events.ts';
+import { chains, events, flows, hubFollows, hubs, places, vibes } from '../../src/db/schema.ts';
+import { notify } from '../../src/db/notifications.ts';
+import { config } from '../config.ts';
+import { audit } from '../lib/audit.ts';
+import { readSettings } from '../lib/settings.ts';
 import { invalidateEvents } from '../lib/cache.ts';
 import { HttpError, route } from '../lib/errors.ts';
 import { distanceKm } from '../../src/db/geo.ts';
 import {
-  chainInput, chainPatch, flowInput, flowPatch, hubInput, idParam, placeInput, placePatch, requireChanges, SETTING_KEYS,
+  chainInput, chainPatch, flowInput, flowPatch, hubInput, idParam, placeInput, placePatch, requireChanges, hubPatch,
   vibeInput, vibePatch,
 } from '../lib/validation.ts';
 import { assertOwner, currentUser, isAdmin, requireAuth, requireRole } from '../middleware/auth.ts';
@@ -25,16 +29,22 @@ const found = <T>(row: T | undefined, message: string): T => {
 };
 const NEARBY_KM = 50;
 
-/** The parts of the settings that forms and event pages need. */
-export async function readSettings(): Promise<Record<string, unknown>> {
-  const rows = await db.select().from(settings);
-  return {
-    event_categories: ['#ورزشی', '#فرهنگی', '#آموزشی', '#تفریحی'],
-    ...Object.fromEntries(rows.filter((r) => (SETTING_KEYS as readonly string[]).includes(r.key)).map((r) => [r.key, r.value])),
-  };
+/** New places, vibes and flows from organizers wait for an admin, unless the setting is off. */
+async function authorship(req: Request) {
+  const createdBy = currentUser(req).id;
+  const waits = !isAdmin(req) && (await readSettings()).require_approval;
+  return waits ? { createdBy, status: 'DRAFT' } : { createdBy };
 }
+
+/** After an admin's edit: tells the author when their entry has just been published. */
+async function announce(req: Request, before: { status: string; createdBy: number | null } | undefined, status: string, name: string) {
+  if (before?.createdBy && before.createdBy !== currentUser(req).id && before.status !== 'PUBLISHED' && status === 'PUBLISHED') {
+    await notify(db, [before.createdBy], { title: 'تایید شد', body: `«${name}» که ثبت کرده بودید منتشر شد.` });
+  }
+}
+
 catalogRouter.get('/settings', route(async (_req, res) => {
-  res.json({ data: await readSettings() });
+  res.json({ data: { ...await readSettings(), payments_enabled: config.paymentMode === 'mock' } });
 }));
 
 // --- Places ---
@@ -76,15 +86,17 @@ catalogRouter.get('/places/:id/nearby-events', route(async (req, res) => {
 }));
 
 catalogRouter.post('/places', ...canPublish, route(async (req, res) => {
-  const [created] = await db.insert(places).values(placeInput.parse(req.body)).returning();
+  const [created] = await db.insert(places).values({ ...placeInput.parse(req.body), ...await authorship(req) }).returning();
   res.status(201).json(created);
 }));
 
 // Places have no owner, so only an admin can change one.
 catalogRouter.put('/places/:id', ...adminOnly, route(async (req, res) => {
-  const [updated] = await db.update(places).set(requireChanges(placePatch.parse(req.body)))
-    .where(eq(places.id, idParam(req))).returning();
-  res.json(found(updated, 'پاتوق یافت نشد.'));
+  const patch = requireChanges(placePatch.parse(req.body));
+  const [before] = await db.select().from(places).where(eq(places.id, idParam(req)));
+  const [updated] = await db.update(places).set(patch).where(eq(places.id, idParam(req))).returning();
+  await announce(req, before, found(updated, 'پاتوق یافت نشد.').status, updated.name);
+  res.json(updated);
 }));
 
 // --- Chains (festivals and series) ---
@@ -145,14 +157,16 @@ catalogRouter.get('/vibes/:id', route(async (req, res) => {
 }));
 
 catalogRouter.post('/vibes', ...canPublish, route(async (req, res) => {
-  const [created] = await db.insert(vibes).values(withCenter(vibeInput.parse(req.body))).returning();
+  const [created] = await db.insert(vibes).values({ ...withCenter(vibeInput.parse(req.body)), ...await authorship(req) }).returning();
   res.status(201).json(created);
 }));
 
 catalogRouter.put('/vibes/:id', ...adminOnly, route(async (req, res) => {
-  const [updated] = await db.update(vibes).set(withCenter(requireChanges(vibePatch.parse(req.body))))
-    .where(eq(vibes.id, idParam(req))).returning();
-  res.json(found(updated, 'حال و هوا یافت نشد.'));
+  const patch = withCenter(requireChanges(vibePatch.parse(req.body)));
+  const [before] = await db.select().from(vibes).where(eq(vibes.id, idParam(req)));
+  const [updated] = await db.update(vibes).set(patch).where(eq(vibes.id, idParam(req))).returning();
+  await announce(req, before, found(updated, 'حال و هوا یافت نشد.').status, updated.title);
+  res.json(updated);
 }));
 
 // --- Flows ---
@@ -161,14 +175,16 @@ catalogRouter.get('/flows', route(async (_req, res) => {
 }));
 
 catalogRouter.post('/flows', ...canPublish, route(async (req, res) => {
-  const [created] = await db.insert(flows).values(flowInput.parse(req.body)).returning();
+  const [created] = await db.insert(flows).values({ ...flowInput.parse(req.body), ...await authorship(req) }).returning();
   res.status(201).json(created);
 }));
 
 catalogRouter.put('/flows/:id', ...adminOnly, route(async (req, res) => {
-  const [updated] = await db.update(flows).set(requireChanges(flowPatch.parse(req.body)))
-    .where(eq(flows.id, idParam(req))).returning();
-  res.json(found(updated, 'جریان یافت نشد.'));
+  const patch = requireChanges(flowPatch.parse(req.body));
+  const [before] = await db.select().from(flows).where(eq(flows.id, idParam(req)));
+  const [updated] = await db.update(flows).set(patch).where(eq(flows.id, idParam(req))).returning();
+  await announce(req, before, found(updated, 'جریان یافت نشد.').status, updated.title);
+  res.json(updated);
 }));
 
 // --- Hubs ---
@@ -198,7 +214,61 @@ catalogRouter.post('/hubs/:id/follow', requireAuth, writeLimiter, route(async (r
   res.json({ data });
 }));
 
+catalogRouter.get('/hubs/:id/events', route(async (req, res) => {
+  res.json({ data: await presentEvents(await listEvents({ hubId: idParam(req) })) });
+}));
+
+async function ownHub(req: Request) {
+  const [hub] = await db.select().from(hubs).where(eq(hubs.id, idParam(req)));
+  assertOwner(req, found(hub, 'جامعه یافت نشد.').ownerId);
+  return hub;
+}
+catalogRouter.put('/hubs/:id', requireAuth, writeLimiter, route(async (req, res) => {
+  const hub = await ownHub(req);
+  const [data] = await db.update(hubs).set(requireChanges(hubPatch.parse(req.body))).where(eq(hubs.id, hub.id)).returning();
+  res.json({ data });
+}));
+catalogRouter.delete('/hubs/:id', requireAuth, writeLimiter, route(async (req, res) => {
+  const hub = await ownHub(req);
+  await deleteHub(hub.id);
+  if (hub.ownerId !== currentUser(req).id) await audit(req, 'hub.delete', hub.id, { name: hub.name });
+  invalidateEvents();
+  res.json({ success: true });
+}));
+
 catalogRouter.post('/hubs', requireAuth, writeLimiter, route(async (req, res) => {
   const [data] = await db.insert(hubs).values({ ...hubInput.parse(req.body), ownerId: currentUser(req).id }).returning();
   res.status(201).json({ data });
 }));
+
+// --- Deleting ---
+catalogRouter.delete('/chains/:id', requireAuth, writeLimiter, route(async (req, res) => {
+  const [chain] = await db.select().from(chains).where(eq(chains.id, idParam(req)));
+  assertOwner(req, found(chain, 'زنجیره یافت نشد.').organizerId);
+  await db.transaction(async (tx) => {
+    await tx.update(events).set({ chainId: null }).where(eq(events.chainId, chain.id));
+    await tx.delete(chains).where(eq(chains.id, chain.id));
+  });
+  if (chain.organizerId !== currentUser(req).id) await audit(req, 'chain.delete', chain.id, { name: chain.name });
+  invalidateEvents();
+  res.json({ success: true });
+}));
+
+catalogRouter.delete('/places/:id', ...adminOnly, route(async (req, res) => {
+  const id = idParam(req);
+  const [deleted] = await db.transaction(async (tx) => {
+    await tx.update(events).set({ placeId: null }).where(eq(events.placeId, id));
+    return tx.delete(places).where(eq(places.id, id)).returning();
+  });
+  await audit(req, 'place.delete', id, { name: found(deleted, 'پاتوق یافت نشد.').name });
+  invalidateEvents();
+  res.json({ success: true });
+}));
+
+for (const [path, table] of [['vibes', vibes], ['flows', flows]] as const) {
+  catalogRouter.delete(`/${path}/:id`, ...adminOnly, route(async (req, res) => {
+    const [deleted] = await db.delete(table).where(eq(table.id, idParam(req))).returning({ title: table.title });
+    await audit(req, `${path}.delete`, idParam(req), { title: found(deleted, 'مورد یافت نشد.').title });
+    res.json({ success: true });
+  }));
+}

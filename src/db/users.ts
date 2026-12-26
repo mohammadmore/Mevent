@@ -2,6 +2,8 @@ import { and, eq, ne, sql } from 'drizzle-orm';
 import { db, type DbExecutor } from './index.ts';
 import { pointAwards, users } from './schema.ts';
 
+export const findByUid = async (uid: string) => (await db.select().from(users).where(eq(users.uid, uid)).limit(1))[0];
+
 /** Creates the user on first sign-in. Later sign-ins keep the name the user chose in their profile. */
 export async function getOrCreateUser(uid: string, email: string | null, name: string, makeAdmin: boolean, referrerId?: number) {
   return db.transaction(async (tx) => {
@@ -35,4 +37,12 @@ export async function awardPoints(tx: DbExecutor, userId: number, eventId: numbe
   if (!inserted.length) return 0;
   await tx.update(users).set({ points: sql`${users.points} + ${points}` }).where(eq(users.id, userId));
   return points;
+}
+
+/** Takes back the points of an action that was undone. */
+export async function revokePoints(tx: DbExecutor, userId: number, eventId: number, reason: keyof typeof POINTS) {
+  const [award] = await tx.delete(pointAwards)
+    .where(and(eq(pointAwards.userId, userId), eq(pointAwards.eventId, eventId), eq(pointAwards.reason, reason)))
+    .returning({ points: pointAwards.points });
+  if (award) await tx.update(users).set({ points: sql`greatest(0, ${users.points} - ${award.points})` }).where(eq(users.id, userId));
 }

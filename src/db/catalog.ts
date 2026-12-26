@@ -13,7 +13,7 @@ const mentions = (city: string | undefined, ...columns: Parameters<typeof contai
 export const currentEvents = (city?: string) =>
   db.select().from(events).where(and(
     eq(events.status, 'PUBLISHED'),
-    or(sql`${events.startTime} IS NULL`, sql`coalesce(${events.endTime}, ${events.startTime}) >= now()`),
+    or(sql`${events.startTime} IS NULL`, sql`coalesce(${events.endTime}, ${events.startTime} + interval '3 hours') >= now()`),
     mentions(city, events.city, events.address),
   )).orderBy(sql`${events.startTime} ASC NULLS LAST`, events.id).limit(500);
 

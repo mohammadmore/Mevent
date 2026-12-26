@@ -74,4 +74,4 @@ class TtlCache {
 export const cache = new TtlCache();
 
 /** Call after anything that changes what event lists return. */
-export const invalidateEvents = () => cache.invalidate('recommendations', 'nearby', 'chat_context', 'admin_stats');
+export const invalidateEvents = () => cache.invalidate('recommendations', 'nearby', 'admin_stats');

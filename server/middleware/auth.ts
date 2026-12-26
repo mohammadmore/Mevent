@@ -3,6 +3,7 @@ import { getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { eq } from 'drizzle-orm';
 import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
+import { sessionUser, TOKEN_PREFIX } from '../../src/db/accounts.ts';
 import { db } from '../../src/db/index.ts';
 import { users } from '../../src/db/schema.ts';
 import { HttpError, route } from '../lib/errors.ts';
@@ -34,18 +35,32 @@ export function bearerToken(req: Request): string | null {
   return header?.startsWith('Bearer ') ? header.slice(7) : null;
 }
 
+const expired = () => new HttpError(401, 'نشست شما منقضی شده است. لطفا دوباره وارد شوید.');
+
+export function assertNotBlocked(user: DbUser): void {
+  if (user.blockedAt) throw new HttpError(403, 'حساب شما از سوی مدیر مسدود شده است.');
+}
+
 /** Sets `req.user` when the request carries a token. A bad token is rejected, not ignored. */
 export const authenticate = (verifyToken: TokenVerifier): RequestHandler =>
   route(async (req, _res, next) => {
     const token = bearerToken(req);
     if (token) {
-      let uid: string;
-      try {
-        uid = (await verifyToken(token)).uid;
-      } catch {
-        throw new HttpError(401, 'نشست شما منقضی شده است. لطفا دوباره وارد شوید.');
+      let user: DbUser | null | undefined;
+      if (token.startsWith(TOKEN_PREFIX)) user = await sessionUser(token);
+      else {
+        let uid: string;
+        try {
+          uid = (await verifyToken(token)).uid;
+        } catch {
+          throw expired();
+        }
+        [user] = await db.select().from(users).where(eq(users.uid, uid)).limit(1);
       }
-      [req.user] = await db.select().from(users).where(eq(users.uid, uid)).limit(1);
+      // Also when the token is fine but its account is gone: the app has to sign in again.
+      if (!user) throw expired();
+      assertNotBlocked(user);
+      req.user = user;
     }
     next();
   });

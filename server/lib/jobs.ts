@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { HttpError } from './errors.ts';
 
 export interface BackgroundJob {
   id: string;
@@ -23,7 +24,7 @@ export function startJob(type: string, work: (job: BackgroundJob) => Promise<unk
     .then((result) => Object.assign(job, { status: 'COMPLETED', progress: 100, result }))
     .catch((err) => {
       console.error(`Job ${type} failed:`, err);
-      Object.assign(job, { status: 'FAILED', error: err instanceof Error ? err.message : 'خطای ناشناخته' });
+      Object.assign(job, { status: 'FAILED', error: err instanceof HttpError ? err.message : 'کار ناموفق بود. جزئیات در گزارش سرور ثبت شد.' });
     })
     .finally(() => setTimeout(() => jobs.delete(job.id), KEEP_MS).unref());
   return job;
