@@ -36,7 +36,7 @@ export default function DockMenu({ activeTab, setActiveTab, profile, setShowQuic
   };
 
   return (
-    <nav aria-label="منوی اصلی" className="md:hidden shrink-0 sheet border-t pb-[env(safe-area-inset-bottom)] z-40">
+    <nav aria-label="منوی اصلی" className="md:hidden absolute inset-x-0 bottom-0 sheet border-t pb-[env(safe-area-inset-bottom)] z-40">
       <div ref={containerRef} onPointerDown={handlePointerEvent} onPointerMove={handlePointerEvent} className="flex max-w-lg mx-auto touch-none select-none">
         {navItems.map(({ id, Icon, label }) => {
           const isActive = activeTab === id;
@@ -64,7 +64,7 @@ export function TopNav({ activeTab, setActiveTab, profile }: { activeTab: string
     <nav aria-label="منوی اصلی" className="hidden md:flex items-center gap-1">
       {tabsFor(profile).map(({ id, label }) => (
         <button key={id} aria-current={activeTab === id ? 'page' : undefined} onClick={() => setActiveTab(id)}
-          className={`px-3.5 min-h-[40px] rounded-xl text-sm font-medium ${activeTab === id ? 'bg-brand-50 text-brand-700 dark:bg-brand-600/15 dark:text-brand-300' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5'}`}>
+          className={`px-3.5 min-h-[40px] rounded-xl text-sm font-medium ${activeTab === id ? 'bg-brand-600/10 text-brand-700 dark:bg-brand-600/15 dark:text-brand-300' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5'}`}>
           {label}
         </button>
       ))}

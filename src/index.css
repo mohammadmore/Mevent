@@ -19,15 +19,20 @@
 }
 
 /* ---------------------------------------------------------------------------------------------
-   Design system. One accent (violet, "brand"), neutral greys, and three status colours that are
+   Design system. One accent (violet, "brand") with the gradient of the logo, neutral greys, and three status colours that are
    used only for status: emerald = done/success, amber = needs attention, red = error/delete.
    Corners: xl for controls, 2xl for cards, full for chips and avatars. Smallest text: text-xs.
-   Surfaces:
-     .page-bg  the page itself, flat
-     .card     content on the page
-     .sheet    bars, menus and dialogs above the page
-     .soft     quiet fills: chips, secondary buttons, inner panels
-     .field    every text input, select and textarea
+   The look is frosted glass over a slowly drifting pink/blue/violet page. Surfaces:
+     .page-bg      the page: a soft gradient with two drifting layers of colour
+     .card         glass panel for content
+     .sheet        stronger glass: bars, menus and dialogs above the page
+     .soft         quiet fills: chips, secondary buttons, inner panels
+     .field        every text input, select and textarea
+     .brand-fill   the blue-violet-magenta gradient of the logo, under white text. Solid brand
+                   buttons (bg-brand-600 / dark:bg-brand-700) get the same gradient.
+     .brand-tint   its pale version: empty covers, avatars
+   Cards are blurred only where there is a mouse: on phones, blurring dozens of cards over a moving
+   page costs frames, and over a soft gradient the blur can hardly be seen. Bars always blur.
    --------------------------------------------------------------------------------------------- */
 @theme {
   --color-brand-50: #F5F3FF;
@@ -53,22 +58,51 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --page: #F7F7F9;
-  --card: #FFFFFF;
-  --line: #E4E4EA;
-  --soft: #EFEFF3;
-  --field-line: #C9C9D2;
-  /* A step deeper than Tailwind's, so secondary text stays readable on the grey page too. */
+  --page: #F7F3FF;
+  --page-base: linear-gradient(160deg, #FDF2FA 0%, #F5F3FF 50%, #EEF4FF 100%);
+  --page-a: radial-gradient(38% 42% at 22% 28%, rgb(244 114 182 / 0.34), transparent 70%),
+            radial-gradient(40% 36% at 78% 70%, rgb(96 165 250 / 0.32), transparent 70%);
+  --page-b: radial-gradient(34% 40% at 72% 22%, rgb(167 139 250 / 0.36), transparent 70%),
+            radial-gradient(42% 38% at 26% 78%, rgb(192 132 252 / 0.22), transparent 70%);
+  --card: rgb(255 255 255 / 0.58);
+  --sheen: linear-gradient(135deg, rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.12));
+  --card-line: rgb(255 255 255 / 0.85);
+  /* The outer hairline keeps the edge of a white-rimmed card visible on the palest spots. */
+  --card-shadow: 0 0 0 1px rgb(91 33 182 / 0.06), 0 6px 20px -6px rgb(91 33 182 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.9);
+  --card-shadow-hover: 0 0 0 1px rgb(91 33 182 / 0.12), 0 14px 32px -10px rgb(91 33 182 / 0.28), inset 0 1px 0 rgb(255 255 255 / 0.9);
+  --sheet: rgb(253 250 255 / 0.84);
+  --sheet-solid: rgb(253 251 255 / 0.985);
+  --line: rgb(91 33 182 / 0.12);
+  --soft: rgb(91 33 182 / 0.07);
+  --field-bg: rgb(255 255 255 / 0.72);
+  --field-line: rgb(76 29 149 / 0.26);
+  --brand-gradient: linear-gradient(120deg, #3B4FD8 0%, #6A2BC9 28%, #9420B0 55%, #B01C82 80%, #9420B0 100%);
+  --brand-gradient-hover: linear-gradient(120deg, #3341C2 0%, #5B21B6 28%, #7E1A99 55%, #96186F 80%, #7E1A99 100%);
+  --brand-tint: linear-gradient(100deg, #E0F2FE, #EDE9FE 50%, #FCE7F3);
+  /* A step deeper than Tailwind's, so secondary text stays readable on glass over colour. */
   --color-gray-400: #858a96;
-  --color-gray-500: #5c616e;
+  --color-gray-500: #565b68;
   color-scheme: light;
 }
 .dark {
-  --page: #0F0F12;
-  --card: #18181C;
-  --line: rgb(255 255 255 / 0.09);
-  --soft: #232329;
-  --field-line: rgb(255 255 255 / 0.18);
+  --page: #121215;
+  --page-base: linear-gradient(160deg, #0f0f11 0%, #141417 60%, #101012 100%);
+  --page-a: radial-gradient(38% 42% at 22% 28%, rgb(59 79 216 / 0.26), transparent 70%),
+            radial-gradient(40% 36% at 78% 70%, rgb(168 85 247 / 0.22), transparent 70%);
+  --page-b: radial-gradient(34% 40% at 72% 22%, rgb(192 38 211 / 0.15), transparent 70%),
+            radial-gradient(42% 38% at 26% 78%, rgb(99 102 241 / 0.18), transparent 70%);
+  --card: rgb(255 255 255 / 0.055);
+  --sheen: linear-gradient(135deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.01));
+  --card-line: rgb(255 255 255 / 0.11);
+  --card-shadow: 0 6px 20px -6px rgb(0 0 0 / 0.4), inset 0 1px 0 rgb(255 255 255 / 0.07);
+  --card-shadow-hover: 0 14px 32px -10px rgb(0 0 0 / 0.6), inset 0 1px 0 rgb(255 255 255 / 0.12);
+  --sheet: rgb(20 20 25 / 0.82);
+  --sheet-solid: rgb(26 26 32 / 0.96);
+  --line: rgb(255 255 255 / 0.10);
+  --soft: rgb(255 255 255 / 0.08);
+  --field-bg: rgb(255 255 255 / 0.05);
+  --field-line: rgb(255 255 255 / 0.20);
+  --brand-tint: linear-gradient(100deg, rgb(59 79 216 / 0.28), rgb(139 92 246 / 0.22) 50%, rgb(192 38 131 / 0.24));
   --color-gray-500: #a1a1aa;
   /* Lighter steps for text and tints; 700 and 800 are the solid button and its hover. */
   --color-brand-500: #A78BFA;
@@ -87,17 +121,38 @@
 }
 
 @layer components {
-  .page-bg { background-color: var(--page); }
+  .page-bg { background: var(--page-base); background-color: var(--page); isolation: isolate; }
   .fixed.page-bg { overflow-x: hidden; }
-  .card { background-color: var(--card); border-color: var(--line); }
-  .sheet { background-color: var(--card); border-color: var(--line); }
+  .page-bg::before, .page-bg::after {
+    content: "";
+    position: fixed;
+    inset: -30%;
+    z-index: -1;
+    pointer-events: none;
+    will-change: transform;
+  }
+  /* Only transform moves, so the drift runs on the graphics card without repainting the page. */
+  .page-bg::before { background: var(--page-a); animation: page-drift-a 28s ease-in-out infinite alternate; }
+  .page-bg::after { background: var(--page-b); animation: page-drift-b 36s ease-in-out infinite alternate; }
+
+  .card { background-color: var(--card); background-image: var(--sheen); border-color: var(--card-line); box-shadow: var(--card-shadow); }
+  .card.cursor-pointer:hover, a.card:hover, button.card:hover { box-shadow: var(--card-shadow-hover); }
+  .sheet {
+    background-color: var(--sheet);
+    border-color: var(--line);
+    -webkit-backdrop-filter: blur(24px) saturate(170%);
+    backdrop-filter: blur(24px) saturate(170%);
+  }
+  /* Over a dark overlay, or in front of a card, see-through glass turns muddy or unreadable. */
+  [class*="bg-black/"] .sheet, .card .sheet { background-color: var(--sheet-solid); }
   .soft { background-color: var(--soft); border-color: transparent; }
+  .brand-tint { background-image: var(--brand-tint); }
   .field {
     padding: 0.625rem 0.75rem;
     min-height: 2.75rem;
     border: 1px solid var(--field-line);
     border-radius: var(--radius-xl);
-    background-color: var(--card);
+    background-color: var(--field-bg);
     color: inherit;
     font-size: 0.875rem;
     line-height: 1.5;
@@ -106,13 +161,50 @@
   .field:hover { border-color: var(--color-gray-400); }
   .field:focus { outline: 2px solid var(--color-brand-600); outline-offset: -1px; border-color: transparent; }
   .field:disabled { background-color: var(--soft); color: var(--color-gray-500); }
-  /* Solid buttons share one hover. */
-  :is(button, a).bg-brand-600:hover:not(:disabled) { background-color: var(--color-brand-700); }
-  .dark :is(button, a).bg-brand-600:hover:not(:disabled) { background-color: var(--color-brand-800); }
 }
 @media (max-width: 640px) {
   /* Safari zooms the page into inputs smaller than 16px. */
   .field { font-size: 1rem; }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card { -webkit-backdrop-filter: blur(16px) saturate(150%); backdrop-filter: blur(16px) saturate(150%); }
+  .card .card { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@keyframes page-drift-a {
+  0%   { transform: translate3d(-4%, -3%, 0) rotate(0deg) scale(1); }
+  50%  { transform: translate3d(3%, 4%, 0) rotate(12deg) scale(1.08); }
+  100% { transform: translate3d(5%, -2%, 0) rotate(-8deg) scale(1.12); }
+}
+@keyframes page-drift-b {
+  0%   { transform: translate3d(4%, 3%, 0) rotate(0deg) scale(1.1); }
+  50%  { transform: translate3d(-3%, -4%, 0) rotate(-14deg) scale(1); }
+  100% { transform: translate3d(-5%, 3%, 0) rotate(10deg) scale(1.06); }
+}
+
+/* The brand gradient, drifting very slowly. White text stays above 6:1 on every stop. */
+.brand-fill,
+html:not(.dark) .bg-brand-600,
+.dark .dark\:bg-brand-700 {
+  background-image: var(--brand-gradient);
+  background-size: 220% 100%;
+  animation: brand-flow 9s ease-in-out infinite alternate;
+}
+:is(button, a):is(.brand-fill, .bg-brand-600):hover:not(:disabled) { background-image: var(--brand-gradient-hover); }
+@keyframes brand-flow {
+  from { background-position: 0% 50%; }
+  to   { background-position: 100% 50%; }
+}
+
+/* Without a blur, or when the person asks for less transparency, glass becomes solid. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sheet { background-color: var(--sheet-solid); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .card, .sheet { background-color: var(--sheet-solid); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-bg::before, .page-bg::after, .brand-fill, .bg-brand-600, .dark .dark\:bg-brand-700 { animation: none !important; }
 }
 
 /* Horizontal rows (ScrollRow): fade the edge where the row continues (RTL: it continues leftwards). */
@@ -121,6 +213,7 @@
 .scroll-fade-both  { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 40px, #000 calc(100% - 40px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 40px, #000 calc(100% - 40px), transparent 100%); }
 /* Arrows only where there is a mouse; touch screens swipe. */
 .scroll-row-arrow { display: none; }
+.sheet.scroll-row-arrow { background-color: var(--sheet-solid); }
 @media (hover: hover) and (pointer: fine) { .scroll-row-arrow { display: flex; } }
 
 /* ---------------------------------------------------------------------------------------------

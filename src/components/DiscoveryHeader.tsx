@@ -26,12 +26,12 @@ export default function DiscoveryHeader({ city, onFlowSelect, onVibeSelect, onCh
   }
 
   return (
-    <div className="space-y-8 overflow-hidden">
+    <div className="space-y-8">
       {/* Flows Slider */}
       {flows.length > 0 && (
         <div className="space-y-3">
           <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100">جریان‌های روز</h2>
-          <ScrollRow className="flex gap-4 overflow-x-auto pb-1 snap-x hide-scrollbar">
+          <ScrollRow className="flex gap-4 overflow-x-auto -mx-1 px-1 -my-2 py-2 snap-x hide-scrollbar">
             {flows.map(flow => (
               <div key={flow.id} className="min-w-[280px] h-40 rounded-2xl relative overflow-hidden snap-center cursor-pointer group" {...pressable(() => onFlowSelect?.(flow))}>
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent z-10"></div>
@@ -50,7 +50,7 @@ export default function DiscoveryHeader({ city, onFlowSelect, onVibeSelect, onCh
       {vibes.length > 0 && (
         <div className="space-y-3">
           <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100">حال و هوای شهر</h2>
-          <ScrollRow className="flex gap-4 overflow-x-auto pb-1 snap-x hide-scrollbar">
+          <ScrollRow className="flex gap-4 overflow-x-auto -mx-1 px-1 -my-2 py-2 snap-x hide-scrollbar">
             {vibes.map(vibe => (
               <div key={vibe.id} className="min-w-[220px] card border rounded-2xl p-4 snap-center cursor-pointer hover:border-gray-300 dark:hover:border-white/20" {...pressable(() => onVibeSelect?.(vibe))}>
                 <h3 className="font-bold text-gray-800 dark:text-gray-100 mb-1">{vibe.title}</h3>
@@ -68,7 +68,7 @@ export default function DiscoveryHeader({ city, onFlowSelect, onVibeSelect, onCh
       {chains.length > 0 && (
         <div className="space-y-3">
           <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100">فستیوال‌ها و دوره‌های در حال برگزاری</h2>
-          <ScrollRow className="flex gap-4 overflow-x-auto pb-1 snap-x hide-scrollbar">
+          <ScrollRow className="flex gap-4 overflow-x-auto -mx-1 px-1 -my-2 py-2 snap-x hide-scrollbar">
             {chains.map(chain => (
               <div key={chain.id} className="min-w-[250px] card border rounded-2xl p-4 snap-center cursor-pointer flex items-center gap-4 hover:border-gray-300 dark:hover:border-white/20" {...pressable(() => onChainSelect?.(chain))}>
                 <div className="w-16 h-16 rounded-xl soft overflow-hidden shrink-0">

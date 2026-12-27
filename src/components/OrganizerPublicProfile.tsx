@@ -84,7 +84,7 @@ export function OrganizerPublicProfile({ organizerId, onBack, onEventClick }: Or
 
       <div className="pt-16 pb-6 w-full">
         {/* Cover Image */}
-        <div className="w-full h-32 md:h-48 bg-brand-100 dark:bg-surface-2 relative">
+        <div className="w-full h-32 md:h-48 brand-fill relative">
           {organizer?.coverImage && <img src={organizer.coverImage} alt="" className="w-full h-full object-cover" onError={e => { e.currentTarget.hidden = true; }} />}
         </div>
 

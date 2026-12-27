@@ -39,7 +39,7 @@ export function HomeGreeting() {
 export function HomeShortcuts() {
   return (
     <div className="space-y-3">
-      <ScrollRow className="flex gap-2 overflow-x-auto scrollbar-hide">
+      <ScrollRow className="flex gap-2 overflow-x-auto scrollbar-hide -mx-4 px-4 -my-2 py-2 md:-mx-1 md:px-1">
         {Object.entries(MOODS).map(([key, m]) => (
           <button key={key} onClick={() => navigate(`/bored?mood=${key}`)}
             className="shrink-0 inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-full card border text-sm text-gray-800 dark:text-gray-200 hover:border-gray-300 dark:hover:border-white/20">
@@ -95,7 +95,7 @@ export function ForYouRow({ city, userLocation }: { city?: string; userLocation:
     <section aria-label="برای تو">
       <RowHeader title="برای تو"
         subtitle={data.personalized ? 'از روی چیزهایی که دیدی و دوست داشتی' : 'هرچی بیشتر بگردی و ذخیره کنی، بهتر می‌شناسیمت'} />
-      <ScrollRow className="flex gap-4 overflow-x-auto scrollbar-hide -mx-4 px-4 md:mx-0 md:px-0 pb-2 snap-x">
+      <ScrollRow className="flex gap-4 overflow-x-auto scrollbar-hide -mx-4 px-4 md:-mx-1 md:px-1 -my-2 pt-2 pb-6 snap-x scroll-px-4">
         {data.data.map(e => (
           <div key={e.id} className="w-[272px] shrink-0 snap-start"><EventCard event={e} userLocation={userLocation} onDismiss={dismiss} /></div>
         ))}
@@ -112,7 +112,7 @@ export function FreeRow({ city, userLocation }: { city?: string; userLocation: L
   return (
     <section aria-label="بدون خرج">
       <RowHeader title="بدون خرج" subtitle="مجانی، همین امروز" more={() => navigate('/free')} />
-      <ScrollRow className="flex gap-3 overflow-x-auto scrollbar-hide -mx-4 px-4 md:mx-0 md:px-0 pb-2">
+      <ScrollRow className="flex gap-3 overflow-x-auto scrollbar-hide -mx-4 px-4 md:-mx-1 md:px-1 -my-2 pt-2 pb-6">
         {mix.map(p => <PickCard key={`${p.kind}:${p.id}`} pick={p} size="compact" />)}
       </ScrollRow>
     </section>

@@ -33,11 +33,11 @@ export function EventCard({ event, userLocation, onDismiss }: EventCardProps) {
   const about = [tags[0]?.replace('#', ''), ...(event.vibes || []).slice(0, 1).map(vibeTagLabel)].filter(Boolean).join(' · ');
   const seats = typeof event.seatsLeft === 'number' && event.seatsLeft <= 10 && !over && !cancelled && !event.ticketUrl ? event.seatsLeft : null;
   const paid = event.cost > 0 || !!event.ticketUrl;
-  const round = 'w-10 h-10 rounded-full flex items-center justify-center bg-white text-gray-800 shadow-md hover:bg-gray-100 dark:bg-surface dark:text-gray-100 dark:hover:bg-surface-2';
+  const round = 'w-10 h-10 rounded-full flex items-center justify-center bg-white/75 text-gray-900 border border-white/70 backdrop-blur-md shadow-md hover:bg-white/90 dark:bg-black/50 dark:text-white dark:border-white/15 dark:hover:bg-black/70';
 
   return (
     <article
-      className="group card border rounded-2xl overflow-hidden cursor-pointer flex flex-col h-full animate-in fade-in hover:border-gray-300 dark:hover:border-white/20 hover:shadow-lg"
+      className="group card border rounded-2xl overflow-hidden cursor-pointer flex flex-col h-full animate-in fade-in"
       onClick={open}
       onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) open(); }}
       tabIndex={0}
@@ -56,7 +56,7 @@ export function EventCard({ event, userLocation, onDismiss }: EventCardProps) {
           </button>
         </div>
         {going && !over && !cancelled && (
-          <span className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-white text-emerald-700 dark:bg-surface dark:text-emerald-300 px-2.5 py-1 text-xs font-medium shadow-md">
+          <span className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-white/85 text-emerald-800 border border-white/70 backdrop-blur-md dark:bg-black/60 dark:text-emerald-300 dark:border-white/15 px-2.5 py-1 text-xs font-medium shadow-md">
             <CheckCircle className="w-3.5 h-3.5" /> {paid ? 'بلیت داری' : 'میای'}
           </span>
         )}

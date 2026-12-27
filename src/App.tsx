@@ -281,8 +281,10 @@ function Shell() {
           <WifiOff className="w-4 h-4" /> آفلاینی؛ آخرین اطلاعات ذخیره‌شده رو می‌بینی.
         </div>
       )}
+      {/* The bars float over the scrolling content, so it shows through their glass. */}
+      <div className="relative flex-1 min-h-0">
       {!bare && (
-        <header className="sheet border-b shrink-0 pt-[env(safe-area-inset-top)]">
+        <header className="sheet border-b absolute inset-x-0 top-0 z-30 pt-[env(safe-area-inset-top)]">
           <div className="max-w-6xl mx-auto w-full h-14 md:h-16 px-4 md:px-6 flex items-center gap-1 md:gap-2">
             <button onClick={() => navigate('/')} aria-label="می‌ونت، صفحه اصلی" className="md:ml-4 rounded-xl flex items-center"><Brand /></button>
             <TopNav activeTab={tabForPath(screenPath)} setActiveTab={goTab} profile={profile} />
@@ -292,7 +294,7 @@ function Shell() {
               disabled={isLocating}
               aria-pressed={!!userLocation}
               aria-label={userLocation ? 'اطراف من، برای لغو بزن' : 'نزدیک من'}
-              className={`min-w-10 min-h-[40px] sm:px-3 rounded-full text-sm font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0 ${userLocation ? 'bg-brand-50 text-brand-700 dark:bg-brand-600/15 dark:text-brand-300' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10'}`}
+              className={`min-w-10 min-h-[40px] sm:px-3 rounded-full text-sm font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0 ${userLocation ? 'bg-brand-600/10 text-brand-700 dark:bg-brand-600/15 dark:text-brand-300' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10'}`}
             >
               <LocateFixed className={`w-5 h-5 ${isLocating ? 'animate-pulse' : ''}`} />
               <span className="hidden sm:inline">{isLocating ? 'دارم پیدات می‌کنم...' : userLocation ? 'اطراف من · لغو' : 'نزدیک من'}</span>
@@ -305,7 +307,7 @@ function Shell() {
               {isDarkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
             </button>
             {dbUserId ? (
-              <button onClick={() => navigate('/notifications')} aria-label={`اعلان‌ها${unreadCount ? ` (${unreadCount} خوانده‌نشده)` : ''}`} aria-current={screenPath === '/notifications' ? 'page' : undefined} className={`${headerButton} relative ${screenPath === '/notifications' ? 'bg-brand-50 !text-brand-700 dark:bg-brand-600/15 dark:!text-brand-300' : ''}`}>
+              <button onClick={() => navigate('/notifications')} aria-label={`اعلان‌ها${unreadCount ? ` (${unreadCount} خوانده‌نشده)` : ''}`} aria-current={screenPath === '/notifications' ? 'page' : undefined} className={`${headerButton} relative ${screenPath === '/notifications' ? 'bg-brand-600/10 !text-brand-700 dark:bg-brand-600/15 dark:!text-brand-300' : ''}`}>
                 <Bell className="w-5 h-5" />
                 {unreadCount > 0 && <span className="absolute top-0 right-0 min-w-[18px] h-[18px] px-1 bg-red-600 text-white rounded-full text-xs leading-none font-medium flex items-center justify-center">{pNum(Math.min(unreadCount, 99))}</span>}
               </button>
@@ -316,7 +318,7 @@ function Shell() {
         </header>
       )}
 
-      <main className="flex-1 min-h-0 overflow-y-auto">
+      <main className={`h-full overflow-y-auto ${bare ? '' : 'pt-[calc(3.5rem+env(safe-area-inset-top))] md:pt-[calc(4rem+env(safe-area-inset-top))] scroll-pt-20 pb-[calc(4rem+1px+env(safe-area-inset-bottom))] md:pb-0 scroll-pb-20'}`}>
         {/* A new screen fades in; moving within one section (e.g. /hubs -> /hubs/3) keeps it mounted. */}
         <div key={screenPath.split('/')[1] || 'home'} className={`screen-fade ${isMap ? 'h-full' : 'max-w-6xl mx-auto px-4 md:px-6 py-5 md:py-8'}`}>
           <ErrorBoundary resetKey={screenPath}><Suspense fallback={<Spinner />}>{screen}</Suspense></ErrorBoundary>
@@ -324,6 +326,7 @@ function Shell() {
       </main>
 
       {!bare && <DockMenu activeTab={tabForPath(screenPath)} setActiveTab={goTab} profile={profile} setShowQuickSearch={setShowSearch} />}
+      </div>
 
       <AnimatePresence>
         {showSearch && (

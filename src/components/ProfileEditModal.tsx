@@ -132,7 +132,7 @@ export function ProfileEditModal({ profile, onClose, onSave }: ProfileEditModalP
           </form>
         </div>
 
-        <div className="p-4 border-t border-gray-100 dark:border-white/10 soft sticky bottom-0">
+        <div className="p-4 border-t border-gray-100 dark:border-white/10 sheet sticky bottom-0">
           <button 
             type="submit"
             form="profile-edit-form"

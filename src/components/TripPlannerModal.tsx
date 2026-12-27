@@ -217,20 +217,20 @@ export default function TripPlannerModal({ isOpen, onClose, onSelectEvent, share
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
           className="relative w-full max-w-3xl sheet border rounded-2xl shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col"
         >
-          <div className="p-5 sheet border-b text-gray-900 dark:text-gray-100 flex items-center justify-between shrink-0">
+          <div className="p-5 brand-fill text-white flex items-center justify-between shrink-0">
             <div className="flex items-center gap-3">
               <div>
                 <h2 className="text-xl font-bold">برنامه سفر</h2>
-                <p className="text-sm text-gray-500 mt-0.5">برنامه‌های شهر مقصد در روزهای سفر</p>
+                <p className="text-sm text-white/85 mt-0.5">برنامه‌های شهر مقصد در روزهای سفر</p>
               </div>
             </div>
             <div className="flex items-center gap-2">
               {savedPlans.length > 0 && viewMode !== 'list' && (
-                <button onClick={() => setViewMode('list')} className="px-3 py-2 rounded-xl soft text-gray-700 dark:text-gray-300 text-xs font-bold flex items-center gap-2">
+                <button onClick={() => setViewMode('list')} className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-2">
                   <Bookmark className="w-4 h-4" /> سفرهای من ({pNum(savedPlans.length)})
                 </button>
               )}
-              <button onClick={onClose} aria-label="بستن" className="w-10 h-10 rounded-full soft flex items-center justify-center text-gray-700 dark:text-gray-300">
+              <button onClick={onClose} aria-label="بستن" className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>

@@ -23,10 +23,10 @@ export function Cover({ src, alt = '', kind = 'event', tags, bgIcon, className =
   useEffect(() => setFailed(false), [src]);
   const Icon = kind === 'place' ? Store : kind === 'hub' ? Users : eventIcon(bgIcon, tags);
   return (
-    <span className={`relative block overflow-hidden bg-brand-50 dark:bg-surface-2 ${className}`}>
+    <span className={`relative block overflow-hidden brand-tint ${className}`}>
       {src && !failed
         ? <img src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} className="absolute inset-0 w-full h-full object-cover" />
-        : <span className="absolute inset-0 flex items-center justify-center text-brand-400 dark:text-brand-300/60"><Icon aria-hidden strokeWidth={1.5} className={iconClassName} /></span>}
+        : <span className="absolute inset-0 flex items-center justify-center text-brand-500/70 dark:text-brand-300/80"><Icon aria-hidden strokeWidth={1.5} className={iconClassName} /></span>}
     </span>
   );
 }

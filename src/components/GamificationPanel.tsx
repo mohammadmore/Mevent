@@ -47,28 +47,28 @@ export default function GamificationPanel() {
 
   return (
     <div className="space-y-6">
-      <div className="card border rounded-2xl p-4 sm:p-6 grid md:grid-cols-[minmax(0,1fr)_220px] gap-6">
+      <div className="brand-fill text-white rounded-2xl p-4 sm:p-6 shadow-lg grid md:grid-cols-[minmax(0,1fr)_220px] gap-6">
         <div className="min-w-0">
-          <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">دوستات رو بیار، امتیاز بگیر</h3>
-          <p className="text-sm leading-7 text-gray-600 dark:text-gray-400 mt-1 mb-4">
+          <h3 className="text-lg font-bold ">دوستات رو بیار، امتیاز بگیر</h3>
+          <p className="text-sm leading-7 text-white/90 mt-1 mb-4">
             با عضویت هر دوست تو ۱۰۰ و اون ۵۰ امتیاز می‌گیره. هر امتیاز {pNum(data?.redeem.pointValueToman ?? 10)} تومان تخفیف بلیته (تا {pNum(Math.round((data?.redeem.maxShare ?? 0.5) * 100))}٪ مبلغ).
           </p>
           <div className="flex items-center gap-2">
-            <span className="field flex-1 min-w-0 text-left font-mono select-all overflow-hidden whitespace-nowrap text-ellipsis" dir="ltr">{inviteLink || '...'}</span>
-            <button onClick={() => { navigator.clipboard.writeText(inviteLink).then(() => showToast('لینک دعوت کپی شد.', 'success')).catch(() => {}); }} disabled={!inviteLink} aria-label="کپی لینک دعوت" title="کپی" className="soft w-11 h-11 rounded-xl shrink-0 flex items-center justify-center"><Copy className="w-4 h-4" /></button>
-            <button onClick={shareInvite} disabled={!inviteLink} aria-label="اشتراک‌گذاری لینک دعوت" title="فرستادن" className="soft w-11 h-11 rounded-xl shrink-0 flex items-center justify-center"><Share2 className="w-4 h-4" /></button>
+            <span className="flex-1 h-11 leading-[2.75rem] px-3 rounded-xl bg-black/20 border border-white/20 text-sm min-w-0 text-left font-mono select-all overflow-hidden whitespace-nowrap text-ellipsis" dir="ltr">{inviteLink || '...'}</span>
+            <button onClick={() => { navigator.clipboard.writeText(inviteLink).then(() => showToast('لینک دعوت کپی شد.', 'success')).catch(() => {}); }} disabled={!inviteLink} aria-label="کپی لینک دعوت" title="کپی" className="bg-white text-brand-700 w-11 h-11 rounded-xl shrink-0 flex items-center justify-center"><Copy className="w-4 h-4" /></button>
+            <button onClick={shareInvite} disabled={!inviteLink} aria-label="اشتراک‌گذاری لینک دعوت" title="فرستادن" className="bg-white text-brand-700 w-11 h-11 rounded-xl shrink-0 flex items-center justify-center"><Share2 className="w-4 h-4" /></button>
           </div>
         </div>
-        <div className="md:border-r md:border-[var(--line)] md:pr-6">
-          <p className="text-sm text-gray-500">سطح {data?.level.name || '...'}</p>
-          <p className="text-2xl font-bold text-gray-900 dark:text-gray-100 mt-1">{pNum(data?.points ?? 0)} <span className="text-sm font-normal text-gray-500">امتیاز</span></p>
+        <div className="bg-white/12 border border-white/25 backdrop-blur-md rounded-2xl p-4">
+          <p className="text-sm text-white/85">سطح {data?.level.name || '...'}</p>
+          <p className="text-2xl font-bold  mt-1">{pNum(data?.points ?? 0)} <span className="text-sm font-normal text-white/85">امتیاز</span></p>
           {data?.level.next && (
             <>
-              <div className="h-1.5 soft rounded-full mt-3 overflow-hidden"><div className="h-full bg-brand-600 dark:bg-brand-700" style={{ width: `${Math.round(data.level.progress * 100)}%` }} /></div>
-              <p className="text-xs text-gray-500 mt-1.5">{pNum(data.level.next.pointsNeeded)} امتیاز تا سطح {data.level.next.name}</p>
+              <div className="h-1.5 bg-white/25 rounded-full mt-3 overflow-hidden"><div className="h-full bg-white" style={{ width: `${Math.round(data.level.progress * 100)}%` }} /></div>
+              <p className="text-xs text-white/85 mt-1.5">{pNum(data.level.next.pointsNeeded)} امتیاز تا سطح {data.level.next.name}</p>
             </>
           )}
-          {data && <p className="text-xs text-gray-500 mt-1.5">{data.points < 0 ? 'امتیاز ثبت‌نام‌های لغوشده پس گرفته شده؛ امتیازهای بعدی اول اون رو جبران می‌کنن.' : `ارزش تخفیف: ${formatToman(data.points * data.redeem.pointValueToman)}`}</p>}
+          {data && <p className="text-xs text-white/85 mt-1.5">{data.points < 0 ? 'امتیاز ثبت‌نام‌های لغوشده پس گرفته شده؛ امتیازهای بعدی اول اون رو جبران می‌کنن.' : `ارزش تخفیف: ${formatToman(data.points * data.redeem.pointValueToman)}`}</p>}
         </div>
       </div>
 

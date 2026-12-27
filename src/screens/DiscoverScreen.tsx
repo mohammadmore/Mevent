@@ -193,13 +193,13 @@ export function DiscoverScreen({ userLocation, onPlanTrip, onOpenPlace, onOpenFl
           <ForYouRow city={city === 'all' ? undefined : city} userLocation={userLocation} />
           <FreeRow city={city === 'all' ? undefined : city} userLocation={userLocation} />
           <DiscoveryHeader city={city === 'all' ? undefined : city} onFlowSelect={onOpenFlow} onVibeSelect={onOpenVibe} onChainSelect={onOpenChain} />
-          <button onClick={onPlanTrip} className="w-full text-right card border rounded-2xl p-4 flex items-center gap-3 hover:border-gray-300 dark:hover:border-white/20">
-            <span className="w-11 h-11 rounded-xl bg-brand-50 dark:bg-surface-2 text-brand-600 dark:text-brand-300 flex items-center justify-center shrink-0"><Plane className="w-5 h-5" /></span>
+          <button onClick={onPlanTrip} className="w-full text-right brand-fill text-white rounded-2xl p-4 shadow-lg flex items-center gap-3">
+            <span className="w-11 h-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0"><Plane className="w-5 h-5" /></span>
             <span className="flex-1 min-w-0">
-              <span className="block font-semibold text-gray-900 dark:text-gray-100">داری می‌ری سفر؟</span>
-              <span className="block text-sm text-gray-500">شهر و تاریخ رو بگو، برنامه‌ی سفرت رو می‌چینیم.</span>
+              <span className="block font-semibold">داری می‌ری سفر؟</span>
+              <span className="block text-sm text-white/90">شهر و تاریخ رو بگو، برنامه‌ی سفرت رو می‌چینیم.</span>
             </span>
-            <ChevronLeft className="w-5 h-5 text-gray-400 shrink-0" />
+            <ChevronLeft className="w-5 h-5 text-white/80 shrink-0" />
           </button>
         </>
       )}
