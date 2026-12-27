@@ -21,9 +21,9 @@ export function AdminContent({ kind, noun, items, detail, form, onChanged }: Pro
 
   if (editing) {
     return (
-      <div className="glass border rounded-2xl p-6 w-full relative" dir="rtl">
-        <button type="button" aria-label="بستن" onClick={() => setEditing(null)} className="absolute top-4 left-4 p-2 glass-soft text-gray-600 dark:text-gray-300 rounded-full"><X className="w-5 h-5" /></button>
-        <h3 className="font-bold text-lg mb-4 text-[#4C1D95] dark:text-gray-100">{editing === 'new' ? `افزودن ${noun}` : `ویرایش ${noun}: ${name(editing)}`}</h3>
+      <div className="card border rounded-2xl p-6 w-full relative" dir="rtl">
+        <button type="button" aria-label="بستن" onClick={() => setEditing(null)} className="absolute top-4 left-4 p-2 soft text-gray-600 dark:text-gray-300 rounded-full"><X className="w-5 h-5" /></button>
+        <h3 className="font-bold text-lg mb-4 text-gray-900 dark:text-gray-100">{editing === 'new' ? `افزودن ${noun}` : `ویرایش ${noun}: ${name(editing)}`}</h3>
         {form(editing === 'new' ? null : editing, done)}
       </div>
     );
@@ -37,19 +37,19 @@ export function AdminContent({ kind, noun, items, detail, form, onChanged }: Pro
     onChanged();
   };
   const shown = items.filter(i => !query.trim() || String(name(i)).includes(query.trim()));
-  const action = 'p-2.5 rounded-lg glass-soft hover:bg-gray-200 dark:hover:bg-white/10 text-gray-600 dark:text-gray-300';
+  const action = 'p-2.5 rounded-xl soft hover:bg-gray-200 dark:hover:bg-white/10 text-gray-600 dark:text-gray-300';
   return (
     <div className="space-y-4" dir="rtl">
       <div className="flex gap-2">
         <div className="relative flex-1">
           <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
-          <input type="search" aria-label={`جستجوی ${noun}`} placeholder={`جستجوی ${noun}`} value={query} onChange={e => setQuery(e.target.value)} className="w-full pr-10 pl-4 py-3 border rounded-xl text-sm glass" />
+          <input type="search" aria-label={`جستجوی ${noun}`} placeholder={`جستجوی ${noun}`} value={query} onChange={e => setQuery(e.target.value)} className="field w-full pr-10" />
         </div>
-        <button onClick={() => setEditing('new')} className="px-4 rounded-xl bg-teal-600 dark:bg-[#7C3AED] text-white text-sm font-bold flex items-center gap-1 shrink-0"><Plus className="w-4 h-4" /> افزودن</button>
+        <button onClick={() => setEditing('new')} className="px-4 rounded-xl bg-brand-600 dark:bg-brand-700 text-white text-sm font-bold flex items-center gap-1 shrink-0"><Plus className="w-4 h-4" /> افزودن</button>
       </div>
-      <div className="glass border border-gray-300 dark:border-white/20 rounded-xl overflow-x-auto shadow-sm">
+      <div className="card border border-gray-300 dark:border-white/20 rounded-xl overflow-x-auto">
         <table className="w-full text-sm text-right">
-          <thead className="glass-soft text-gray-700 dark:text-gray-300 font-medium">
+          <thead className="soft text-gray-700 dark:text-gray-300 font-medium">
             <tr><th className="px-4 py-3">نام</th>{detail && <th className="px-4 py-3">{detail.title}</th>}<th className="px-4 py-3">وضعیت</th><th className="px-4 py-3">عملیات</th></tr>
           </thead>
           <tbody className="divide-y divide-gray-100 dark:divide-white/10">

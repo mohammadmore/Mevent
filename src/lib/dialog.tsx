@@ -94,12 +94,12 @@ export function DialogHost() {
       dir="rtl"
     >
       <form
-        className="w-full sm:max-w-md glass-strong rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl border animate-in slide-in-from-bottom-4"
+        className="w-full sm:max-w-md sheet rounded-t-2xl sm:rounded-2xl p-6 shadow-2xl border animate-in slide-in-from-bottom-4"
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => { e.preventDefault(); if (canSubmit) close(true); }}
       >
         <div className="flex items-start gap-3 mb-4">
-          <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${opts.danger ? 'bg-red-100 text-red-600 dark:bg-red-500/20' : 'bg-teal-600/10 text-teal-600 dark:bg-[#8B5CF6]/10 dark:text-[#C4B5FD]'}`}>
+          <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${opts.danger ? 'bg-red-100 text-red-600 dark:bg-red-500/20' : 'bg-brand-600/10 text-brand-600 dark:bg-brand-600/10 dark:text-brand-300'}`}>
             {opts.danger ? <AlertTriangle className="w-5 h-5" /> : <HelpCircle className="w-5 h-5" />}
           </div>
           <div className="flex-1">
@@ -119,7 +119,7 @@ export function DialogHost() {
                   <Choice
                     key={c}
                     selected={value === c}
-                    pill="rounded-full bg-teal-600 dark:bg-[#7C3AED]"
+                    pill="rounded-full bg-brand-600 dark:bg-brand-700"
                     onClick={() => setValue(c)}
                     className={`px-3 min-h-[36px] rounded-full text-xs font-medium border ${value === c ? 'text-white border-transparent' : 'border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300'}`}
                   >
@@ -135,7 +135,7 @@ export function DialogHost() {
                 onChange={(e) => setValue(e.target.value)}
                 placeholder={current.opts.placeholder}
                 rows={4}
-                className="w-full glass-soft border border-gray-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-teal-600 dark:focus:ring-[#8B5CF6]/40"
+                className="field w-full"
               />
             ) : (
               <input
@@ -147,7 +147,7 @@ export function DialogHost() {
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
                 placeholder={current.opts.placeholder}
-                className="w-full glass-soft border border-gray-200 dark:border-white/10 rounded-xl px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-600 dark:focus:ring-[#8B5CF6]/40"
+                className="field w-full"
               />
             )}
             {minLength > 1 && value.trim().length < minLength && (
@@ -160,11 +160,11 @@ export function DialogHost() {
           <button
             type="submit"
             disabled={!canSubmit}
-            className={`flex-1 py-3 rounded-xl font-bold text-sm transition-colors disabled:opacity-50 ${opts.danger ? 'bg-red-600 text-white hover:bg-red-700' : 'bg-teal-600 text-white hover:bg-teal-700 dark:bg-[#7C3AED] dark:text-white dark:hover:bg-[#6D28D9]'}`}
+            className={`flex-1 py-3 rounded-xl font-bold text-sm transition-colors disabled:opacity-50 ${opts.danger ? 'bg-red-600 text-white hover:bg-red-700' : 'bg-brand-600 text-white hover:bg-brand-700 dark:bg-brand-700 dark:text-white dark:hover:bg-brand-800'}`}
           >
             {opts.confirmText || 'تأیید'}
           </button>
-          <button type="button" onClick={() => close(false)} className="flex-1 py-3 rounded-xl font-bold text-sm glass-soft text-gray-700 dark:text-gray-300">
+          <button type="button" onClick={() => close(false)} className="flex-1 py-3 rounded-xl font-semibold text-sm soft text-gray-700 dark:text-gray-300">
             {opts.cancelText || 'انصراف'}
           </button>
         </div>

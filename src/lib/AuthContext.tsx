@@ -122,7 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const verifyCode = useCallback(async (phone: string, code: string) => {
     const res = await api<any>('/api/auth/otp/verify', { body: { phone, code, inviteCode: peekInviteCode() }, silent: true });
     settleInvite(res.created);
-    if (res.created && res.data.points > 0) showToast('به می‌ونت خوش آمدید! امتیاز هدیه دعوت به حساب شما اضافه شد.', 'success');
+    if (res.created && res.data.points > 0) showToast('به می‌ونت خوش اومدی! امتیاز هدیه دعوت به حسابت اضافه شد.', 'success');
     enter(res);
     return { created: Boolean(res.created) };
   }, [enter]);

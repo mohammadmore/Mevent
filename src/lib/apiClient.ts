@@ -46,7 +46,7 @@ export async function fetchWithRetry<T = any>(url: string, options: RequestOptio
         const errorMessage = errorData.error || errorData.message || `خطای سرور (${response.status})`;
 
         if (response.status === 429) {
-          showToast('تعداد درخواست‌های شما بیش از حد مجاز است. لطفا چند ثانیه صبر کنید.', 'warning');
+          showToast('درخواست‌ها خیلی زیاد شد. چند ثانیه صبر کن.', 'warning');
           throw new ApiError(errorMessage, 429, errorData);
         }
 
@@ -70,7 +70,7 @@ export async function fetchWithRetry<T = any>(url: string, options: RequestOptio
         attempt++;
         await new Promise(r => setTimeout(r, retryDelayMs * attempt));
       } else {
-        showToast('مشکل در برقراری ارتباط با سرور. لطفا اتصال اینترنت خود را بررسی کنید.', 'error');
+        showToast('ارتباط با سرور برقرار نشد. اینترنتت رو چک کن.', 'error');
         throw new ApiError('مشکل برقراری ارتباط با سرور', 0, { originalError: err.message });
       }
     }
@@ -117,8 +117,8 @@ export async function api<T = any>(url: string, opts: ApiOptions = {}): Promise<
   } catch (err: any) {
     if (err?.name === 'AbortError') throw err;
     const message = typeof navigator !== 'undefined' && navigator.onLine === false
-      ? 'شما آفلاین هستید. پس از اتصال به اینترنت دوباره تلاش کنید.'
-      : 'مشکل در برقراری ارتباط با سرور. لطفا اتصال اینترنت خود را بررسی کنید.';
+      ? 'آفلاینی. وقتی به اینترنت وصل شدی دوباره امتحان کن.'
+      : 'ارتباط با سرور برقرار نشد. اینترنتت رو چک کن.';
     if (!opts.silent) showToast(message, 'error');
     throw new ApiError(message, 0);
   }
@@ -132,7 +132,7 @@ export async function api<T = any>(url: string, opts: ApiOptions = {}): Promise<
 
   if (!response.ok) {
     const message = data?.error || data?.message || (response.status === 429
-      ? 'تعداد درخواست‌های شما بیش از حد مجاز است. لطفا چند ثانیه صبر کنید.'
+      ? 'درخواست‌ها خیلی زیاد شد. چند ثانیه صبر کن.'
       : `خطای سرور (${response.status})`);
     if (!opts.silent) showToast(message, response.status === 429 ? 'warning' : 'error');
     throw new ApiError(message, response.status, data);

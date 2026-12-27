@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../lib/AuthContext';
 import { useToast } from './Toast';
-import { Sparkles } from 'lucide-react';
+
 import { ImageInput } from './ImageInput';
 import { saveContent } from '../lib/saveContent';
 
@@ -38,28 +38,24 @@ export default function FlowForm({ onSuccess, initialData, isAdmin }: any) {
 
   return (
     <div className="space-y-6" dir="rtl">
-      <h2 className="text-2xl font-bold text-[#4C1D95] dark:text-gray-100 mb-6 flex items-center gap-2">
-        <Sparkles className="w-6 h-6 text-teal-600 dark:text-[#C4B5FD]" />
-        {initialData ? 'ویرایش جریان' : 'ایجاد جریان جدید'}
-      </h2>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-sm text-gray-400 mb-1">عنوان جریان (مثلا: برای گیمرها)</label>
-          <input required type="text" value={formData.title} onChange={e => setFormData({ ...formData, title: e.target.value, name: e.target.value })} className="w-full px-3 py-2 border border-gray-200 dark:border-white/10 rounded-xl bg-white/50 dark:bg-black/50 text-gray-800 dark:text-gray-100" />
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">عنوان جریان (مثلا: برای گیمرها)</label>
+          <input required type="text" value={formData.title} onChange={e => setFormData({ ...formData, title: e.target.value, name: e.target.value })} className="field w-full" />
         </div>
         <div>
-          <label className="block text-sm text-gray-400 mb-1">تگ مرتبط (برای فیلتر خودکار رویدادها، مثلا: گیم)</label>
-          <input required type="text" value={formData.tag} onChange={e => setFormData({ ...formData, tag: e.target.value })} className="w-full px-3 py-2 border border-gray-200 dark:border-white/10 rounded-xl bg-white/50 dark:bg-black/50 text-gray-800 dark:text-gray-100" />
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">تگ مرتبط (برای فیلتر خودکار رویدادها، مثلا: گیم)</label>
+          <input required type="text" value={formData.tag} onChange={e => setFormData({ ...formData, tag: e.target.value })} className="field w-full" />
         </div>
         <div>
-          <label className="block text-sm text-gray-400 mb-1">توضیحات</label>
-          <textarea required rows={3} value={formData.description || ''} onChange={e => setFormData({ ...formData, description: e.target.value })} className="w-full px-3 py-2 border border-gray-200 dark:border-white/10 rounded-xl bg-white/50 dark:bg-black/50 text-gray-800 dark:text-gray-100"></textarea>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">توضیحات</label>
+          <textarea required rows={3} value={formData.description || ''} onChange={e => setFormData({ ...formData, description: e.target.value })} className="field w-full"></textarea>
         </div>
         <div>
-          <label className="block text-sm text-gray-400 mb-1">آدرس تصویر کاور</label>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">آدرس تصویر کاور</label>
           <ImageInput label="آدرس تصویر کاور" value={formData.coverImage || ''} onChange={(coverImage) => setFormData((prev: any) => ({ ...prev, coverImage }))} />
         </div>
-        <button type="submit" disabled={loading} className="w-full py-3 bg-teal-600 text-white dark:bg-[#7C3AED] dark:text-white rounded-xl font-bold hover:bg-teal-700 dark:hover:bg-[#6D28D9] transition-colors disabled:opacity-50">
+        <button type="submit" disabled={loading} className="w-full py-3 bg-brand-600 dark:bg-brand-700 text-white rounded-xl font-semibold hover:bg-brand-700 dark:hover:bg-brand-800 transition-colors disabled:opacity-50">
           {loading ? 'در حال ثبت...' : 'ثبت جریان'}
         </button>
       </form>

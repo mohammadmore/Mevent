@@ -59,7 +59,7 @@ export default function QuickSearch({ onClose }: { onClose: () => void }) {
       setResult({ q, events: res.data, filters: res.filters });
     } catch (err) {
       if (id !== latest.current) return;
-      setError(err instanceof ApiError && err.status === 429 ? 'چند ثانیه صبر کنید و دوباره جستجو کنید.' : 'جستجو انجام نشد. دوباره تلاش کنید.');
+      setError(err instanceof ApiError && err.status === 429 ? 'چند ثانیه صبر کن و دوباره جستجو کن.' : 'جستجو انجام نشد. دوباره امتحان کن.');
     } finally {
       if (id === latest.current) setLoading(false);
     }
@@ -74,12 +74,12 @@ export default function QuickSearch({ onClose }: { onClose: () => void }) {
 
   const open = (e: Event) => { onClose(); navigate(`/events/${e.id}`); };
   const f = result?.filters;
-  const pill = 'inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-teal-600/10 dark:bg-[#8B5CF6]/10 text-teal-700 dark:text-[#C4B5FD]';
+  const pill = 'inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-brand-600/10 dark:bg-brand-600/10 text-brand-700 dark:text-brand-300';
 
   return (
     <div className="flex flex-col h-full text-right" dir="rtl" role="dialog" aria-modal="true" aria-label="جستجوی سریع">
-      <form onSubmit={(e) => { e.preventDefault(); search(); }} className="p-4 glass border-b flex items-center gap-2">
-        <div className="flex-1 flex items-center gap-2 glass-soft rounded-full px-4 py-2.5 focus-within:ring-2 focus-within:ring-teal-600 dark:focus-within:ring-[#8B5CF6]/50">
+      <form onSubmit={(e) => { e.preventDefault(); search(); }} className="p-4 card border-b flex items-center gap-2">
+        <div className="flex-1 flex items-center gap-2 soft rounded-full px-4 py-2.5 focus-within:ring-2 focus-within:ring-brand-600 dark:focus-within:ring-brand-600/50">
           <Search className="w-4 h-4 text-gray-400 shrink-0" />
           <input
             ref={inputRef}
@@ -91,7 +91,7 @@ export default function QuickSearch({ onClose }: { onClose: () => void }) {
             onChange={e => setInput(e.target.value)}
             className="flex-1 bg-transparent outline-none text-sm text-gray-900 dark:text-gray-100"
           />
-          {loading && <span className="w-4 h-4 rounded-full border-2 border-teal-600 dark:border-[#A78BFA] border-t-transparent animate-spin shrink-0" />}
+          {loading && <span className="w-4 h-4 rounded-full border-2 border-brand-600 dark:border-brand-400 border-t-transparent animate-spin shrink-0" />}
         </div>
         <button type="button" onClick={onClose} aria-label="بستن" className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-gray-100 dark:hover:bg-white/10 shrink-0">
           <X className="w-5 h-5" />
@@ -104,15 +104,15 @@ export default function QuickSearch({ onClose }: { onClose: () => void }) {
         {!result && !error && (
           suggestions === null ? (
             <div className="flex flex-wrap gap-2" aria-busy="true">
-              {[110, 140, 96, 128].map((w, i) => <span key={i} className="h-10 rounded-full glass-soft animate-pulse" style={{ width: w }} />)}
+              {[110, 140, 96, 128].map((w, i) => <span key={i} className="h-10 rounded-full soft animate-pulse" style={{ width: w }} />)}
             </div>
           ) : suggestions.length ? (
             <div className="flex flex-wrap gap-2 animate-in fade-in duration-300">
               {suggestions.map(x => (
                 <button key={x.q} type="button" onClick={() => search(x.q)} title={`${pNum(x.count)} رویداد`}
-                  className="inline-flex items-center gap-1.5 text-sm px-3 min-h-[40px] rounded-full glass border text-gray-700 dark:text-gray-300 hover:border-teal-500">
+                  className="inline-flex items-center gap-1.5 text-sm px-3 min-h-[40px] rounded-full card border text-gray-700 dark:text-gray-300 hover:border-brand-500">
                   {x.q}
-                  <span className="text-[11px] text-gray-500 dark:text-gray-400">{pNum(x.count)}</span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">{pNum(x.count)}</span>
                 </button>
               ))}
             </div>
@@ -137,14 +137,14 @@ export default function QuickSearch({ onClose }: { onClose: () => void }) {
                 <SearchX className="w-10 h-10 mx-auto opacity-60" />
                 <p>چیزی پیدا نشد.</p>
                 <div className="flex justify-center gap-2 pt-2">
-                  <button type="button" onClick={() => { onClose(); navigate('/bored'); }} className="px-3 py-2 rounded-xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white text-sm font-bold">یه چیزی پیشنهاد بده</button>
-                  <button type="button" onClick={() => { onClose(); navigate('/free'); }} className="px-3 py-2 rounded-xl bg-white dark:bg-white/10 border border-gray-200 dark:border-white/10 text-sm font-bold text-gray-800 dark:text-gray-200">بدون خرج</button>
+                  <button type="button" onClick={() => { onClose(); navigate('/bored'); }} className="px-3 py-2 rounded-xl bg-brand-600 dark:bg-brand-700 text-white text-sm font-semibold">یه چیزی پیشنهاد بده</button>
+                  <button type="button" onClick={() => { onClose(); navigate('/free'); }} className="px-3 py-2 rounded-xl bg-white dark:bg-white/10 border border-gray-200 dark:border-white/10 text-sm font-semibold text-gray-800 dark:text-gray-200">بدون خرج</button>
                 </div>
               </div>
             ) : f.from ? (
               groupEventsByDay(result.events, f.from).map(g => (
                 <section key={g.key} className="space-y-2">
-                  <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300">{g.title}</h3>
+                  <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">{g.title}</h3>
                   {g.events.map(e => <EventRow key={e.id} event={e} onSelect={open} />)}
                 </section>
               ))

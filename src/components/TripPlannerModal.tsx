@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Choice, SlideGroup } from './Slide';
-const PILL = 'bg-teal-600 dark:bg-[#7C3AED]';
+const PILL = 'bg-brand-600 dark:bg-brand-700';
 import { motion, AnimatePresence } from 'motion/react';
-import { Plane, Calendar, MapPin, X, Clock, Share2, Bookmark, Search, PlusCircle, Trash2, CalendarX } from 'lucide-react';
+import { Calendar, MapPin, X, Clock, Share2, Bookmark, Search, PlusCircle, Trash2, CalendarX } from 'lucide-react';
 import { Event, Place } from '../types';
 import JalaliCalendarPicker from './JalaliCalendarPicker';
 import { EventRow, groupEventsByDay } from './EventRow';
@@ -116,7 +116,7 @@ export default function TripPlannerModal({ isOpen, onClose, onSelectEvent, share
     setLoadingShared(true);
     api<{ data: TripPlan }>(`/api/trips/${sharedTripId}`, { silent: true })
       .then(d => { openPlan(d.data, Boolean(d.data.isOwner)); })
-      .catch(() => { showToast('این برنامه سفر پیدا نشد یا خصوصی است.', 'error'); setViewMode('form'); })
+      .catch(() => { showToast('این برنامه سفر پیدا نشد یا خصوصیه.', 'error'); setViewMode('form'); })
       .finally(() => setLoadingShared(false));
   }, [sharedTripId]);
 
@@ -167,7 +167,7 @@ export default function TripPlannerModal({ isOpen, onClose, onSelectEvent, share
   const handleSave = async () => {
     try {
       const id = await saveTrip();
-      if (id) showToast('برنامه سفر در حساب شما ذخیره شد.', 'success');
+      if (id) showToast('برنامه سفر توی حسابت ذخیره شد.', 'success');
     } catch { /* toast shown */ }
   };
 
@@ -203,38 +203,34 @@ export default function TripPlannerModal({ isOpen, onClose, onSelectEvent, share
   if (!isOpen) return null;
 
   const chip = (active: boolean) => `px-4 py-2 rounded-xl text-sm font-medium transition-colors ${active
-    ? 'bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white font-bold'
-    : 'glass-soft text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10'}`;
+    ? 'bg-brand-600 dark:bg-brand-700 text-white font-bold'
+    : 'soft text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10'}`;
   // Selected chips get their background from the sliding highlight (Choice), not from here.
-  const choiceChip = (active: boolean) => `px-4 py-2 rounded-xl text-sm font-medium ${active ? 'text-white font-bold' : 'glass-soft text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10'}`;
-  const quickRange = (days: number) => { setStartDate(dayIso(0)); setEndDate(dayIso(days - 1)); };
+  const choiceChip = (active: boolean) => `px-4 py-2 rounded-xl text-sm font-medium ${active ? 'text-white font-bold' : 'soft text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10'}`;
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[150] flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-md overflow-y-auto" dir="rtl" role="dialog" aria-modal="true" aria-label="برنامه‌ریزی سفر">
+      <div className="fixed inset-0 z-[150] flex items-center justify-center p-3 sm:p-6 bg-black/60 overflow-y-auto" dir="rtl" role="dialog" aria-modal="true" aria-label="برنامه‌ریزی سفر">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="relative w-full max-w-3xl glass-strong border rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col"
+          className="relative w-full max-w-3xl sheet border rounded-2xl shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col"
         >
-          <div className="p-5 bg-gradient-to-l from-[#3B4FD8] via-[#6A2BC9] to-[#B01C82] dark:bg-gradient-to-r dark:from-[#18181b] dark:via-[#222226] dark:to-[#18181b] border-b border-white/10 text-white flex items-center justify-between shrink-0">
+          <div className="p-5 sheet border-b text-gray-900 dark:text-gray-100 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-white/10 dark:bg-[#8B5CF6]/20 flex items-center justify-center text-white dark:text-[#C4B5FD] border border-white/20">
-                <Plane className="w-5 h-5" />
-              </div>
               <div>
                 <h2 className="text-xl font-bold">برنامه سفر</h2>
-                <p className="text-xs text-teal-100 dark:text-gray-400 mt-0.5">رویدادهای شهر مقصد در روزهای سفر</p>
+                <p className="text-sm text-gray-500 mt-0.5">برنامه‌های شهر مقصد در روزهای سفر</p>
               </div>
             </div>
             <div className="flex items-center gap-2">
               {savedPlans.length > 0 && viewMode !== 'list' && (
-                <button onClick={() => setViewMode('list')} className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-2">
+                <button onClick={() => setViewMode('list')} className="px-3 py-2 rounded-xl soft text-gray-700 dark:text-gray-300 text-xs font-bold flex items-center gap-2">
                   <Bookmark className="w-4 h-4" /> سفرهای من ({pNum(savedPlans.length)})
                 </button>
               )}
-              <button onClick={onClose} aria-label="بستن" className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white">
+              <button onClick={onClose} aria-label="بستن" className="w-10 h-10 rounded-full soft flex items-center justify-center text-gray-700 dark:text-gray-300">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -242,19 +238,19 @@ export default function TripPlannerModal({ isOpen, onClose, onSelectEvent, share
 
           <div key={loadingShared ? 'loading' : viewMode} className="p-5 sm:p-6 overflow-y-auto flex-1 screen-fade">
             {loadingShared ? (
-              <div className="py-16 flex justify-center"><div className="w-10 h-10 rounded-full border-4 border-teal-600/20 border-t-teal-600 animate-spin" /></div>
+              <div className="py-16 flex justify-center"><div className="w-10 h-10 rounded-full border-4 border-brand-600/20 border-t-brand-600 animate-spin" /></div>
             ) : viewMode === 'result' && plan ? (
               <div className="space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-teal-50 dark:bg-white/5 border border-teal-100 dark:border-white/10">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl soft">
                   <div className="space-y-1">
-                    <h3 className="font-black text-lg text-gray-900 dark:text-gray-100 flex items-center gap-2"><MapPin className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" />{plan.city}</h3>
+                    <h3 className="font-bold text-lg text-gray-900 dark:text-gray-100 flex items-center gap-2"><MapPin className="w-5 h-5 text-brand-600 dark:text-brand-300" />{plan.city}</h3>
                     <p className="text-sm text-gray-600 dark:text-gray-400">{rangeLabel(plan)} · {pNum(plan.events.length)} رویداد</p>
                   </div>
                   <div className="flex gap-2">
-                    <button onClick={handleSave} className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold ${isSaved ? 'bg-emerald-600 text-white' : 'bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white'}`}>
+                    <button onClick={handleSave} className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold ${isSaved ? 'bg-emerald-600 text-white' : 'bg-brand-600 dark:bg-brand-700 text-white'}`}>
                       <Bookmark className="w-4 h-4" /> {isSaved ? 'ذخیره شد' : plan.isOwner === false ? 'ذخیره در سفرهای من' : 'ذخیره'}
                     </button>
-                    <button onClick={handleShare} className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium glass border text-gray-700 dark:text-gray-200">
+                    <button onClick={handleShare} className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium card border text-gray-700 dark:text-gray-200">
                       <Share2 className="w-4 h-4" /> {copiedLink ? 'لینک کپی شد' : 'اشتراک‌گذاری'}
                     </button>
                   </div>
@@ -263,14 +259,14 @@ export default function TripPlannerModal({ isOpen, onClose, onSelectEvent, share
                 {plan.events.length === 0 ? (
                   <div className="py-10 text-center space-y-2 text-gray-500 dark:text-gray-400">
                     <CalendarX className="w-10 h-10 mx-auto opacity-60" />
-                    <p className="font-bold text-gray-700 dark:text-gray-300">فعلاً رویدادی در {plan.city} برای این روزها موجود نیست.</p>
-                    <p className="text-sm">تاریخ یا شهر دیگری را امتحان کنید.</p>
+                    <p className="font-bold text-gray-700 dark:text-gray-300">فعلاً توی {plan.city} برای این روزها برنامه‌ای نیست.</p>
+                    <p className="text-sm">یه تاریخ یا شهر دیگه رو امتحان کن.</p>
                   </div>
                 ) : (
                   groupEventsByDay(plan.events, plan.startDate).map(group => (
                     <section key={group.key} className="space-y-2">
                       <h4 className="font-bold text-sm text-gray-700 dark:text-gray-300 flex items-center gap-2">
-                        <Calendar className="w-4 h-4 text-teal-600 dark:text-[#C4B5FD]" /> {group.title}
+                        <Calendar className="w-4 h-4 text-brand-600 dark:text-brand-300" /> {group.title}
                         <span className="text-xs font-normal text-gray-400">({pNum(group.events.length)})</span>
                       </h4>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -280,7 +276,7 @@ export default function TripPlannerModal({ isOpen, onClose, onSelectEvent, share
                   ))
                 )}
 
-                <button type="button" onClick={newTrip} className="w-full py-3 rounded-2xl glass-soft text-gray-700 dark:text-gray-200 font-bold text-sm flex items-center justify-center gap-2">
+                <button type="button" onClick={newTrip} className="w-full py-3 rounded-2xl soft text-gray-700 dark:text-gray-200 font-bold text-sm flex items-center justify-center gap-2">
                   <PlusCircle className="w-4 h-4" /> سفر جدید
                 </button>
               </div>
@@ -288,19 +284,19 @@ export default function TripPlannerModal({ isOpen, onClose, onSelectEvent, share
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">سفرهای ذخیره‌شده</h3>
-                  <button onClick={newTrip} className="px-4 py-2 bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white rounded-xl text-sm font-bold flex items-center gap-2">
+                  <button onClick={newTrip} className="px-4 py-2 bg-brand-600 dark:bg-brand-700 text-white rounded-xl text-sm font-semibold flex items-center gap-2">
                     <PlusCircle className="w-4 h-4" /> سفر جدید
                   </button>
                 </div>
                 {savedPlans.length === 0 ? (
-                  <p className="text-sm text-gray-500">هیچ سفری ذخیره نشده است.</p>
+                  <p className="text-sm text-gray-500">هنوز سفری ذخیره نکردی.</p>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {savedPlans.map(saved => (
                       <div key={saved.id} role="button" tabIndex={0} onClick={() => openPlan(saved, true)} onKeyDown={e => e.key === 'Enter' && openPlan(saved, true)}
-                        className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl flex items-start justify-between gap-3 glass-soft cursor-pointer hover:border-teal-500 dark:hover:border-[#A78BFA]">
+                        className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl flex items-start justify-between gap-3 soft cursor-pointer hover:border-brand-500 dark:hover:border-brand-400">
                         <div className="space-y-1 min-w-0">
-                          <div className="flex items-center gap-2 font-bold text-gray-900 dark:text-gray-100"><MapPin className="w-4 h-4 text-teal-600 dark:text-[#C4B5FD]" />{saved.city}</div>
+                          <div className="flex items-center gap-2 font-bold text-gray-900 dark:text-gray-100"><MapPin className="w-4 h-4 text-brand-600 dark:text-brand-300" />{saved.city}</div>
                           {saved.startDate && saved.endDate && <div className="text-xs text-gray-600 dark:text-gray-400">{rangeLabel(saved)}</div>}
                           <div className="text-xs text-gray-500 flex items-center gap-1"><Clock className="w-3 h-3" /> {pNum((saved.events || []).length)} رویداد</div>
                         </div>
@@ -316,11 +312,11 @@ export default function TripPlannerModal({ isOpen, onClose, onSelectEvent, share
               <form onSubmit={handleSearch} className="space-y-6">
                 <div className="space-y-3">
                   <label className="text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-                    <MapPin className="w-4 h-4 text-teal-600 dark:text-[#C4B5FD]" /> شهر مقصد
+                    <MapPin className="w-4 h-4 text-brand-600 dark:text-brand-300" /> شهر مقصد
                   </label>
                   {cities === null ? (
                     <div className="flex flex-wrap gap-2" aria-busy="true">
-                      {[64, 56, 72, 60].map((w, i) => <span key={i} className="h-10 rounded-xl glass-soft animate-pulse" style={{ width: w }} />)}
+                      {[64, 56, 72, 60].map((w, i) => <span key={i} className="h-10 rounded-xl soft animate-pulse" style={{ width: w }} />)}
                     </div>
                   ) : cities.length ? (
                     <SlideGroup>
@@ -329,40 +325,35 @@ export default function TripPlannerModal({ isOpen, onClose, onSelectEvent, share
                         <Choice key={c} selected={city === c && !customCity} pill={`rounded-xl ${PILL}`} onClick={() => { setCity(c); setCustomCity(''); }}
                           title={`${pNum(ne)} رویداد و ${pNum(np)} پاتوق`} className={`${choiceChip(city === c && !customCity)} inline-flex items-center gap-1.5`}>
                           {c}
-                          <span className={`text-[11px] font-normal ${city === c && !customCity ? 'text-white/80' : 'text-gray-500 dark:text-gray-400'}`}>{pNum(ne + np)}</span>
+                          <span className={`text-xs font-normal ${city === c && !customCity ? 'text-white/80' : 'text-gray-500 dark:text-gray-400'}`}>{pNum(ne + np)}</span>
                         </Choice>
                       ))}
                     </div>
                     </SlideGroup>
                   ) : (
-                    <p className="text-sm text-gray-600 dark:text-gray-400">هنوز در هیچ شهری رویداد یا پاتوقی ثبت نشده است. نام شهر را بنویسید:</p>
+                    <p className="text-sm text-gray-600 dark:text-gray-400">هنوز توی هیچ شهری برنامه یا پاتوقی ثبت نشده. اسم شهر رو بنویس:</p>
                   )}
                   <input
                     type="text"
                     aria-label="شهر دیگر"
-                    placeholder={cities && !cities.length ? 'نام شهر' : 'یا نام شهر دیگری را بنویسید'}
+                    placeholder={cities && !cities.length ? 'نام شهر' : 'یا اسم یه شهر دیگه رو بنویس'}
                     value={customCity}
                     onChange={(e) => setCustomCity(e.target.value)}
-                    className="w-full bg-gray-50 dark:bg-[#222226] border border-gray-200 dark:border-white/10 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-teal-600 dark:focus:border-[#A78BFA]"
+                    className="field w-full"
                   />
                 </div>
 
                 <div className="space-y-3">
-                  <label className="text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-                    <Calendar className="w-4 h-4 text-teal-600 dark:text-[#C4B5FD]" /> تاریخ سفر
+                  <label className="text-sm font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-brand-600 dark:text-brand-300" /> تاریخ سفر
                   </label>
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => quickRange(1)} className={chip(false)}>فقط امروز</button>
-                    <button type="button" onClick={() => quickRange(3)} className={chip(false)}>۳ روز</button>
-                    <button type="button" onClick={() => quickRange(7)} className={chip(false)}>یک هفته</button>
-                  </div>
                   <JalaliCalendarPicker startDateIso={startDate} endDateIso={endDate} onChangeRange={(s, e) => { setStartDate(s); setEndDate(e); }} />
                 </div>
 
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="w-full bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white py-4 rounded-2xl font-black text-base flex items-center justify-center gap-2 disabled:opacity-60"
+                  className="w-full bg-brand-600 dark:bg-brand-700 text-white py-4 rounded-xl font-semibold text-base flex items-center justify-center gap-2 disabled:opacity-60"
                 >
                   {isLoading ? <span className="w-5 h-5 rounded-full border-2 border-current border-t-transparent animate-spin" /> : <Search className="w-5 h-5" />}
                   رویدادهای {customCity.trim() || city} را نشان بده

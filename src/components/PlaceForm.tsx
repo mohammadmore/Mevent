@@ -217,42 +217,42 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
         <div>
           
         <div>
-          <label className="block text-sm text-gray-400 mb-1">شهر</label>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">شهر</label>
           <input 
             type="text" 
-            className="w-full glass-soft border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white" 
+            className="field w-full" 
             value={formData.city || ''} 
             onChange={e => setFormData({...formData, city: e.target.value})} 
             required
           />
         </div>
 
-        <label className="block text-sm text-gray-400 mb-1">نام پاتوق</label>
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">نام پاتوق</label>
           <input 
             type="text" 
-            className="w-full glass-soft border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white" 
+            className="field w-full" 
             value={formData.name || ''} 
             onChange={e => setFormData({...formData, name: e.target.value})} 
           />
         </div>
 
         <div>
-          <label className="block text-sm text-gray-400 mb-1">آدرس متنی</label>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">آدرس متنی</label>
           <input 
             type="text" 
-            className="w-full glass-soft border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white" 
+            className="field w-full" 
             value={formData.address || ''} 
             onChange={e => setFormData({...formData, address: e.target.value})} 
           />
         </div>
         <div>
-          <label className="block text-sm text-gray-400 mb-1">لینک تصویر (کاور)</label>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">لینک تصویر (کاور)</label>
           <ImageInput label="لینک تصویر کاور" value={formData.imageUrl || ''} onChange={(imageUrl) => setFormData((prev: any) => ({ ...prev, imageUrl }))} />
         </div>
         <div>
-          <label className="block text-sm text-gray-400 mb-1">نوع کسب‌وکار</label>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">نوع کسب‌وکار</label>
           <select 
-            className="w-full glass-soft border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white"
+            className="field w-full"
             value={formData.type || ''} 
             onChange={e => setFormData({...formData, type: e.target.value})}
           >
@@ -264,22 +264,22 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
       </div>
 
       <div>
-        <label className="block text-sm text-gray-400 mb-1">گالری تصاویر</label>
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">گالری تصاویر</label>
         <div className="space-y-4">
           <ListInput
             rows={3}
             split={splitUrls}
-            className="w-full glass-soft border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white resize-none"
+            className="field w-full resize-none"
             placeholder="لینک تصاویر گالری؛ هر لینک در یک خط..."
             value={formData.galleryUrls}
             onChange={(galleryUrls) => setFormData({ ...formData, galleryUrls })}
           />
           <div 
-            className="border-2 border-dashed border-gray-300 dark:border-white/20 rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 dark:bg-[#1f1f23] transition-colors"
+            className="border-2 border-dashed border-gray-300 dark:border-white/20 rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 dark:bg-surface-2 transition-colors"
             onClick={() => galleryInputRef.current?.click()}
           >
             {galleryFiles.length > 0 ? (
-              <div className="text-sm text-teal-600 dark:text-[#C4B5FD] font-medium">{pNum(galleryFiles.length)} تصویر انتخاب شده</div>
+              <div className="text-sm text-brand-600 dark:text-brand-300 font-medium">{pNum(galleryFiles.length)} تصویر انتخاب شده</div>
             ) : (
               <>
                 <ImageIcon className="w-8 h-8 text-gray-400 mb-2" />
@@ -303,9 +303,9 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
       </div>
       
       <div>
-        <label className="block text-sm text-gray-400 mb-1">پاتوق شما واسه چه حال و هوایی مناسبه؟</label>
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">پاتوق شما واسه چه حال و هوایی مناسبه؟</label>
         <textarea 
-          className="w-full glass-soft border border-gray-200 dark:border-white/10 rounded-xl p-3 text-gray-900 dark:text-white h-24"
+          className="field w-full h-24"
           value={formData.description || ''}
           onChange={e => setFormData({...formData, description: e.target.value})}
         ></textarea>
@@ -313,9 +313,9 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
 
       <VibePicker value={formData.moods || []} onChange={(moods) => setFormData({ ...formData, moods })} />
 
-      <div className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl glass-soft">
-        <label className="block text-sm text-gray-400 mb-4 flex items-center gap-2 font-bold">
-          <Store className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" />
+      <div className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl soft">
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-4 flex items-center gap-2">
+          <Store className="w-5 h-5 text-brand-600 dark:text-brand-300" />
           امکانات و ویژگی‌ها
         </label>
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
@@ -329,14 +329,14 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
                 onClick={() => toggleFeature(feature.id)}
                 className={`flex flex-col items-center justify-center p-3 rounded-xl border transition-all ${
                   isSelected 
-                    ? 'bg-teal-600/10 border-teal-600/50 text-teal-600 dark:bg-[#8B5CF6]/10 dark:border-[#8B5CF6]/50 dark:text-[#C4B5FD]' 
+                    ? 'bg-brand-600/10 border-brand-600/50 text-brand-600 dark:bg-brand-600/10 dark:border-brand-600/50 dark:text-brand-300' 
                     : 'bg-white/5 border-white/10 text-gray-500 hover:bg-white/10'
                 }`}
               >
                 <div className="relative mb-2">
                   <Icon className="w-6 h-6" />
                   {isSelected && (
-                    <div className="absolute -top-1 -right-1 bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white rounded-full p-0.5">
+                    <div className="absolute -top-1 -right-1 bg-brand-600 dark:bg-brand-700 text-white rounded-full p-0.5">
                       <Check className="w-3 h-3" />
                     </div>
                   )}
@@ -348,24 +348,24 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
         </div>
       </div>
 
-      <div className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl glass-soft">
+      <div className="border border-gray-200 dark:border-white/10 p-4 rounded-2xl soft">
         <div className="flex items-center justify-between mb-4">
           <label className="flex items-center gap-2 font-bold text-gray-900 dark:text-white">
-            <Clock className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" />
+            <Clock className="w-5 h-5 text-brand-600 dark:text-brand-300" />
             ساعات کاری
           </label>
-          <div className="flex items-center bg-gray-200 dark:bg-white/10 rounded-lg p-1">
+          <div className="flex items-center bg-gray-200 dark:bg-white/10 rounded-xl p-1">
             <button
               type="button"
               onClick={() => setScheduleType('regular')}
-              className={`px-3 py-1.5 rounded-md text-sm transition-colors ${scheduleType === 'regular' ? 'bg-white dark:bg-black/40 text-teal-600 dark:text-[#C4B5FD] font-bold shadow-sm' : 'text-gray-600 dark:text-gray-400'}`}
+              className={`px-3 py-1.5 rounded-xl text-sm transition-colors ${scheduleType === 'regular' ? 'bg-white dark:bg-black/40 text-brand-600 dark:text-brand-300 font-bold shadow-sm' : 'text-gray-600 dark:text-gray-400'}`}
             >
               پیوسته
             </button>
             <button
               type="button"
               onClick={() => setScheduleType('variable')}
-              className={`px-3 py-1.5 rounded-md text-sm transition-colors ${scheduleType === 'variable' ? 'bg-white dark:bg-black/40 text-teal-600 dark:text-[#C4B5FD] font-bold shadow-sm' : 'text-gray-600 dark:text-gray-400'}`}
+              className={`px-3 py-1.5 rounded-xl text-sm transition-colors ${scheduleType === 'variable' ? 'bg-white dark:bg-black/40 text-brand-600 dark:text-brand-300 font-bold shadow-sm' : 'text-gray-600 dark:text-gray-400'}`}
             >
               متغیر (هفتگی)
             </button>
@@ -377,7 +377,7 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
             <div>
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm text-gray-600 dark:text-gray-400">بازه زمانی فعالیت</span>
-                <button type="button" onClick={addRegularTimeSlot} className="flex items-center gap-1 text-xs bg-teal-50 dark:bg-teal-900/30 text-teal-600 dark:text-[#C4B5FD] px-2 py-1 rounded-lg">
+                <button type="button" onClick={addRegularTimeSlot} className="flex items-center gap-1 text-xs bg-brand-50 dark:bg-brand-900/30 text-brand-600 dark:text-brand-300 px-2 py-1 rounded-xl">
                   <Plus className="w-3 h-3" />
                   افزودن بازه جدید
                 </button>
@@ -390,18 +390,18 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
                         type="time" 
                         value={slot.openTime} 
                         onChange={(e) => updateRegularTimeSlot(i, 'openTime', e.target.value)}
-                        className="flex-1 glass-soft border border-gray-200 dark:border-white/10 rounded-lg p-2 text-gray-900 dark:text-white text-sm"
+                        className="field flex-1"
                       />
                       <span className="text-gray-500">تا</span>
                       <input 
                         type="time" 
                         value={slot.closeTime} 
                         onChange={(e) => updateRegularTimeSlot(i, 'closeTime', e.target.value)}
-                        className="flex-1 glass-soft border border-gray-200 dark:border-white/10 rounded-lg p-2 text-gray-900 dark:text-white text-sm"
+                        className="field flex-1"
                       />
                     </div>
                     {regularTimeSlots.length > 1 && (
-                      <button type="button" onClick={() => removeRegularTimeSlot(i)} className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/20 rounded-lg">
+                      <button type="button" onClick={() => removeRegularTimeSlot(i)} className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/20 rounded-xl">
                         <Trash2 className="w-4 h-4" />
                       </button>
                     )}
@@ -418,7 +418,7 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
                     key={d.value}
                     type="button"
                     onClick={() => toggleHoliday(d.value)}
-                    className={`px-3 py-1.5 rounded-lg text-sm transition-colors border ${regularHolidays.includes(d.value) ? 'bg-red-50 border-red-200 text-red-600 dark:bg-red-500/20 dark:border-red-500/30 dark:text-red-400' : 'bg-white border-gray-200 text-gray-700 dark:bg-black/20 dark:border-white/10 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5'}`}
+                    className={`px-3 py-1.5 rounded-xl text-sm transition-colors border ${regularHolidays.includes(d.value) ? 'bg-red-50 border-red-200 text-red-600 dark:bg-red-500/20 dark:border-red-500/30 dark:text-red-400' : 'bg-white border-gray-200 text-gray-700 dark:bg-black/20 dark:border-white/10 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5'}`}
                   >
                     {d.label}
                   </button>
@@ -440,13 +440,13 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
                         type="checkbox" 
                         checked={sch.isClosed} 
                         onChange={(e) => updateVariableDay(dayIndex, 'isClosed', e.target.checked)}
-                        className="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+                        className="rounded border-gray-300 text-brand-600 focus:ring-brand-500"
                       />
                       تعطیل
                     </label>
                   </div>
                   {!sch.isClosed && (
-                    <button type="button" onClick={() => addVariableTimeSlot(dayIndex)} className="text-xs text-teal-600 dark:text-[#C4B5FD] hover:underline flex items-center gap-1">
+                    <button type="button" onClick={() => addVariableTimeSlot(dayIndex)} className="text-xs text-brand-600 dark:text-brand-300 hover:underline flex items-center gap-1">
                       <Plus className="w-3 h-3" />
                       افزودن بازه
                     </button>
@@ -461,14 +461,14 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
                           type="time" 
                           value={slot.openTime} 
                           onChange={(e) => updateVariableTimeSlot(dayIndex, slotIndex, 'openTime', e.target.value)}
-                          className="flex-1 glass-soft border border-gray-200 dark:border-white/10 rounded-lg p-2 text-gray-900 dark:text-white text-sm"
+                          className="field flex-1"
                         />
                         <span className="text-gray-500 text-sm">تا</span>
                         <input 
                           type="time" 
                           value={slot.closeTime} 
                           onChange={(e) => updateVariableTimeSlot(dayIndex, slotIndex, 'closeTime', e.target.value)}
-                          className="flex-1 glass-soft border border-gray-200 dark:border-white/10 rounded-lg p-2 text-gray-900 dark:text-white text-sm"
+                          className="field flex-1"
                         />
                         {sch.timeSlots.length > 1 && (
                           <button type="button" onClick={() => removeVariableTimeSlot(dayIndex, slotIndex)} className="text-red-500 p-2">
@@ -486,8 +486,8 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
       </div>
 
       <div>
-        <label className="block text-sm text-gray-400 mb-2 flex items-center gap-2 font-bold">
-          <MapPin className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" />
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-2">
+          <MapPin className="w-5 h-5 text-brand-600 dark:text-brand-300" />
           موقعیت مکانی دقیق روی نقشه
         </label>
         <div className="h-64 rounded-xl overflow-hidden border border-gray-200 dark:border-white/10 shadow-sm">
@@ -506,7 +506,7 @@ export default function PlaceForm({ onSuccess, initialData, isAdmin }: any) {
       <button 
         type="submit" 
         disabled={loading}
-        className="w-full bg-teal-600 hover:bg-teal-700 text-white dark:bg-[#7C3AED] dark:text-white dark:hover:bg-[#6D28D9] py-3 rounded-xl font-bold disabled:opacity-50 transition-colors"
+        className="w-full bg-brand-600 hover:bg-brand-700 text-white dark:bg-brand-700 dark:text-white dark:hover:bg-brand-800 py-3 rounded-xl font-semibold disabled:opacity-50 transition-colors"
       >
         {loading ? 'در حال ذخیره...' : 'ذخیره پاتوق'}
       </button>

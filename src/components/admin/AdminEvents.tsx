@@ -50,9 +50,9 @@ export function AdminEvents({ onChanged }: { onChanged: () => void }) {
 
   if (editing) {
     return (
-      <div className="glass rounded-2xl p-6 shadow-sm border w-full relative" dir="rtl">
-        <button type="button" aria-label="بستن" onClick={() => setEditing(null)} className="absolute top-4 left-4 p-2 glass-soft text-gray-600 dark:text-gray-300 rounded-full"><X className="w-5 h-5" /></button>
-        <h3 className="font-bold text-lg mb-4 text-[#4C1D95] dark:text-gray-100">ویرایش رویداد: {editing.title}</h3>
+      <div className="card rounded-2xl p-6 border w-full relative" dir="rtl">
+        <button type="button" aria-label="بستن" onClick={() => setEditing(null)} className="absolute top-4 left-4 p-2 soft text-gray-600 dark:text-gray-300 rounded-full"><X className="w-5 h-5" /></button>
+        <h3 className="font-bold text-lg mb-4 text-gray-900 dark:text-gray-100">ویرایش رویداد: {editing.title}</h3>
         <div className="mb-6"><EventChangeActions event={editing} onChanged={() => { setEditing(null); changed(); }} /></div>
         <EventForm isAdmin initialData={editing} onSuccess={() => { setEditing(null); changed(); }} />
       </div>
@@ -60,8 +60,8 @@ export function AdminEvents({ onChanged }: { onChanged: () => void }) {
   }
 
   const pages = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1;
-  const action = 'p-2.5 rounded-lg glass-soft hover:bg-gray-200 dark:hover:bg-white/10 disabled:opacity-40 text-gray-600 dark:text-gray-300';
-  const field = 'py-3 px-3 border rounded-xl text-sm glass';
+  const action = 'p-2.5 rounded-xl soft hover:bg-gray-200 dark:hover:bg-white/10 disabled:opacity-40 text-gray-600 dark:text-gray-300';
+  const field = 'py-3 px-3 border rounded-xl text-sm card';
   return (
     <div className="space-y-4" dir="rtl">
       <div className="flex flex-wrap gap-2 items-center">
@@ -75,10 +75,10 @@ export function AdminEvents({ onChanged }: { onChanged: () => void }) {
         </select>
         <label className="flex items-center gap-2 text-sm min-h-[44px]"><input type="checkbox" className="w-4 h-4" checked={crawled} onChange={e => { setCrawled(e.target.checked); setPage(1); }} /> فقط خزش‌شده‌ها</label>
       </div>
-      <div className="glass border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden shadow-sm">
+      <div className="card border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-right">
-            <thead className="glass-soft text-gray-700 dark:text-gray-300 font-medium border-b border-gray-300 dark:border-white/20">
+            <thead className="soft text-gray-700 dark:text-gray-300 font-medium border-b border-gray-300 dark:border-white/20">
               <tr>{['شناسه', 'عنوان', 'زمان', 'برگزارکننده', 'بلیت', 'وضعیت', 'عملیات'].map(h => <th key={h} className="px-4 py-3 whitespace-nowrap">{h}</th>)}</tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-white/10">

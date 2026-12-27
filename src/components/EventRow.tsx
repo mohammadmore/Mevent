@@ -1,6 +1,7 @@
 import React from 'react';
-import { ChevronLeft, MapPin, Clock, Ticket } from 'lucide-react';
+import { ChevronLeft, MapPin, Clock } from 'lucide-react';
 import { Event } from '../types';
+import { Cover } from './Cover';
 import { PriceWidget } from './PriceWidget';
 import { eventTimeLabel } from '../lib/format';
 import { startOfTehranDay } from '../lib/time';
@@ -12,20 +13,14 @@ export function EventRow({ event, onSelect }: { event: Event; onSelect?: (e: Eve
     <button
       type="button"
       onClick={() => onSelect?.(event)}
-      className="w-full text-right glass border hover:border-teal-500 dark:hover:border-[#A78BFA] p-3 rounded-2xl transition-colors flex items-center gap-3 group"
+      className="w-full text-right card border hover:border-brand-500 dark:hover:border-brand-400 p-3 rounded-2xl transition-colors flex items-center gap-3 group"
     >
-      {event.imageUrl ? (
-        <img src={event.imageUrl} alt="" loading="lazy" className="w-16 h-16 rounded-xl object-cover shrink-0" />
-      ) : (
-        <span className="w-16 h-16 rounded-xl bg-teal-50 dark:bg-white/5 flex items-center justify-center text-teal-600 dark:text-[#C4B5FD] shrink-0">
-          <Ticket className="w-7 h-7" />
-        </span>
-      )}
+      <Cover src={event.imageUrl} tags={event.tags} bgIcon={event.bgIcon} className="w-16 h-16 rounded-xl shrink-0" iconClassName="w-6 h-6" />
       <span className="flex-1 min-w-0 space-y-1">
-        <span className="block font-bold text-gray-900 dark:text-gray-100 text-sm truncate group-hover:text-teal-600 dark:group-hover:text-[#C4B5FD]">{event.title}</span>
+        <span className="block font-semibold text-gray-900 dark:text-gray-100 text-sm truncate group-hover:text-brand-600 dark:group-hover:text-brand-300">{event.title}</span>
         <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 truncate"><Clock className="w-3 h-3 shrink-0" />{eventTimeLabel(event as any)}</span>
         {address && <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 truncate"><MapPin className="w-3 h-3 shrink-0" />{address}</span>}
-        <PriceWidget cost={event.cost} currency={event.currency} className="text-teal-600 dark:text-[#C4B5FD] text-xs" />
+        <PriceWidget cost={event.cost} currency={event.currency} className="text-brand-600 dark:text-brand-300 text-xs" />
       </span>
       <ChevronLeft className="w-5 h-5 text-gray-400 shrink-0" />
     </button>

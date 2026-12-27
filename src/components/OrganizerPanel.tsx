@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Event } from '../types';
-import { Calendar, Users, BarChart3, Edit, Copy, Trash2, Eye, Bookmark, CheckCircle, Ticket, Activity, QrCode, Power, X } from 'lucide-react';
+import { Stats } from './Stats';
+import { Calendar, Edit, Trash2, Plus, Ticket, QrCode, Power, X } from 'lucide-react';
 import EventForm from './EventForm';
 import PlaceForm from './PlaceForm';
 import ChainForm from './ChainForm';
@@ -116,7 +117,7 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
   if (loading) {
     return (
       <div className="flex justify-center py-20">
-        <div className="w-8 h-8 border-4 border-teal-600 dark:border-[#A78BFA] border-t-transparent rounded-full animate-spin"></div>
+        <div className="w-8 h-8 border-4 border-brand-600 dark:border-brand-400 border-t-transparent rounded-full animate-spin"></div>
       </div>
     );
   }
@@ -131,15 +132,17 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
           onCheckedIn={() => fetchStats(selectedEventId)}
         />
       )}
-      <div className="flex items-center justify-between border-b border-gray-200 dark:border-white/10 pb-4">
+      <div className="flex items-center justify-between gap-4">
         <div>
-          <div className="flex gap-2">
-            <div className="relative">
-              <button onClick={() => setShowCreateMenu(!showCreateMenu)} className="bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white px-4 py-2 rounded-xl text-sm font-bold shadow-md hover:bg-teal-700 dark:hover:bg-[#6D28D9]">
-                ایجاد جدید +
+          <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100">پنل برگزارکننده</h1>
+          <p className="text-sm text-gray-500 mt-0.5">مدیریت رویدادها و مشاهده آمار</p>
+        </div>
+        <div className="relative shrink-0">
+              <button aria-expanded={showCreateMenu} onClick={() => setShowCreateMenu(!showCreateMenu)} className="bg-brand-600 dark:bg-brand-700 text-white px-4 min-h-[44px] rounded-xl text-sm font-semibold inline-flex items-center gap-1.5">
+                <Plus className="w-4 h-4" /> ایجاد
               </button>
               {showCreateMenu && (
-                <div className="absolute top-12 right-0 w-72 max-w-[80vw] glass-strong rounded-xl shadow-xl border border-gray-200 dark:border-white/10 z-50 overflow-hidden">
+                <div className="absolute top-12 left-0 w-72 max-w-[80vw] sheet rounded-xl shadow-xl border z-50 overflow-hidden">
                   <button type="button" className="block w-full text-right p-3 hover:bg-gray-100 dark:hover:bg-white/5 transition-colors border-b border-gray-100 dark:border-white/5" onClick={() => { setCreateMode('PLACE'); setShowCreateMenu(false); }}>
                     <h4 className="font-bold text-sm text-gray-800 dark:text-gray-100">افزودن پاتوق</h4>
                     <p className="text-xs text-gray-500 mt-1">کسب‌وکار یا مکانی با ساعات کاری مشخص دارید؟ (مثل کافه، موزه)</p>
@@ -154,13 +157,6 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
                   </button>
                 </div>
               )}
-            </div>
-          </div>
-          <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
-            <Activity className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" />
-            داشبورد برگزارکننده
-          </h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">مدیریت رویدادها و مشاهده آمار</p>
         </div>
       </div>
 
@@ -168,16 +164,16 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
 
       
       {createMode && (
-        <div className="glass rounded-2xl p-6 shadow-sm border w-full relative">
+        <div className="card rounded-2xl p-4 sm:p-6 border w-full relative">
           <button 
             onClick={() => setCreateMode(null)}
             aria-label="بستن فرم"
-            className="absolute top-4 left-4 p-2 glass-soft text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10 rounded-full"
+            className="absolute top-4 left-4 p-2 soft text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10 rounded-full"
           >
             <X className="w-5 h-5" />
           </button>
-          <h3 className="font-bold text-lg mb-4 text-[#4C1D95] dark:text-gray-100">
-            {createMode === 'PLACE' ? 'افزودن پاتوق جدید' : createMode === 'CHAIN' ? 'ساخت زنجیره جدید' : 'ایجاد رویداد جدید'}
+          <h3 className="font-bold text-lg mb-4 text-gray-900 dark:text-gray-100">
+            {createMode === 'PLACE' ? 'پاتوق جدید' : createMode === 'CHAIN' ? 'زنجیره جدید' : 'رویداد جدید'}
           </h3>
           {createMode === 'EVENT' && <EventForm onSuccess={() => { setCreateMode(null); fetchEvents(); }} />}
           {createMode === 'PLACE' && <PlaceForm onSuccess={() => { setCreateMode(null); setContentVersion(v => v + 1); }} />}
@@ -186,15 +182,15 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
       )}
 
       {editingEvent ? (
-        <div className="glass rounded-2xl p-6 shadow-sm border w-full relative">
+        <div className="card rounded-2xl p-4 sm:p-6 border w-full relative">
           <button 
             onClick={() => setEditingEvent(null)}
             aria-label="بستن ویرایش"
-            className="absolute top-4 left-4 p-2 glass-soft text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10 rounded-full"
+            className="absolute top-4 left-4 p-2 soft text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10 rounded-full"
           >
             <X className="w-5 h-5" />
           </button>
-          <h3 className="font-bold text-lg mb-4 text-[#4C1D95] dark:text-gray-100">ویرایش رویداد: {editingEvent.title}</h3>
+          <h3 className="font-bold text-lg mb-4 text-gray-900 dark:text-gray-100">ویرایش رویداد: {editingEvent.title}</h3>
           <EventForm 
             initialData={editingEvent} 
             coOrganizer={!owns(editingEvent)}
@@ -205,9 +201,12 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
           />
         </div>
       ) : events.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-16 glass-soft rounded-2xl border border-dashed border-gray-300 dark:border-white/20">
-          <Calendar className="w-12 h-12 text-gray-300 mb-4" />
-          <p className="text-gray-500 dark:text-gray-400 font-medium">شما هنوز رویدادی ایجاد نکرده‌اید.</p>
+        <div className="card border rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
+          <div>
+            <p className="font-semibold text-gray-900 dark:text-gray-100">هنوز رویدادی ندارید</p>
+            <p className="text-sm text-gray-500 mt-0.5">اولین رویداد را ثبت کنید؛ آمار فروش و ثبت‌نام همین‌جا نمایش داده می‌شود.</p>
+          </div>
+          {!createMode && <button onClick={() => setCreateMode('EVENT')} className="shrink-0 px-4 min-h-[44px] rounded-xl bg-brand-600 dark:bg-brand-700 text-white text-sm font-semibold">ثبت رویداد</button>}
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -219,35 +218,35 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
                 <div 
                   key={event.id}
                   onClick={() => setSelectedEventId(event.id)}
-                  className={`relative overflow-hidden p-4 rounded-xl border cursor-pointer transition-all ${selectedEventId === event.id ? 'border-teal-600 dark:border-[#A78BFA] bg-teal-600/10 dark:bg-[#8B5CF6]/10 shadow-sm' : 'border-gray-300 dark:border-white/20 glass hover:border-teal-600/50 dark:hover:border-[#8B5CF6]/50 hover:shadow-sm'}`}
+                  className={`relative overflow-hidden p-4 rounded-xl border cursor-pointer transition-all ${selectedEventId === event.id ? 'card !border-brand-600 dark:!border-brand-400 ring-1 ring-brand-600 dark:ring-brand-400' : 'card hover:border-gray-300 dark:hover:border-white/20'}`}
                 >
                   <div className="relative z-10">
                   <div className="flex items-start justify-between gap-2 mb-1"><button type="button" onClick={(e) => { e.stopPropagation(); setSelectedEventId(event.id); }} className="font-bold text-gray-900 dark:text-gray-100 text-sm text-right">{event.title}</button><StatusBadge status={event.status} /></div>
                   <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 mb-3">
                     <Calendar className="w-3.5 h-3.5 text-gray-600 dark:text-gray-400" />
                     {eventTimeLabel(event)}
-                    {!owns(event) && <span className="mr-auto px-2 py-0.5 rounded-full bg-teal-600/10 text-teal-700 dark:bg-[#8B5CF6]/15 dark:text-[#C4B5FD] font-bold">همکار</span>}
+                    {!owns(event) && <span className="mr-auto px-2 py-0.5 rounded-full bg-brand-600/10 text-brand-700 dark:bg-brand-600/15 dark:text-brand-300 font-bold">همکار</span>}
                   </div>
-                  <div className="flex items-center justify-between text-xs border-t border-gray-200 dark:border-white/10/60 pt-3">
+                  <div className="flex items-center justify-between text-xs border-t border-gray-100 dark:border-white/10 pt-3">
                     <div className="flex items-center gap-2 text-gray-700 dark:text-gray-300">
                       <span className="flex items-center gap-1"><Ticket className="w-3.5 h-3.5"/> {event.cost > 0 ? `${pNum((event as any).ticketCount ?? 0)} بلیت` : `${pNum((event as any).rsvpCount ?? 0)} ثبت‌نام`}</span>
                     </div>
                     <div className="flex gap-1">
                       <button 
                         onClick={(e) => { e.stopPropagation(); setEditingEvent(event); }}
-                        aria-label="ویرایش" className="p-2.5 rounded-lg glass-soft text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10" title="ویرایش"
+                        aria-label="ویرایش" className="p-2.5 rounded-xl soft text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10" title="ویرایش"
                       >
                         <Edit className="w-4 h-4" />
                       </button>
                       {owns(event) && <>{!['CANCELLED', 'HIDDEN'].includes(event.status || '') && <button type="button"
                         onClick={(e) => { e.stopPropagation(); toggleStatus(event.id, event.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED'); }}
-                        aria-label={event.status === 'PUBLISHED' ? 'منتشر شده؛ برای پیش‌نویس کردن بزنید' : 'پیش‌نویس؛ برای انتشار بزنید'} className={`p-2.5 rounded-lg ${event.status === 'PUBLISHED' ? 'bg-green-500/20 text-green-600' : 'glass-soft text-gray-700 dark:text-gray-300'}`} title="تغییر وضعیت (انتشار/پیش‌نویس)"
+                        aria-label={event.status === 'PUBLISHED' ? 'منتشر شده؛ برای پیش‌نویس کردن بزنید' : 'پیش‌نویس؛ برای انتشار بزنید'} className={`p-2.5 rounded-xl ${'soft '+(event.status === 'PUBLISHED' ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-600 dark:text-gray-300')}`} title="تغییر وضعیت (انتشار/پیش‌نویس)"
                       >
                         <Power className="w-4 h-4" />
                       </button>}
                       <button 
                         onClick={(e) => { e.stopPropagation(); deleteEvent(event.id); }}
-                        aria-label="حذف" className="p-2.5 rounded-lg bg-red-50 dark:bg-red-500/10 text-red-600 hover:bg-red-100" title="حذف"
+                        aria-label="حذف" className="p-2.5 rounded-xl soft text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10" title="حذف"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button></>}
@@ -262,11 +261,8 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
           {/* Stats Panel */}
           <div className="lg:col-span-2">
             {selectedEventId ? (
-              <div className="glass rounded-2xl border border-gray-300 dark:border-white/20 p-6 shadow-sm">
-                <h3 className="font-bold text-gray-900 dark:text-gray-100 mb-6 flex items-center gap-2">
-                  <BarChart3 className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" />
-                  آمار رویداد
-                </h3>
+              <div className="card rounded-2xl border p-4 sm:p-6">
+                <h3 className="font-bold text-gray-900 dark:text-gray-100 mb-4">آمار رویداد</h3>
                 {events.some(e => e.id === selectedEventId && owns(e)) && (
                   <div className="mb-6">
                     <EventChangeActions key={selectedEventId} event={events.find(e => e.id === selectedEventId)!} onChanged={() => { fetchEvents(); fetchStats(selectedEventId); }} />
@@ -275,50 +271,33 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
                 
                 {statsLoading ? (
                   <div className="flex justify-center py-10">
-                    <div className="w-6 h-6 border-2 border-teal-600 dark:border-[#A78BFA] border-t-transparent rounded-full animate-spin"></div>
+                    <div className="w-6 h-6 border-2 border-brand-600 dark:border-brand-400 border-t-transparent rounded-full animate-spin"></div>
                   </div>
                 ) : stats ? (
                   <div className="space-y-6">
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                      <div className="bg-teal-600/10 dark:bg-[#8B5CF6]/10 rounded-xl p-4 flex flex-col items-center justify-center border border-teal-600/20 dark:border-[#8B5CF6]/20">
-                        <Ticket className="w-6 h-6 text-teal-600 dark:text-[#C4B5FD] mb-2" />
-                        <span className="text-2xl font-bold text-gray-900 dark:text-white">{pNum(stats.ticketsSold)}</span>
-                        <span className="text-xs text-teal-600 dark:text-[#C4B5FD] mt-1">بلیت فروخته شده</span>
-                      </div>
-                      <div className="bg-green-50 dark:bg-green-500/10 rounded-xl p-4 flex flex-col items-center justify-center border border-green-100 dark:border-green-500/20">
-                        <CheckCircle className="w-6 h-6 text-green-600 mb-2" />
-                        <span className="text-2xl font-bold text-green-900 dark:text-green-100">{pNum(stats.rsvps)}</span>
-                        <span className="text-xs text-green-700 dark:text-green-300 mt-1">ثبت‌نام (رایگان)</span>
-                      </div>
-                      <div className="bg-blue-50 dark:bg-blue-500/10 rounded-xl p-4 flex flex-col items-center justify-center border border-blue-100 dark:border-blue-500/20">
-                        <Bookmark className="w-6 h-6 text-blue-600 mb-2" />
-                        <span className="text-2xl font-bold text-blue-900 dark:text-blue-100">{pNum(stats.saves)}</span>
-                        <span className="text-xs text-blue-700 dark:text-blue-300 mt-1">نشان شده</span>
-                      </div>
-                      <div className="bg-orange-50 dark:bg-orange-500/10 rounded-xl p-4 flex flex-col items-center justify-center border border-orange-100 dark:border-orange-500/20">
-                        <Eye className="w-6 h-6 text-orange-600 mb-2" />
-                        <span className="text-2xl font-bold text-orange-900 dark:text-orange-100">{pNum(stats.views)}</span>
-                        <span className="text-xs text-orange-700 dark:text-orange-300 mt-1">بازدیدها</span>
-                      </div>
-                    </div>
-                    <p className="text-xs text-gray-500">
-                      ظرفیت: {pNum(stats.capacity)} • جای خالی: {pNum(stats.seatsLeft)} • ورود ثبت‌شده: {pNum(stats.checkedIn)} • لغو شده: {pNum(stats.cancelled)}
-                    </p>
-                    
-                    <div className="bg-emerald-50 dark:bg-emerald-500/10 rounded-xl p-6 border border-emerald-100 dark:border-emerald-500/20 flex items-center justify-between">
-                      <div>
-                        <p className="text-sm text-emerald-700 dark:text-emerald-300 font-medium mb-1">مجموع درآمد</p>
-                        <p className="text-2xl sm:text-3xl font-bold text-emerald-600 dark:text-emerald-300">{formatMoney(stats.revenue, (selected as any)?.currency)}</p>
-                      </div>
-                      <div className="w-12 h-12 glass rounded-full flex items-center justify-center shadow-sm text-emerald-600">
-                        <Activity className="w-6 h-6" />
-                      </div>
-                    </div>
+                    <Stats items={[
+                      { label: 'بلیت فروخته‌شده', value: pNum(stats.ticketsSold) },
+                      { label: 'ثبت‌نام رایگان', value: pNum(stats.rsvps) },
+                      { label: 'ذخیره‌شده', value: pNum(stats.saves) },
+                      { label: 'بازدید', value: pNum(stats.views) },
+                    ]} />
+                    <dl className="text-sm divide-y divide-[var(--line)]">
+                      {[
+                        ['مجموع درآمد', formatMoney(stats.revenue, (selected as any)?.currency)],
+                        ['ظرفیت', pNum(stats.capacity)],
+                        ['جای خالی', pNum(stats.seatsLeft)],
+                        ['ورود ثبت‌شده', pNum(stats.checkedIn)],
+                        ['لغوشده', pNum(stats.cancelled)],
+                      ].map(([label, value], i) => (
+                        <div key={label} className="flex items-center justify-between py-2.5">
+                          <dt className="text-gray-600 dark:text-gray-400">{label}</dt>
+                          <dd className={i === 0 ? 'text-base font-bold text-gray-900 dark:text-gray-100' : 'text-gray-900 dark:text-gray-100'}>{value}</dd>
+                        </div>
+                      ))}
+                    </dl>
 
                     <div className="border-t border-gray-200 dark:border-white/10 pt-6">
-                      <h4 className="font-bold text-gray-900 dark:text-gray-100 mb-4 flex items-center gap-2">
-                        <Users className="w-4 h-4 text-gray-600 dark:text-gray-400" />
-                        مدیریت شرکت‌کنندگان
+                      <h4 className="font-bold text-gray-900 dark:text-gray-100 mb-3">مدیریت شرکت‌کنندگان
                       </h4>
                       <div className="flex gap-3 flex-wrap">
                         <button
@@ -326,14 +305,14 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
                             if (attendees) { setAttendees(null); return; }
                             loadAttendees(selectedEventId).then(setAttendees).catch(() => {});
                           }}
-                          className="flex-1 glass border border-gray-300 dark:border-white/20 text-gray-700 dark:text-gray-200 py-2.5 rounded-xl text-sm font-medium hover:bg-gray-100"
+                          className="flex-1 card border border-gray-300 dark:border-white/20 text-gray-700 dark:text-gray-200 py-2.5 rounded-xl text-sm font-medium hover:bg-gray-100"
                         >
                           {attendees ? 'بستن لیست' : 'لیست ثبت‌نامی‌ها'}
                         </button>
-                        <button onClick={() => setShowScanner(true)} className="flex-1 bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white py-2.5 rounded-xl text-sm font-medium hover:bg-teal-700 dark:hover:bg-[#6D28D9] shadow-md flex items-center justify-center gap-2">
+                        <button onClick={() => setShowScanner(true)} className="flex-1 bg-brand-600 dark:bg-brand-700 text-white py-2.5 rounded-xl text-sm font-medium hover:bg-brand-700 dark:hover:bg-brand-800 flex items-center justify-center gap-2">
                           <QrCode className="w-4 h-4" /> ثبت ورود (QR / کد)
                         </button>
-                        {selected && <button type="button" onClick={() => exportAttendees(selected)} className="glass border border-gray-300 dark:border-white/20 text-gray-700 dark:text-gray-200 py-2.5 px-4 rounded-xl text-sm font-medium">خروجی اکسل</button>}
+                        {selected && <button type="button" onClick={() => exportAttendees(selected)} className="card border border-gray-300 dark:border-white/20 text-gray-700 dark:text-gray-200 py-2.5 px-4 rounded-xl text-sm font-medium">خروجی اکسل</button>}
                       </div>
                       {attendees && (
                         <ul className="mt-4 divide-y divide-gray-100 dark:divide-white/10 text-sm max-h-72 overflow-y-auto">
@@ -353,8 +332,8 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
                 )}
               </div>
             ) : (
-              <div className="h-full flex flex-col items-center justify-center glass-soft rounded-2xl border border-dashed border-gray-300 dark:border-white/20 py-20">
-                <BarChart3 className="w-12 h-12 text-gray-300 mb-4" />
+              <div className="card border rounded-2xl p-6 text-center">
+                
                 <p className="text-gray-500 dark:text-gray-400 font-medium">یک رویداد را برای مشاهده آمار انتخاب کنید.</p>
               </div>
             )}

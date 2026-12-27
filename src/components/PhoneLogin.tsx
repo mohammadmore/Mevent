@@ -67,7 +67,7 @@ export function PhoneLogin({ signUp = true }: { /** Whether a new number may ope
     e.preventDefault();
     const normalized = normalizeIranMobile(phoneInput);
     if (!normalized) {
-      setError('شماره موبایل را درست وارد کنید؛ مثل ۰۹۱۲۳۴۵۶۷۸۹');
+      setError('شماره موبایل درست نیست؛ مثلاً ۰۹۱۲۳۴۵۶۷۸۹');
       return;
     }
     sendCode(normalized);
@@ -82,14 +82,14 @@ export function PhoneLogin({ signUp = true }: { /** Whether a new number may ope
       const { created } = await verifyCode(phone, value);
       if (created) {
         // Optional: a real name instead of the masked number shown by default.
-        const name = await promptDialog({ title: 'به می‌ونت خوش آمدید!', message: 'نام شما چیست؟ (برای برگزارکنندگان و دوستانتان نمایش داده می‌شود)', placeholder: 'نام و نام خانوادگی', confirmText: 'ذخیره', cancelText: 'بعداً' });
+        const name = await promptDialog({ title: 'به می‌ونت خوش اومدی!', message: 'اسمت چیه؟ (برگزارکننده‌ها و دوست‌هات می‌بیننش)', placeholder: 'نام و نام خانوادگی', confirmText: 'ذخیره', cancelText: 'بعداً' });
         if (name) {
           const me = await api<any>('/api/auth/me', { silent: true }).catch(() => null);
           if (me?.data?.id) {
             const saved = await api(`/api/users/${me.data.id}/profile`, { method: 'PUT', body: { name }, silent: true }).then(() => true, () => false);
             // The profile may already have been loaded with the default name; patch it in place.
             if (saved) setProfile(p => (p ? { ...p, name } : p));
-            else showToast('ذخیره نام انجام نشد؛ می‌توانید از صفحه پروفایل آن را تغییر دهید.', 'error');
+            else showToast('اسمت ذخیره نشد؛ از صفحه پروفایل می‌تونی عوضش کنی.', 'error');
           }
         }
       }
@@ -108,7 +108,7 @@ export function PhoneLogin({ signUp = true }: { /** Whether a new number may ope
     if (code.length === codeLength) submitCode(code);
   }, [code]);
 
-  const input = 'w-full glass border rounded-xl px-4 py-3.5 text-lg outline-none focus:ring-2 focus:ring-teal-600 dark:focus:ring-[#8B5CF6]/40 text-center tracking-widest';
+  const input = 'field w-full tracking-widest';
 
   if (step === 'phone') {
     return (
@@ -130,10 +130,10 @@ export function PhoneLogin({ signUp = true }: { /** Whether a new number may ope
           aria-describedby="phone-error"
         />
         {error && <p id="phone-error" className="text-sm text-red-600" role="alert">{error}</p>}
-        <button type="submit" disabled={busy || !phoneInput.trim()} className="w-full bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white py-3.5 rounded-xl font-bold disabled:opacity-50">
+        <button type="submit" disabled={busy || !phoneInput.trim()} className="w-full bg-brand-600 dark:bg-brand-700 text-white py-3 rounded-xl font-semibold disabled:opacity-50">
           {busy ? 'در حال ارسال...' : 'دریافت کد تأیید'}
         </button>
-        <p className="text-xs text-gray-500 leading-relaxed">کد ورود با پیامک ارسال می‌شود. {signUp && 'اگر حساب نداشته باشید، با همین شماره ساخته می‌شود.'}</p>
+        <p className="text-xs text-gray-500 leading-relaxed">کد ورود رو پیامک می‌کنیم. {signUp && 'اگه حساب نداری، با همین شماره برات ساخته می‌شه.'}</p>
       </form>
     );
   }
@@ -163,14 +163,14 @@ export function PhoneLogin({ signUp = true }: { /** Whether a new number may ope
       />
       {devCode && <p className="text-xs text-amber-600">محیط توسعه — کد: <span dir="ltr" className="font-mono">{devCode}</span></p>}
       {error && <p id="otp-error" className="text-sm text-red-600" role="alert">{error}</p>}
-      <button type="submit" disabled={busy || code.length !== codeLength} className="w-full bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white py-3.5 rounded-xl font-bold disabled:opacity-50">
+      <button type="submit" disabled={busy || code.length !== codeLength} className="w-full bg-brand-600 dark:bg-brand-700 text-white py-3 rounded-xl font-semibold disabled:opacity-50">
         {busy ? 'در حال بررسی...' : 'ورود'}
       </button>
       <div className="text-center text-sm">
         {resendIn > 0 ? (
           <span className="text-gray-500">ارسال دوباره کد تا {pNum(resendIn)} ثانیه دیگر</span>
         ) : (
-          <button type="button" disabled={busy} onClick={() => phone && sendCode(phone)} className="font-bold text-teal-600 dark:text-[#C4B5FD]">ارسال دوباره کد</button>
+          <button type="button" disabled={busy} onClick={() => phone && sendCode(phone)} className="font-bold text-brand-600 dark:text-brand-300">ارسال دوباره کد</button>
         )}
       </div>
     </form>

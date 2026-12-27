@@ -39,19 +39,19 @@ function useEntity<T>(kind: string, id: string, url: string, unwrap: (json: any)
 
 function NotFound({ text }: { text: string }) {
   return (
-    <div className="fixed inset-0 z-[100] liquid-bg flex flex-col items-center justify-center gap-4 p-6 text-center" dir="rtl">
+    <div className="fixed inset-0 z-[100] page-bg flex flex-col items-center justify-center gap-4 p-6 text-center" dir="rtl">
       <SearchX className="w-16 h-16 text-gray-300" />
       <h2 className="text-lg font-bold text-gray-800 dark:text-gray-100">{text}</h2>
-      <p className="text-sm text-gray-500">ممکن است حذف شده یا هنوز منتشر نشده باشد.</p>
-      <button onClick={() => goBack('/')} className="px-5 py-2.5 rounded-xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white font-bold text-sm flex items-center gap-2"><ArrowRight className="w-4 h-4" /> بازگشت</button>
+      <p className="text-sm text-gray-500">شاید حذف شده یا هنوز منتشر نشده.</p>
+      <button onClick={() => goBack('/')} className="px-5 py-2.5 rounded-xl bg-brand-600 dark:bg-brand-700 text-white font-semibold text-sm flex items-center gap-2"><ArrowRight className="w-4 h-4" /> بازگشت</button>
     </div>
   );
 }
 
 function Loading() {
   return (
-    <div className="fixed inset-0 z-[100] liquid-bg flex items-center justify-center">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-teal-600 dark:border-[#A78BFA]" />
+    <div className="fixed inset-0 z-[100] page-bg flex items-center justify-center">
+      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600 dark:border-brand-400" />
     </div>
   );
 }

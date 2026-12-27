@@ -9,7 +9,7 @@ export function NavigationLinks({ lat, lng, query }: { lat?: number | null; lng?
   if (!has && !q) return null;
   const links = [
     { label: 'نشان', icon: Navigation, cls: 'bg-emerald-600 text-white', href: has ? `https://neshan.org/maps/@${lat},${lng},16z` : `https://neshan.org/maps/search/${q}` },
-    { label: 'بلد', icon: Compass, cls: 'bg-blue-600 text-white', href: has ? `https://balad.ir/location?latitude=${lat}&longitude=${lng}&zoom=16` : `https://balad.ir/search?query=${q}` },
+    { label: 'بلد', icon: Compass, cls: 'bg-brand-600 text-white', href: has ? `https://balad.ir/location?latitude=${lat}&longitude=${lng}&zoom=16` : `https://balad.ir/search?query=${q}` },
     { label: 'گوگل‌مپ', icon: Map, cls: 'bg-gray-200 dark:bg-white/10 text-gray-800 dark:text-gray-200', href: has ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}` : `https://www.google.com/maps/search/?api=1&query=${q}` },
   ];
   return (

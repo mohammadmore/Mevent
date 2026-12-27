@@ -10,7 +10,7 @@ import { navigate } from '../lib/router';
 import { linkPhone } from '../lib/changePhone';
 import { RecoveryCode } from './RecoveryCode';
 
-const FIELD = 'mt-1.5 w-full glass border rounded-xl px-4 py-2.5 text-base outline-none focus:ring-2 focus:ring-teal-600 dark:focus:ring-[#8B5CF6]/40';
+const FIELD = 'field mt-1.5 w-full';
 const ROW = 'w-full flex items-center gap-3 p-4 rounded-xl border border-gray-200 dark:border-white/10 text-right';
 
 /** How this account signs in, changing its password, and deleting it. */
@@ -47,7 +47,7 @@ export function AccountSettings() {
     e?.preventDefault();
     const ok = await confirmDialog({
       title: 'حذف همیشگی حساب',
-      message: 'نام، راه‌های تماس، ثبت‌نام‌ها، امتیازها، دوستان و پیام‌های شما پاک می‌شود و برنمی‌گردد. سوابق مالی خریدها بدون نام شما نگه داشته می‌شود.',
+      message: 'نام، راه‌های تماس، ثبت‌نام‌ها، امتیازها، دوست‌ها و پیام‌هات پاک می‌شه و برنمی‌گرده. سوابق مالی خریدها بدون اسمت نگه داشته می‌شه.',
       confirmText: 'حسابم را حذف کن',
       danger: true,
     });
@@ -77,8 +77,8 @@ export function AccountSettings() {
   const cancel = <button type="button" onClick={() => show(null)} className="px-5 py-2.5 rounded-xl text-sm">انصراف</button>;
 
   return (
-    <div className="glass border rounded-2xl p-6">
-      <h3 className="text-lg font-bold text-[#4C1D95] dark:text-gray-100 mb-2 flex items-center gap-2"><KeyRound className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" /> حساب و ورود</h3>
+    <div className="card border rounded-2xl p-6">
+      <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-2 flex items-center gap-2"><KeyRound className="w-5 h-5 text-brand-600 dark:text-brand-300" /> حساب و ورود</h3>
       <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
         روش ورود: {[
           signIn && <span key="p">{signIn.method === 'email' ? 'ایمیل' : 'نام کاربری'} <bdi dir="ltr" className="font-bold">{signIn.identifier}</bdi> و رمز عبور</span>,
@@ -86,7 +86,7 @@ export function AccountSettings() {
         ]}
       </p>
       {recoveryCode && (
-        <div className="mb-4 p-4 rounded-xl border border-teal-600/30 dark:border-[#8B5CF6]/30">
+        <div className="mb-4 p-4 rounded-xl border border-brand-600/30 dark:border-brand-600/30">
           <RecoveryCode code={recoveryCode} onDone={() => setRecoveryCode(null)} doneLabel="یادداشت کردم" />
         </div>
       )}
@@ -95,29 +95,29 @@ export function AccountSettings() {
           <form onSubmit={changePassword} className={form}>
             {password('رمز عبور فعلی', current, setCurrent)}
             {password(`رمز عبور تازه (دست‌کم ${pNum(MIN_PASSWORD)} نویسه)`, next, setNext, true)}
-            <button type="submit" disabled={busy} className="px-5 py-2.5 rounded-xl font-bold bg-teal-600 dark:bg-[#7C3AED] text-white disabled:opacity-60">ثبت رمز تازه</button>{cancel}
+            <button type="submit" disabled={busy} className="px-5 py-2.5 rounded-xl font-semibold bg-brand-600 dark:bg-brand-700 text-white disabled:opacity-60">ثبت رمز تازه</button>{cancel}
           </form>
         ) : (
-          <button onClick={() => show('password')} className={`${ROW} hover:border-teal-600/50`}>
+          <button onClick={() => show('password')} className={`${ROW} hover:border-brand-600/50`}>
             <KeyRound className="w-5 h-5 text-gray-500" />
-            <span><span className="block font-bold text-gray-900 dark:text-gray-100">تغییر رمز عبور</span><span className="text-xs text-gray-500">کد بازیابی تازه هم می‌گیرید و دستگاه‌های دیگر خارج می‌شوند</span></span>
+            <span><span className="block font-bold text-gray-900 dark:text-gray-100">تغییر رمز عبور</span><span className="text-xs text-gray-500">کد بازیابی تازه هم می‌گیری و دستگاه‌های دیگه خارج می‌شن</span></span>
           </button>
         ))}
         {config?.phone !== false && (
-          <button onClick={changePhone} className={`${ROW} hover:border-teal-600/50`}>
+          <button onClick={changePhone} className={`${ROW} hover:border-brand-600/50`}>
             <Smartphone className="w-5 h-5 text-gray-500" />
-            <span><span className="block font-bold text-gray-900 dark:text-gray-100">{profile?.phone ? 'تغییر شماره موبایل' : 'اتصال شماره موبایل'}</span><span className="text-xs text-gray-500">{profile?.phone ? 'خطتان عوض شده؟ با رمز عبور یا کد شماره فعلی، شماره تازه بگذارید' : 'برای ورود با پیامک، دریافت بلیت با پیامک و پیدا کردن دوستان'}</span></span>
+            <span><span className="block font-bold text-gray-900 dark:text-gray-100">{profile?.phone ? 'تغییر شماره موبایل' : 'اتصال شماره موبایل'}</span><span className="text-xs text-gray-500">{profile?.phone ? 'خطت عوض شده؟ با رمز عبور یا کد شماره فعلی، شماره تازه بذار' : 'برای ورود با پیامک، دریافت بلیت با پیامک و پیدا کردن دوستان'}</span></span>
           </button>
         )}
         {open === 'delete' ? (
           <form onSubmit={deleteAccount} className={form}>
-            {password('برای حذف حساب، رمز عبورتان را وارد کنید', current, setCurrent)}
+            {password('برای حذف حساب، رمز عبورت رو بنویس', current, setCurrent)}
             <button type="submit" disabled={busy} className="px-5 py-2.5 rounded-xl font-bold bg-red-600 text-white disabled:opacity-60">حذف حساب</button>{cancel}
           </form>
         ) : (
           <button onClick={() => (signIn ? show('delete') : deleteAccount())} disabled={busy} className={`${ROW} hover:border-red-300 hover:bg-red-50 dark:hover:bg-red-500/10`}>
             <UserX className="w-5 h-5 text-red-600 dark:text-red-400" />
-            <span><span className="block font-bold text-red-600 dark:text-red-400">حذف حساب</span><span className="text-xs text-gray-500">اطلاعات شخصی شما برای همیشه پاک می‌شود</span></span>
+            <span><span className="block font-bold text-red-600 dark:text-red-400">حذف حساب</span><span className="text-xs text-gray-500">اطلاعات شخصیت برای همیشه پاک می‌شه</span></span>
           </button>
         )}
       </div>

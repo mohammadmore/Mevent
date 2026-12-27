@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, MessageCircle, Share2, UserMinus, UserPlus, Users, X } from 'lucide-react';
+import { Check, Copy, MessageCircle, Share2, UserMinus, UserPlus, X } from 'lucide-react';
 import { api, showToast } from '../lib/apiClient';
 import { navigate, absoluteUrl } from '../lib/router';
 import { confirmDialog, promptDialog } from '../lib/dialog';
 import { toLatinDigits } from '../lib/phone';
 import { pNum, timeAgo } from '../lib/format';
-import { GeneratedAvatar } from '../components/Avatar';
+import { Avatar } from '../components/Avatar';
 
 // Friends (invite link, add by mobile number, requests) and the people you are going with.
 
@@ -13,9 +13,9 @@ type Who = { id: number; name: string; city?: string };
 type FriendsData = { friends: Who[]; incoming: { requestId: number; user: Who }[]; inviteCode: string | null; shareAttendance: boolean };
 type Match = { id: number; event: { id: number; title: string; startTime: string | null }; other: Who; lastMessageAt: string | null; lastMessage: { body: string; mine: boolean } | null };
 
-const card = 'glass border rounded-2xl p-5';
-const input = 'flex-1 min-w-0 px-3 py-2.5 rounded-xl border glass text-sm';
-const primary = 'px-4 py-2.5 rounded-xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white text-sm font-bold flex items-center gap-1.5 disabled:opacity-50';
+const card = 'card border rounded-2xl p-5';
+const input = 'field flex-1 min-w-0';
+const primary = 'px-4 py-2.5 rounded-xl bg-brand-600 dark:bg-brand-700 text-white text-sm font-semibold flex items-center gap-1.5 disabled:opacity-50';
 
 export function FriendsScreen() {
   const [data, setData] = useState<FriendsData | null>(null);
@@ -61,7 +61,7 @@ export function FriendsScreen() {
 
   return (
     <div className="max-w-2xl mx-auto w-full space-y-5">
-      <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2"><Users className="w-6 h-6 text-teal-600 dark:text-[#C4B5FD]" /> دوستان و همراه‌ها</h1>
+      <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">دوستان و همراه‌ها</h1>
 
       {matches && matches.length > 0 && (
         <section className={card} aria-label="همراه‌هام">
@@ -70,7 +70,7 @@ export function FriendsScreen() {
             {matches.map(m => (
               <li key={m.id}>
                 <button onClick={() => navigate(`/together/${m.id}`)} className="w-full text-right py-3 flex items-center gap-3">
-                  <GeneratedAvatar seed={m.other.id} className="w-10 h-10 rounded-full bg-gray-100" />
+                  <Avatar name={m.other.name} className="w-10 h-10" />
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm font-bold text-gray-900 dark:text-gray-100 truncate">{m.other.name} · {m.event.title}</span>
                     <span className="block text-xs text-gray-500 truncate">{m.lastMessage ? `${m.lastMessage.mine ? 'تو: ' : ''}${m.lastMessage.body}` : 'سلام کن و قرارتون رو بذارید'}</span>
@@ -105,10 +105,10 @@ export function FriendsScreen() {
           <ul className="space-y-3">
             {data.incoming.map(r => (
               <li key={r.requestId} className="flex items-center gap-3">
-                <GeneratedAvatar seed={r.user.id} className="w-10 h-10 rounded-full bg-gray-100" />
+                <Avatar name={r.user.name} className="w-10 h-10" />
                 <span className="flex-1 text-sm font-bold text-gray-900 dark:text-gray-100">{r.user.name}</span>
                 <button onClick={() => respond(r.requestId, 'accept')} className={primary}><Check className="w-4 h-4" /> قبول</button>
-                <button onClick={() => respond(r.requestId, 'decline')} aria-label="رد" className="p-2.5 rounded-xl glass-soft"><X className="w-4 h-4" /></button>
+                <button onClick={() => respond(r.requestId, 'decline')} aria-label="رد" className="p-2.5 rounded-xl soft"><X className="w-4 h-4" /></button>
               </li>
             ))}
           </ul>
@@ -117,13 +117,13 @@ export function FriendsScreen() {
 
       <section className={card} aria-label="دوستانم">
         <h2 className="font-bold text-gray-900 dark:text-gray-100 mb-3">دوستانم{data ? ` (${pNum(data.friends.length)})` : ''}</h2>
-        {!data ? <div className="h-16 rounded-xl glass-soft animate-pulse" /> : data.friends.length === 0 ? (
+        {!data ? <div className="h-16 rounded-xl soft animate-pulse" /> : data.friends.length === 0 ? (
           <p className="text-sm text-gray-500">هنوز دوستی اضافه نکردی. لینک دعوتت رو برای چند نفر بفرست.</p>
         ) : (
           <ul className="divide-y divide-gray-100 dark:divide-white/5">
             {data.friends.map(f => (
               <li key={f.id} className="py-2.5 flex items-center gap-3">
-                <GeneratedAvatar seed={f.id} className="w-9 h-9 rounded-full bg-gray-100" />
+                <Avatar name={f.name} className="w-9 h-9" />
                 <span className="flex-1 text-sm text-gray-900 dark:text-gray-100">{f.name} <span className="text-xs text-gray-500">{f.city}</span></span>
                 <button onClick={() => remove(f)} aria-label={`حذف ${f.name}`} className="p-2 text-gray-400 hover:text-red-500"><UserMinus className="w-4 h-4" /></button>
               </li>
@@ -135,7 +135,7 @@ export function FriendsScreen() {
       {data && (
         <label className={`${card} flex items-center gap-3 cursor-pointer`}>
           <span className="flex-1"><span className="block font-bold text-sm text-gray-900 dark:text-gray-100">دوستام ببینن کجا می‌رم</span><span className="text-xs text-gray-500">اگه خاموش باشه، اسمت توی «دوستات میان» نمیاد.</span></span>
-          <input type="checkbox" className="w-6 h-6 shrink-0 accent-teal-600 dark:accent-[#A78BFA]" checked={data.shareAttendance} onChange={e => setShare(e.target.checked)} aria-label="دوستام ببینن کجا می‌رم" />
+          <input type="checkbox" className="w-6 h-6 shrink-0 accent-brand-600 dark:accent-brand-400" checked={data.shareAttendance} onChange={e => setShare(e.target.checked)} aria-label="دوستام ببینن کجا می‌رم" />
         </label>
       )}
     </div>
@@ -166,7 +166,7 @@ export function TogetherScreen({ id }: { id: number }) {
     const page = (await api<{ data: any }>(`/api/together/${id}?before=${messages[0].id}`).catch(() => null))?.data;
     if (page) setOlder({ messages: [...page.messages, ...messages], more: page.hasOlder });
   };
-  if (!data) return <div className="max-w-2xl mx-auto w-full h-40 rounded-2xl glass-soft animate-pulse" />;
+  if (!data) return <div className="max-w-2xl mx-auto w-full h-40 rounded-2xl soft animate-pulse" />;
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -196,23 +196,23 @@ export function TogetherScreen({ id }: { id: number }) {
   };
 
   return (
-    <div className="max-w-2xl mx-auto w-full glass rounded-2xl p-5 border space-y-4">
+    <div className="max-w-2xl mx-auto w-full card rounded-2xl p-5 border space-y-4">
       <div className="flex items-center gap-3">
-        <GeneratedAvatar seed={data.other.id} className="w-11 h-11 rounded-full bg-gray-100" />
+        <Avatar name={data.other.name} className="w-11 h-11" />
         <div className="flex-1 min-w-0">
           <h1 className="font-bold text-gray-900 dark:text-gray-100">{data.other.name}</h1>
-          <button onClick={() => navigate(`/events/${data.event.id}`)} className="text-xs text-teal-700 dark:text-[#C4B5FD] truncate block">با هم: {data.event.title}</button>
+          <button onClick={() => navigate(`/events/${data.event.id}`)} className="text-xs text-brand-700 dark:text-brand-300 truncate block">با هم: {data.event.title}</button>
         </div>
-        {!data.isFriend && data.open && <button onClick={() => act('befriend')} className="text-xs px-3 py-2 rounded-xl glass-soft flex items-center gap-1"><UserPlus className="w-4 h-4" /> دوست شیم</button>}
+        {!data.isFriend && data.open && <button onClick={() => act('befriend')} className="text-xs px-3 py-2 rounded-xl soft flex items-center gap-1"><UserPlus className="w-4 h-4" /> دوست شیم</button>}
       </div>
-      <p className="text-[11px] text-gray-500 bg-amber-50 dark:bg-white/5 rounded-xl p-3">اولین بار توی خود رویداد یا یه جای شلوغ همدیگه رو ببینید. لازم نیست شماره یا آدرست رو بدی.</p>
+      <p className="text-xs text-gray-500 bg-amber-50 dark:bg-white/5 rounded-xl p-3">اولین بار توی خود رویداد یا یه جای شلوغ همدیگه رو ببینین. لازم نیست شماره یا آدرست رو بدی.</p>
       <ol className="space-y-2 min-h-[120px]">
-        {(older ? older.more : data.hasOlder) && <li className="text-center"><button onClick={loadOlder} className="text-xs font-bold px-4 min-h-[36px] rounded-full glass-soft">پیام‌های قدیمی‌تر</button></li>}
-        {messages.length === 0 && <li className="text-sm text-gray-500 text-center py-6">سلام کن و قرارتون رو بذارید 👋</li>}
+        {(older ? older.more : data.hasOlder) && <li className="text-center"><button onClick={loadOlder} className="text-xs font-bold px-4 min-h-[36px] rounded-full soft">پیام‌های قدیمی‌تر</button></li>}
+        {messages.length === 0 && <li className="text-sm text-gray-500 text-center py-6">سلام کن و قرارتون رو بذارید</li>}
         {messages.map((m: any) => (
-          <li key={m.id} className={`max-w-[85%] w-fit rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap ${m.mine ? 'ml-auto bg-teal-600 text-white dark:bg-[#7C3AED] dark:text-white' : 'mr-auto glass-soft text-gray-900 dark:text-gray-100'}`}>
+          <li key={m.id} className={`max-w-[85%] w-fit rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap ${m.mine ? 'ml-auto bg-brand-600 text-white dark:bg-brand-700 dark:text-white' : 'mr-auto soft text-gray-900 dark:text-gray-100'}`}>
             {m.body}
-            <span className="block text-[10px] opacity-60 mt-1">{timeAgo(m.createdAt)}</span>
+            <span className="block text-xs opacity-60 mt-1">{timeAgo(m.createdAt)}</span>
           </li>
         ))}
       </ol>

@@ -27,16 +27,16 @@ export function MyContent({ version }: { version: number }) {
   if (editing) {
     const { kind: { noun, Form }, item } = editing;
     return (
-      <section className="glass rounded-2xl p-6 border relative">
-        <button type="button" aria-label="بستن" onClick={() => setEditing(null)} className="absolute top-4 left-4 p-2 glass-soft rounded-full"><X className="w-5 h-5" /></button>
-        <h3 className="font-bold text-lg mb-2 text-[#4C1D95] dark:text-gray-100">ویرایش {noun}: {item.name || item.title}</h3>
+      <section className="card rounded-2xl p-6 border relative">
+        <button type="button" aria-label="بستن" onClick={() => setEditing(null)} className="absolute top-4 left-4 p-2 soft rounded-full"><X className="w-5 h-5" /></button>
+        <h3 className="font-bold text-lg mb-2 text-gray-900 dark:text-gray-100">ویرایش {noun}: {item.name || item.title}</h3>
         <p className="text-xs text-gray-500 mb-4">پس از ذخیره، مدیر دوباره آن را بررسی می‌کند و تا آن زمان برای دیگران دیده نمی‌شود.</p>
         <Form initialData={item} onSuccess={() => { setEditing(null); load(); }} />
       </section>
     );
   }
   return (
-    <section className="glass rounded-2xl border p-5">
+    <section className="card rounded-2xl border p-5">
       <h3 className="font-bold text-gray-900 dark:text-gray-100 mb-2">پاتوق‌ها و محتوای من</h3>
       <ul className="divide-y divide-gray-100 dark:divide-white/5">
         {rows.map(({ kind, item }) => {
@@ -46,8 +46,8 @@ export function MyContent({ version }: { version: number }) {
               <span className="min-w-0"><span className="block font-bold text-sm text-gray-900 dark:text-gray-100 truncate">{name}</span><span className="text-xs text-gray-500">{kind.noun}{item.city ? ` · ${item.city}` : ''}</span></span>
               <span className="flex items-center gap-1 shrink-0">
                 <StatusBadge status={item.status} />
-                {item.status === 'PUBLISHED' && <button onClick={() => navigate(`/${kind.key}/${item.id}`)} aria-label={`دیدن ${name}`} className="p-2.5 rounded-lg glass-soft"><ExternalLink className="w-4 h-4" /></button>}
-                {item.status !== 'HIDDEN' && <button onClick={() => setEditing({ kind, item })} aria-label={`ویرایش ${name}`} className="p-2.5 rounded-lg glass-soft"><Edit className="w-4 h-4" /></button>}
+                {item.status === 'PUBLISHED' && <button onClick={() => navigate(`/${kind.key}/${item.id}`)} aria-label={`دیدن ${name}`} className="p-2.5 rounded-xl soft"><ExternalLink className="w-4 h-4" /></button>}
+                {item.status !== 'HIDDEN' && <button onClick={() => setEditing({ kind, item })} aria-label={`ویرایش ${name}`} className="p-2.5 rounded-xl soft"><Edit className="w-4 h-4" /></button>}
               </span>
             </li>
           );

@@ -12,22 +12,22 @@ import { pNum } from '../lib/format';
 
 type Mode = 'login' | 'register' | 'reset';
 
-const FIELD = 'mt-1.5 w-full glass border rounded-xl px-4 py-3 text-base outline-none focus:ring-2 focus:ring-teal-600 dark:focus:ring-[#8B5CF6]/40';
-const PRIMARY = 'w-full bg-teal-600 dark:bg-[#7C3AED] text-white py-3.5 rounded-xl font-bold disabled:opacity-50';
-const LINK = 'text-sm font-bold text-teal-600 dark:text-[#C4B5FD] py-2.5';
+const FIELD = 'field mt-1.5 w-full';
+const PRIMARY = 'w-full bg-brand-600 dark:bg-brand-700 text-white py-3.5 rounded-xl font-bold disabled:opacity-50';
+const LINK = 'text-sm font-semibold text-brand-600 dark:text-brand-300 py-2.5';
 
 const IDENTIFIER: Record<PasswordMethod, { label: string; type: string; example: string; hint: string }> = {
-  email: { label: 'ایمیل', type: 'email', example: 'name@example.com', hint: 'فقط برای ورود استفاده می‌شود.' },
+  email: { label: 'ایمیل', type: 'email', example: 'name@example.com', hint: 'فقط برای ورود ازش استفاده می‌کنیم.' },
   username: { label: 'نام کاربری', type: 'text', example: 'sara_1990', hint: 'ایمیل یا شماره لازم نیست. حرف انگلیسی، عدد و _' },
 };
 
 function Tabs<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
   return (
     <SlideGroup>
-      <div role="group" aria-label={label} className="flex gap-1 p-1 rounded-xl glass-soft border">
+      <div role="group" aria-label={label} className="flex gap-1 p-1 rounded-xl soft">
         {options.map(([id, text]) => (
-          <Choice key={id} selected={value === id} aria-pressed={value === id} onClick={() => onChange(id)} pill="rounded-lg bg-teal-600 dark:bg-[#7C3AED]"
-            className={`flex-1 min-h-[44px] px-2 rounded-lg text-sm font-bold ${value === id ? 'text-white' : 'text-gray-600 dark:text-gray-300'}`}>
+          <Choice key={id} selected={value === id} aria-pressed={value === id} onClick={() => onChange(id)} pill="rounded-[0.5rem] bg-white dark:bg-white/10 shadow-sm"
+            className={`flex-1 min-h-[44px] px-2 rounded-xl text-sm font-bold ${value === id ? 'text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400'}`}>
             {text}
           </Choice>
         ))}
@@ -64,7 +64,7 @@ function PasswordForm({ mode, method, onForgot, onNewCode }: { mode: Mode; metho
       if (result.recoveryCode) onNewCode(result);
       else enter(result);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'انجام نشد. دوباره تلاش کنید.');
+      setError(err instanceof ApiError ? err.message : 'انجام نشد. دوباره امتحان کن.');
     } finally {
       setBusy(false);
     }
@@ -73,7 +73,7 @@ function PasswordForm({ mode, method, onForgot, onNewCode }: { mode: Mode; metho
   const id = mode === 'register' ? IDENTIFIER[method] : { label: 'ایمیل یا نام کاربری', type: 'text', example: '', hint: '' };
   return (
     <form onSubmit={submit} className="space-y-4 text-right text-sm font-bold text-gray-700 dark:text-gray-300">
-      {mode === 'register' && <label className="block">نام شما<input type="text" autoComplete="name" maxLength={100} {...field('name')} /></label>}
+      {mode === 'register' && <label className="block">اسمت<input type="text" autoComplete="name" maxLength={100} {...field('name')} /></label>}
       <label className="block">
         {id.label}
         <input type={id.type} dir="ltr" autoCapitalize="none" autoComplete="username" placeholder={id.example} {...field('identifier')} />
@@ -87,7 +87,7 @@ function PasswordForm({ mode, method, onForgot, onNewCode }: { mode: Mode; metho
       </label>
       {error && <p role="alert" className="text-red-600 dark:text-red-400 font-normal">{error}</p>}
       <button type="submit" disabled={busy} className={PRIMARY}>
-        {busy ? 'کمی صبر کنید...' : { login: 'ورود', register: 'ساخت حساب', reset: 'ثبت رمز تازه' }[mode]}
+        {busy ? 'یه لحظه...' : { login: 'ورود', register: 'ساخت حساب', reset: 'ثبت رمز تازه' }[mode]}
       </button>
       {mode === 'login' && <button type="button" onClick={onForgot} className={`${LINK} block mx-auto`}>رمز عبور را فراموش کرده‌ام</button>}
     </form>
@@ -130,10 +130,10 @@ export function LoginScreen() {
       <div className="w-full max-w-sm space-y-4">
         {mode === 'reset' ? (
           <>
-            <h2 className="font-bold text-lg text-[#4C1D95] dark:text-gray-100">رمز تازه با کد بازیابی</h2>
+            <h2 className="font-bold text-lg text-gray-900 dark:text-gray-100">رمز تازه با کد بازیابی</h2>
             <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-              کد بازیابی هنگام ثبت‌نام به شما نشان داده شد. اگر آن را ندارید، از «تماس با ما» پیام بدهید.
-              {phone && ' اگر شماره موبایلتان به حساب وصل است، می‌توانید با پیامک وارد شوید.'}
+              کد بازیابی رو موقع ثبت‌نام دیدی. اگه نداریش، از «تماس با ما» پیام بده.
+              {phone && ' اگه شماره موبایلت به حساب وصله، می‌تونی با پیامک وارد بشی.'}
             </p>
           </>
         ) : methods.length > 0 && (
@@ -157,8 +157,8 @@ export function LoginScreen() {
 
       <p className="text-xs text-gray-500 max-w-sm leading-relaxed">
         ورود یا ثبت‌نام به معنای پذیرش{' '}
-        <a href={withBase('/terms')} onClick={(e) => { e.preventDefault(); navigate('/terms'); }} className="text-teal-600 dark:text-[#C4B5FD] font-bold inline-block py-2.5">قوانین</a> و{' '}
-        <a href={withBase('/privacy')} onClick={(e) => { e.preventDefault(); navigate('/privacy'); }} className="text-teal-600 dark:text-[#C4B5FD] font-bold inline-block py-2.5">حریم خصوصی</a> می‌ونت است.
+        <a href={withBase('/terms')} onClick={(e) => { e.preventDefault(); navigate('/terms'); }} className="text-brand-600 dark:text-brand-300 font-bold inline-block py-2.5">قوانین</a> و{' '}
+        <a href={withBase('/privacy')} onClick={(e) => { e.preventDefault(); navigate('/privacy'); }} className="text-brand-600 dark:text-brand-300 font-bold inline-block py-2.5">حریم خصوصی</a> می‌ونت است.
       </p>
       <button onClick={() => navigate('/')} className="text-sm text-gray-500 hover:underline px-4 py-2.5">فعلاً برنامه‌ها رو ببینم</button>
     </div>

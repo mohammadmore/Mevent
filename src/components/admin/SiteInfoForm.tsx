@@ -43,26 +43,26 @@ export function SiteInfoForm() {
 
   return (
     <form onSubmit={save} className="space-y-4">
-      <h3 className="font-bold text-[#4C1D95] dark:text-gray-100 flex items-center gap-2"><Building2 className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" /> اطلاعات کسب‌وکار و اینماد</h3>
+      <h3 className="font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2"><Building2 className="w-5 h-5 text-brand-600 dark:text-brand-300" /> اطلاعات کسب‌وکار و اینماد</h3>
       <p className="text-xs text-gray-500">در صفحات «تماس با ما»، «قوانین» و پایین سایت نمایش داده می‌شود. اینماد این اطلاعات را بررسی می‌کند.</p>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {FIELDS.map(f => (
           <label key={f.key} className={`block ${f.wide ? 'md:col-span-2' : ''}`}>
-            <span className="block text-xs font-bold text-gray-600 dark:text-gray-400 mb-1">{f.label}</span>
+            <span className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">{f.label}</span>
             <input
               dir={f.dir}
               value={String(form[f.key] ?? '')}
               onChange={e => setForm({ ...form, [f.key]: f.key === 'refundBusinessDays' ? Number(toLatinDigits(e.target.value).replace(/\D/g, '')) || '' : e.target.value })}
-              className="w-full px-3 py-2 border rounded-lg text-sm glass"
+              className="field w-full"
             />
-            {f.hint && <span className="block text-[11px] text-gray-400 mt-1">{f.hint}</span>}
+            {f.hint && <span className="block text-xs text-gray-400 mt-1">{f.hint}</span>}
           </label>
         ))}
       </div>
       {form.enamadId && form.enamadCode && (
         <div className="flex items-center gap-3 text-xs text-gray-500">پیش‌نمایش نماد: <EnamadSeal id={String(form.enamadId)} code={String(form.enamadCode)} /></div>
       )}
-      <button disabled={saving} className="px-5 py-2.5 rounded-xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white font-bold text-sm disabled:opacity-60">
+      <button disabled={saving} className="px-5 py-2.5 rounded-xl bg-brand-600 dark:bg-brand-700 text-white font-semibold text-sm disabled:opacity-60">
         {saving ? 'در حال ذخیره...' : 'ذخیره اطلاعات سایت'}
       </button>
     </form>

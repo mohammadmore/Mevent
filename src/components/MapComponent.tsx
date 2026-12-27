@@ -41,7 +41,7 @@ export default function MapComponent({ events, userLocation, onEventSelect, onPl
 
   return (
     <div className="w-full h-full rounded-2xl overflow-hidden shadow-sm border border-gray-200 dark:border-white/10 relative z-0">
-      {tilesFailed && <MapUnavailableNotice>نشانگرها سر جایشان هستند؛ برای جزئیات روی هر کدام بزنید یا از فهرست رویدادها استفاده کنید.</MapUnavailableNotice>}
+      {tilesFailed && <MapUnavailableNotice>نشانگرها سر جاشون هستن؛ روی هر کدوم بزن یا از فهرست برنامه‌ها استفاده کن.</MapUnavailableNotice>}
       <MapContainer 
         center={defaultCenter} 
         zoom={12}
@@ -59,10 +59,10 @@ export default function MapComponent({ events, userLocation, onEventSelect, onPl
                   <div className="text-right" dir="rtl">
                     <h3 className="font-bold text-gray-900 dark:text-gray-100 text-sm mb-1">{event.title}</h3>
                     <p className="text-xs text-gray-400 leading-relaxed">{event.location.address}</p>
-                    <div className="text-xs font-semibold text-teal-600 dark:text-[#C4B5FD] mt-2">
+                    <div className="text-xs font-semibold text-brand-600 dark:text-brand-300 mt-2">
                       <PriceWidget cost={event.cost} currency={event.currency} />
                     </div>
-                    {onEventSelect && <button className="mt-2 text-xs bg-teal-600 text-white px-2 py-1 rounded w-full" onClick={() => onEventSelect(event)}>جزئیات</button>}
+                    {onEventSelect && <button className="mt-2 text-xs bg-brand-600 text-white px-2 py-1 rounded w-full" onClick={() => onEventSelect(event)}>جزئیات</button>}
                   </div>
                 </Popup>
               </Marker>
@@ -81,7 +81,7 @@ export default function MapComponent({ events, userLocation, onEventSelect, onPl
                     <h3 className="font-bold text-gray-800 text-sm mb-1">پاتوق: {place.name}</h3>
                     <p className="text-xs text-gray-600">{placeTypeLabel(place.type)}</p>
                     <p className="text-xs text-gray-500 leading-relaxed">{place.address}</p>
-                    {onPlaceSelect && <button className="mt-2 text-xs bg-teal-600 text-white px-2 py-1 rounded w-full" onClick={() => onPlaceSelect(place)}>جزئیات</button>}
+                    {onPlaceSelect && <button className="mt-2 text-xs bg-brand-600 text-white px-2 py-1 rounded w-full" onClick={() => onPlaceSelect(place)}>جزئیات</button>}
                   </div>
                 </Popup>
               </Marker>
@@ -93,24 +93,24 @@ export default function MapComponent({ events, userLocation, onEventSelect, onPl
         {vibes.map(vibe => {
           if (vibe.polygon && vibe.polygon.length > 2) {
             return (
-              <Polygon key={`vibe-${vibe.id}`} positions={vibe.polygon.map((p: any) => [p.lat, p.lng])} color="#6366f1" fillColor="#6366f1" fillOpacity={0.4}>
+              <Polygon key={`vibe-${vibe.id}`} positions={vibe.polygon.map((p: any) => [p.lat, p.lng])} color="#7C3AED" fillColor="#7C3AED" fillOpacity={0.4}>
                 <Popup>
                   <div className="text-right" dir="rtl">
-                    <h3 className="font-bold text-indigo-600 text-sm mb-1">{vibe.title}</h3>
+                    <h3 className="font-bold text-brand-600 text-sm mb-1">{vibe.title}</h3>
                     <p className="text-xs text-gray-600 leading-relaxed">{vibe.description}</p>
-                    {onVibeSelect && <button className="mt-2 text-xs bg-indigo-600 text-white px-2 py-1 rounded w-full" onClick={() => onVibeSelect(vibe)}>جزئیات</button>}
+                    {onVibeSelect && <button className="mt-2 text-xs bg-brand-600 text-white px-2 py-1 rounded w-full" onClick={() => onVibeSelect(vibe)}>جزئیات</button>}
                   </div>
                 </Popup>
               </Polygon>
             )
           } else if (vibe.centerLat && vibe.centerLng) {
             return (
-              <Circle key={`vibe-${vibe.id}`} center={[vibe.centerLat, vibe.centerLng]} radius={500} color="#6366f1" fillColor="#6366f1" fillOpacity={0.4}>
+              <Circle key={`vibe-${vibe.id}`} center={[vibe.centerLat, vibe.centerLng]} radius={500} color="#7C3AED" fillColor="#7C3AED" fillOpacity={0.4}>
                 <Popup>
                   <div className="text-right" dir="rtl">
-                    <h3 className="font-bold text-indigo-600 text-sm mb-1">{vibe.title}</h3>
-                    <p className="text-xs text-gray-600 leading-relaxed">{vibe.description}</p>
-                    {onVibeSelect && <button className="mt-2 text-xs bg-indigo-600 text-white px-2 py-1 rounded w-full" onClick={() => onVibeSelect(vibe)}>جزئیات</button>}
+                    <h3 className="font-semibold text-brand-600 text-sm mb-1">{vibe.title}</h3>
+                    <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed">{vibe.description}</p>
+                    {onVibeSelect && <button className="mt-2 text-xs bg-brand-600 text-white px-2 py-1 rounded w-full" onClick={() => onVibeSelect(vibe)}>جزئیات</button>}
                   </div>
                 </Popup>
               </Circle>

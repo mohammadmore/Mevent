@@ -13,7 +13,7 @@ const SPRING = { type: 'spring' as const, stiffness: 420, damping: 36, mass: 0.8
 
 type ChoiceProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   selected: boolean;
-  /** Classes of the sliding highlight (background or underline), e.g. "rounded-full bg-teal-600". */
+  /** Classes of the sliding highlight (background or underline), e.g. "rounded-full bg-brand-600". */
   pill: string;
   children: ReactNode;
 };

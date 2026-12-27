@@ -41,14 +41,14 @@ export function SignupMethodsForm() {
 
   return (
     <form onSubmit={save} className="space-y-4 pt-6 border-t border-gray-200 dark:border-white/10 mt-6">
-      <h3 className="font-bold text-[#4C1D95] dark:text-gray-100 flex items-center gap-2"><UserPlus className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" /> روش‌های ثبت‌نام</h3>
+      <h3 className="font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2"><UserPlus className="w-5 h-5 text-brand-600 dark:text-brand-300" /> روش‌های ثبت‌نام</h3>
       <p className="text-xs text-gray-500">یک، دو یا هر سه روش را باز بگذارید. این تنظیم فقط برای حساب‌های تازه است؛ کسانی که حساب دارند همیشه می‌توانند وارد شوند.</p>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {SIGNUP_METHODS.map(m => (
-          <label key={m} className="flex items-start gap-3 p-3 rounded-xl border border-gray-200 dark:border-white/10 glass-soft cursor-pointer">
-            <input type="checkbox" checked={methods.includes(m)} onChange={e => setMethods(e.target.checked ? [...methods, m] : methods.filter(x => x !== m))} className="w-5 h-5 mt-0.5 shrink-0 accent-teal-600 dark:accent-[#A78BFA]" />
+          <label key={m} className="flex items-start gap-3 p-3 rounded-xl border border-gray-200 dark:border-white/10 soft cursor-pointer">
+            <input type="checkbox" checked={methods.includes(m)} onChange={e => setMethods(e.target.checked ? [...methods, m] : methods.filter(x => x !== m))} className="w-5 h-5 mt-0.5 shrink-0 accent-brand-600 dark:accent-brand-400" />
             <span>
-              <span className="block text-sm font-bold text-gray-900 dark:text-gray-100">{SIGNUP_LABELS[m]}</span>
+              <span className="block text-sm font-semibold text-gray-900 dark:text-gray-100">{SIGNUP_LABELS[m]}</span>
               <span className="block text-xs text-gray-500 mt-0.5">{HINTS[m]}</span>
               {m === 'phone' && !sms && <span className="block text-xs text-amber-700 dark:text-amber-300 mt-1">سرویس پیامک تنظیم نشده است؛ تا آن زمان این روش نمایش داده نمی‌شود.</span>}
             </span>
@@ -56,7 +56,7 @@ export function SignupMethodsForm() {
         ))}
       </div>
       {!methods.length && <p role="alert" className="text-sm text-red-600 dark:text-red-400">دست‌کم یک روش باید روشن بماند.</p>}
-      <button disabled={saving || !methods.length} className="px-5 py-2.5 rounded-xl bg-teal-600 dark:bg-[#7C3AED] text-white font-bold text-sm disabled:opacity-60">
+      <button disabled={saving || !methods.length} className="px-5 py-2.5 rounded-xl bg-brand-600 dark:bg-brand-700 text-white font-semibold text-sm disabled:opacity-60">
         {saving ? 'در حال ذخیره...' : 'ذخیره روش‌های ثبت‌نام'}
       </button>
     </form>

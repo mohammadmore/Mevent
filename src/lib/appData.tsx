@@ -198,7 +198,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   }, [dbUserId]);
 
   const attend = useCallback((event: Event): Promise<void> | void => {
-    if (isEventOver(event)) { showToast('این رویداد برگزار شده است.', 'info'); return; }
+    if (isEventOver(event)) { showToast('این رویداد برگزار شده.', 'info'); return; }
     if (event.ticketUrl) {
       const url = cleanUrl(event.ticketUrl);
       if (url) window.open(url, '_blank', 'noopener,noreferrer');

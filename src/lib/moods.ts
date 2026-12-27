@@ -3,20 +3,20 @@
 // and time, so every event and place can be matched to how someone feels right now.
 
 export const MOODS = {
-  chill: { label: 'آروم و دنج', emoji: '🍃' },
-  energetic: { label: 'پرانرژی', emoji: '⚡' },
-  artsy: { label: 'هنری و فرهنگی', emoji: '🎨' },
-  social: { label: 'آدم‌های جدید', emoji: '👋' },
-  outdoor: { label: 'هوای آزاد', emoji: '🌳' },
-  learn: { label: 'یه چیز یاد بگیرم', emoji: '💡' },
-  fun: { label: 'فقط خوش بگذره', emoji: '🎉' },
+  chill: { label: 'آروم و دنج' },
+  energetic: { label: 'پرانرژی' },
+  artsy: { label: 'هنری و فرهنگی' },
+  social: { label: 'آدم‌های جدید' },
+  outdoor: { label: 'هوای آزاد' },
+  learn: { label: 'یه چیز یاد بگیرم' },
+  fun: { label: 'فقط خوش بگذره' },
 } as const;
 
 export const COMPANY = {
-  solo: { label: 'تنهایی خوش می‌گذره', short: 'تنهایی', emoji: '🙂' },
-  date: { label: 'مناسب قرار دونفره', short: 'دونفره', emoji: '💞' },
-  friends: { label: 'دورهمی دوستان', short: 'با دوستان', emoji: '🙌' },
-  family: { label: 'با بچه‌ها', short: 'با خانواده', emoji: '👨‍👩‍👧' },
+  solo: { label: 'تنهایی خوش می‌گذره', short: 'تنهایی' },
+  date: { label: 'مناسب قرار دونفره', short: 'دونفره' },
+  friends: { label: 'دورهمی دوستان', short: 'با دوستان' },
+  family: { label: 'با بچه‌ها', short: 'با خانواده' },
 } as const;
 
 export type MoodKey = keyof typeof MOODS;

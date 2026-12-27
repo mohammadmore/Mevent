@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { tehranParts, tehranWeekendRange } from '../lib/time';
-import { ChevronRight, ChevronLeft, Calendar as CalendarIcon, Clock, Check } from 'lucide-react';
+import { ChevronRight, ChevronLeft } from 'lucide-react';
 
 
 export function toPersianDigits(num: number | string): string {
@@ -207,21 +207,21 @@ export default function JalaliCalendarPicker({
   }
 
   return (
-    <div className="glass border rounded-2xl p-4 space-y-4 shadow-sm">
+    <div className="card border rounded-2xl p-4 space-y-4 shadow-sm">
       {/* Header with selected summary */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-gray-100 dark:border-white/10">
         <div>
-          <span className="text-xs text-gray-500 dark:text-gray-400 block font-medium">جدول انتخاب تاریخ رفت و برگشت</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400 block font-medium">تاریخ رفت و برگشت</span>
           <div className="text-sm font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2 mt-0.5">
-            <span className="text-teal-600 dark:text-[#C4B5FD]">
+            <span className="text-brand-600 dark:text-brand-300">
               {startDateIso ? formatPersianDateString(startDateIso) : 'انتخاب نشده'}
             </span>
             <span className="text-gray-400 font-normal">تا</span>
-            <span className="text-teal-600 dark:text-[#C4B5FD]">
+            <span className="text-brand-600 dark:text-brand-300">
               {endDateIso ? formatPersianDateString(endDateIso) : 'انتخاب نشده'}
             </span>
             {tripDurationDays > 0 && (
-              <span className="text-xs bg-teal-50 dark:bg-[#8B5CF6]/10 text-teal-700 dark:text-[#C4B5FD] px-2 py-0.5 rounded-full font-semibold border border-teal-200 dark:border-[#8B5CF6]/20">
+              <span className="text-xs bg-brand-50 dark:bg-brand-600/10 text-brand-700 dark:text-brand-300 px-2 py-0.5 rounded-full font-semibold border border-brand-200 dark:border-brand-600/20">
                 {toPersianDigits(tripDurationDays)} روز سفر
               </span>
             )}
@@ -233,21 +233,21 @@ export default function JalaliCalendarPicker({
           <button
             type="button"
             onClick={applyWeekend}
-            className="text-xs px-3 min-h-[40px] rounded-lg glass-soft hover:bg-gray-200 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 font-medium transition-colors"
+            className="text-xs px-3 min-h-[40px] rounded-xl soft hover:bg-gray-200 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 font-medium transition-colors"
           >
             آخر هفته
           </button>
           <button
             type="button"
             onClick={() => applyPreset(3)}
-            className="text-xs px-3 min-h-[40px] rounded-lg glass-soft hover:bg-gray-200 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 font-medium transition-colors"
+            className="text-xs px-3 min-h-[40px] rounded-xl soft hover:bg-gray-200 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 font-medium transition-colors"
           >
             ۳ روز آینده
           </button>
           <button
             type="button"
             onClick={() => applyPreset(7)}
-            className="text-xs px-3 min-h-[40px] rounded-lg glass-soft hover:bg-gray-200 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 font-medium transition-colors"
+            className="text-xs px-3 min-h-[40px] rounded-xl soft hover:bg-gray-200 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 font-medium transition-colors"
           >
             یک هفته
           </button>
@@ -307,11 +307,11 @@ export default function JalaliCalendarPicker({
               onClick={() => handleDayClick(dayNum)}
               className={`h-9 rounded-xl text-xs font-bold transition-all relative flex items-center justify-center ${
                 selected
-                  ? 'bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white shadow-md scale-105 z-10'
+                  ? 'bg-brand-600 dark:bg-brand-700 text-white shadow-md scale-105 z-10'
                   : range
-                  ? 'bg-teal-50 dark:bg-[#8B5CF6]/15 text-teal-800 dark:text-[#C4B5FD]'
+                  ? 'bg-brand-50 dark:bg-brand-600/15 text-brand-800 dark:text-brand-300'
                   : todayCell
-                  ? 'border-2 border-teal-600 dark:border-[#A78BFA] text-teal-700 dark:text-[#C4B5FD] font-black'
+                  ? 'border-2 border-brand-600 dark:border-brand-400 text-brand-700 dark:text-brand-300 font-bold'
                   : 'hover:bg-gray-100 dark:hover:bg-white/10 text-gray-800 dark:text-gray-200'
               }`}
             >
@@ -321,8 +321,8 @@ export default function JalaliCalendarPicker({
         })}
       </div>
 
-      <p className="text-[11px] text-gray-600 dark:text-gray-400 text-center pt-1">
-        💡 روی روز شروع و روز پایان سفر کلیک کنید تا محدوده تاریخ تنظیم شود.
+      <p className="text-xs text-gray-600 dark:text-gray-400 text-center pt-1">
+        اول روز رفت رو بزن، بعد روز برگشت.
       </p>
     </div>
   );

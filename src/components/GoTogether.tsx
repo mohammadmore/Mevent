@@ -1,12 +1,12 @@
 import { Overlay } from './Overlay';
 import React, { useEffect, useState } from 'react';
-import { Check, HandHeart, MessageCircle, Send, UserPlus, Users, X } from 'lucide-react';
+import { Check, MessageCircle, Send, UserPlus, Users, X } from 'lucide-react';
 import { api, ApiError, showToast } from '../lib/apiClient';
 import { navigate } from '../lib/router';
 import { useAppData } from '../lib/appData';
 import { pNum } from '../lib/format';
 import { promptDialog } from '../lib/dialog';
-import { GeneratedAvatar } from './Avatar';
+import { Avatar } from './Avatar';
 
 // "تنها نرو" on an event page: friends who are going, inviting friends, and people looking for
 // company ("دنبال همراهم") with "let's go together" requests.
@@ -23,13 +23,13 @@ type Together = {
 const firstName = (n?: string) => (n || '').trim().split(/\s+/)[0];
 const names = (list: Who[]) => list.length <= 2 ? list.map(w => `«${firstName(w.name)}»`).join(' و ') : `«${firstName(list[0].name)}» و ${pNum(list.length - 1)} دوست دیگه`;
 const btn = 'px-3 py-2 rounded-xl text-sm font-bold flex items-center gap-1.5 disabled:opacity-50';
-const primary = `${btn} bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white`;
-const quiet = `${btn} glass-soft text-gray-800 dark:text-gray-200`;
+const primary = `${btn} bg-brand-600 dark:bg-brand-700 text-white`;
+const quiet = `${btn} soft text-gray-800 dark:text-gray-200`;
 
 function Faces({ people }: { people: Who[] }) {
   return (
     <span className="flex -space-x-2 space-x-reverse">
-      {people.slice(0, 4).map(p => <GeneratedAvatar key={p.id} seed={p.id} className="w-8 h-8 rounded-full border-2 border-white dark:border-[#18181b] bg-gray-100" />)}
+      {people.slice(0, 4).map(p => <Avatar key={p.id} name={p.name} className="w-8 h-8 !text-xs border-2 border-white dark:border-surface" />)}
     </span>
   );
 }
@@ -55,12 +55,12 @@ function InviteFriends({ eventId, onClose }: { eventId: number; onClose: () => v
   };
   return (
     <Overlay className="fixed inset-0 z-[120] bg-black/50 flex items-end sm:items-center justify-center p-4" onClick={onClose}>
-      <div role="dialog" aria-label="دعوت دوستان" className="w-full max-w-sm glass-strong rounded-2xl p-4 space-y-3 max-h-[80vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+      <div role="dialog" aria-label="دعوت دوستان" className="w-full max-w-sm sheet rounded-2xl p-4 space-y-3 max-h-[80vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <div className="flex justify-between items-center">
           <h3 className="font-bold text-gray-900 dark:text-gray-100">کیا رو با خودت می‌بری؟</h3>
           <button onClick={onClose} aria-label="بستن"><X className="w-5 h-5 text-gray-500" /></button>
         </div>
-        {friends === null ? <div className="h-20 glass-soft rounded-xl animate-pulse" /> : friends.length === 0 ? (
+        {friends === null ? <div className="h-20 soft rounded-xl animate-pulse" /> : friends.length === 0 ? (
           <div className="text-sm text-gray-600 dark:text-gray-400 space-y-3">
             <p>هنوز دوستی توی می‌ونت نداری.</p>
             <button onClick={() => navigate('/friends')} className={primary}><UserPlus className="w-4 h-4" /> دعوت دوستان به می‌ونت</button>
@@ -72,7 +72,7 @@ function InviteFriends({ eventId, onClose }: { eventId: number; onClose: () => v
                 <li key={f.id}>
                   <label className="flex items-center gap-3 p-2 rounded-xl hover:bg-gray-50 dark:hover:bg-white/5 cursor-pointer">
                     <input type="checkbox" checked={picked.includes(f.id)} onChange={() => setPicked(p => p.includes(f.id) ? p.filter(x => x !== f.id) : [...p, f.id])} />
-                    <GeneratedAvatar seed={f.id} className="w-8 h-8 rounded-full bg-gray-100" />
+                    <Avatar name={f.name} className="w-8 h-8" />
                     <span className="text-sm text-gray-900 dark:text-gray-100">{f.name}</span>
                   </label>
                 </li>
@@ -122,10 +122,10 @@ export function GoTogether({ eventId }: { eventId: number }) {
   const nobody = !data.friendsGoing.length && !data.friendsSaved.length && !data.posts.length && !data.myPost;
 
   return (
-    <section aria-label="تنها نرو" className="mt-8 rounded-3xl border border-amber-200/70 dark:border-white/10 bg-gradient-to-br from-amber-50 to-orange-50/40 dark:from-white/5 dark:to-transparent p-5 space-y-4">
+    <section aria-label="تنها نرو" className="mt-8 rounded-2xl card border p-5 space-y-4">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2"><HandHeart className="w-5 h-5 text-orange-500 dark:text-[#C4B5FD]" /> تنها نرو</h2>
+          <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100">تنها نرو</h2>
           <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
             {data.goingCount > 1 ? `${pNum(data.goingCount)} نفر میان` : data.goingCount === 1 ? 'یه نفر میاد' : 'هنوز کسی ثبت‌نام نکرده؛ اولی باش'}
             {data.companionCount > 0 && ` · ${data.companionCount > 1 ? `${pNum(data.companionCount)} نفر دنبال همراه‌ان` : 'یه نفر دنبال همراهه'}`}
@@ -137,14 +137,14 @@ export function GoTogether({ eventId }: { eventId: number }) {
       </div>
 
       {data.friendsGoing.length > 0 && (
-        <div className="flex items-center gap-3"><Faces people={data.friendsGoing} /><p className="text-sm font-bold text-gray-800 dark:text-gray-200">{names(data.friendsGoing)} {data.friendsGoing.length > 1 ? 'میان' : 'میاد'}</p></div>
+        <div className="flex items-center gap-3"><Faces people={data.friendsGoing} /><p className="text-sm font-semibold text-gray-800 dark:text-gray-200">{names(data.friendsGoing)} {data.friendsGoing.length > 1 ? 'میان' : 'میاد'}</p></div>
       )}
       {data.friendsSaved.length > 0 && (
         <div className="flex items-center gap-3"><Faces people={data.friendsSaved} /><p className="text-sm text-gray-700 dark:text-gray-300">{names(data.friendsSaved)} هم ذخیره‌ش {data.friendsSaved.length > 1 ? 'کردن' : 'کرده'}</p></div>
       )}
 
       {data.canPlan && profile && data.myPost && (
-        <div className="rounded-2xl glass border p-3 space-y-3">
+        <div className="rounded-xl soft p-3 space-y-3">
           <div className="flex justify-between items-start gap-2">
             <p className="text-sm text-gray-800 dark:text-gray-200"><b>دنبال همراهی.</b> {data.myPost.note && <span className="text-gray-600 dark:text-gray-400">«{data.myPost.note}»</span>}</p>
             <button disabled={busy === 'close'} onClick={() => run('close', () => api(`/api/events/${eventId}/companions`, { method: 'DELETE' }))} className="text-xs text-gray-500 shrink-0">دیگه نمی‌گردم</button>
@@ -153,7 +153,7 @@ export function GoTogether({ eventId }: { eventId: number }) {
             <ul className="space-y-2">
               {data.myPost.requests.map(r => (
                 <li key={r.id} className="flex items-center gap-3 flex-wrap">
-                  <GeneratedAvatar seed={r.user.id} className="w-9 h-9 rounded-full bg-gray-100" />
+                  <Avatar name={r.user.name} className="w-9 h-9" />
                   <span className="flex-1 min-w-0 text-sm">
                     <b className="text-gray-900 dark:text-gray-100">{r.user.name}</b> <span className="text-xs text-gray-500">{trust(r)}</span>
                     {r.message && <span className="block text-xs text-gray-600 dark:text-gray-400 truncate">«{r.message}»</span>}
@@ -176,8 +176,8 @@ export function GoTogether({ eventId }: { eventId: number }) {
       {data.canPlan && data.posts.length > 0 && (
         <ul className="space-y-2" aria-label="دنبال همراه">
           {data.posts.map(p => (
-            <li key={p.id} className="rounded-2xl glass border p-3 flex items-center gap-3 flex-wrap">
-              <GeneratedAvatar seed={p.user.id} className="w-10 h-10 rounded-full bg-gray-100" />
+            <li key={p.id} className="rounded-xl soft p-3 flex items-center gap-3 flex-wrap">
+              <Avatar name={p.user.name} className="w-10 h-10" />
               <span className="flex-1 min-w-0 text-sm">
                 <b className="text-gray-900 dark:text-gray-100">{p.user.name}</b> <span className="text-xs text-gray-500">{trust(p)}</span>
                 <span className="block text-xs text-gray-600 dark:text-gray-400">{p.note ? `«${p.note}»` : 'دنبال همراهه'}</span>
@@ -197,11 +197,11 @@ export function GoTogether({ eventId }: { eventId: number }) {
       {data.canPlan && !data.myPost && (
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <p className="text-sm text-gray-700 dark:text-gray-300">{nobody ? 'کسی رو نداری باهاش بری؟ اینجا همراه پیدا کن.' : 'همراه نداری؟'}</p>
-          <button disabled={busy === 'post'} onClick={lookForCompany} className={primary}><HandHeart className="w-4 h-4" /> دنبال همراهم</button>
+          <button disabled={busy === 'post'} onClick={lookForCompany} className={primary}>دنبال همراهم</button>
         </div>
       )}
       {data.canPlan && (data.posts.length > 0 || data.myPost) && (
-        <p className="text-[11px] text-gray-500">برای امنیت: اولین بار توی خود رویداد یا یه جای شلوغ همدیگه رو ببینید، شماره‌ی شخصی رو زود نده و اگه کسی اذیتت کرد از داخل گفتگو گزارشش کن.</p>
+        <p className="text-xs text-gray-500">برای امنیت: اولین بار توی خود رویداد یا یه جای شلوغ همدیگه رو ببینید، شماره‌ی شخصی رو زود نده و اگه کسی اذیتت کرد از داخل گفتگو گزارشش کن.</p>
       )}
       {inviting && <InviteFriends eventId={eventId} onClose={() => setInviting(false)} />}
     </section>

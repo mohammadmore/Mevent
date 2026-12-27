@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { UserCheck, Inbox, Flag, RotateCcw, Check, X, EyeOff, Eye } from 'lucide-react';
+import { Check, X, EyeOff, Eye } from 'lucide-react';
 import { api, showToast } from '../lib/apiClient';
 import { confirmDialog, promptDialog } from '../lib/dialog';
 import { navigate } from '../lib/router';
 import { formatMoney, formatShortDate, pNum, timeAgo } from '../lib/format';
+import { QueueSection } from './admin/QueueSection';
 import { KycReview } from './admin/KycReview';
 
 // Everything an admin has to act on: organizer applications, content waiting for review,
@@ -12,18 +13,6 @@ import { KycReview } from './admin/KycReview';
 const TYPE_LABEL: Record<string, string> = { PLACE: 'پاتوق', VIBE: 'حال و هوا', FLOW: 'جریان', CHAIN: 'زنجیره', EVENT: 'رویداد', HUB: 'اکیپ', USER: 'کاربر' };
 const REFUND_REASON: Record<string, string> = { EVENT_CANCELLED: 'لغو رویداد', EVENT_POSTPONED: 'تغییر زمان رویداد', LATE_PAYMENT: 'پرداخت پس از مهلت', USER_CANCELLED: 'لغو خریدار' };
 const TARGET_PATH: Record<string, string> = { EVENT: '/events/', PLACE: '/places/', VIBE: '/vibes/', FLOW: '/flows/', CHAIN: '/chains/', HUB: '/hubs/' };
-
-function Section({ icon, title, count, children }: { icon: React.ReactNode; title: string; count: number; children: React.ReactNode }) {
-  return (
-    <section className="glass border rounded-2xl p-5">
-      <h3 className="font-bold text-gray-900 dark:text-gray-100 mb-4 flex items-center gap-2">
-        {icon} {title}
-        <span className={`text-xs px-2 py-0.5 rounded-full ${count ? 'bg-red-500 text-white' : 'glass-soft text-gray-500'}`}>{pNum(count)}</span>
-      </h3>
-      {count === 0 ? <p className="text-sm text-gray-500">موردی برای بررسی نیست.</p> : children}
-    </section>
-  );
-}
 
 export default function ModerationCenter() {
   const [requests, setRequests] = useState<any[]>([]);
@@ -93,11 +82,11 @@ export default function ModerationCenter() {
 
   const refundsByEvent = refunds.reduce<Record<number, any[]>>((groups, r) => ((groups[r.refund.eventId] ||= []).push(r), groups), {});
 
-  const btn = 'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 disabled:opacity-50';
+  const btn = 'px-3 min-h-[40px] rounded-xl text-sm font-medium flex items-center gap-1 disabled:opacity-50';
 
   return (
-    <div className="space-y-5" dir="rtl">
-      <Section icon={<UserCheck className="w-5 h-5 text-teal-600" />} title="درخواست‌های برگزارکننده" count={requests.length}>
+    <div className="card border rounded-2xl divide-y divide-[var(--line)]" dir="rtl">
+      <QueueSection title="درخواست‌های برگزارکننده" count={requests.length}>
         <ul className="space-y-3">
           {requests.map(u => (
             <li key={u.id} className="border border-gray-100 dark:border-white/10 rounded-xl p-3">
@@ -108,23 +97,23 @@ export default function ModerationCenter() {
                   {(u.website || u.instagram) && <p className="text-xs text-gray-500 mt-1" dir="ltr">{[u.website, u.instagram].filter(Boolean).join(' • ')}</p>}
                 </div>
                 <div className="flex gap-2 items-start">
-                  <button disabled={busy === `org-${u.id}`} onClick={() => decideOrganizer(u, 'approve')} className={`${btn} bg-emerald-600 text-white`}><Check className="w-4 h-4" /> تأیید</button>
-                  <button disabled={busy === `org-${u.id}`} onClick={() => decideOrganizer(u, 'reject')} className={`${btn} glass-soft`}><X className="w-4 h-4" /> رد</button>
+                  <button disabled={busy === `org-${u.id}`} onClick={() => decideOrganizer(u, 'approve')} className={`${btn} bg-brand-600 dark:bg-brand-700 text-white`}><Check className="w-4 h-4" /> تأیید</button>
+                  <button disabled={busy === `org-${u.id}`} onClick={() => decideOrganizer(u, 'reject')} className={`${btn} soft`}><X className="w-4 h-4" /> رد</button>
                 </div>
               </div>
             </li>
           ))}
         </ul>
-      </Section>
+      </QueueSection>
 
       <KycReview />
 
-      <Section icon={<Inbox className="w-5 h-5 text-indigo-500" />} title="محتوای در انتظار انتشار" count={queue.length}>
+      <QueueSection title="محتوای در انتظار انتشار" count={queue.length}>
         <ul className="space-y-3">
           {queue.map(item => (
             <li key={`${item.type}-${item.id}`} className="border border-gray-100 dark:border-white/10 rounded-xl p-3 flex justify-between gap-3 flex-wrap">
               <div className="min-w-0">
-                <p className="font-bold text-sm text-gray-900 dark:text-gray-100"><span className="text-xs bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 rounded px-1.5 py-0.5 ml-1">{TYPE_LABEL[item.type]}</span>{item.title}</p>
+                <p className="font-bold text-sm text-gray-900 dark:text-gray-100"><span className="text-xs soft text-gray-700 dark:text-gray-300 rounded-full px-2 py-0.5 ml-1">{TYPE_LABEL[item.type]}</span>{item.title}</p>
                 {item.description && <p className="text-xs text-gray-600 dark:text-gray-400 mt-1 whitespace-pre-wrap max-h-40 overflow-y-auto">{item.description}</p>}
                 <dl className="text-xs text-gray-600 dark:text-gray-400 mt-2 space-y-1">
                   <div>{[item.city, item.address].filter(Boolean).join('، ')}{item.lat != null && item.lng != null && <> • <a className="underline" target="_blank" rel="noopener noreferrer" href={`https://www.openstreetmap.org/?mlat=${item.lat}&mlon=${item.lng}#map=17/${item.lat}/${item.lng}`}>نقشه</a></>}</div>
@@ -135,21 +124,21 @@ export default function ModerationCenter() {
                 </dl>
                 {item.images?.length > 0 && (
                   <div className="flex gap-2 mt-2 overflow-x-auto">
-                    {item.images.map((src: string, i: number) => <a key={i} href={src} target="_blank" rel="noopener noreferrer" className="shrink-0"><img src={src} alt={`تصویر ${pNum(i + 1)} از ${item.title}`} loading="lazy" className="w-20 h-20 rounded-lg object-cover" /></a>)}
+                    {item.images.map((src: string, i: number) => <a key={i} href={src} target="_blank" rel="noopener noreferrer" className="shrink-0"><img src={src} alt={`تصویر ${pNum(i + 1)} از ${item.title}`} loading="lazy" className="w-20 h-20 rounded-xl object-cover" /></a>)}
                   </div>
                 )}
-                <p className="text-[11px] text-gray-500 mt-2">{item.createdByName || 'سازنده نامشخص'} • {timeAgo(item.createdAt)}</p>
+                <p className="text-xs text-gray-500 mt-2">{item.createdByName || 'سازنده نامشخص'} • {timeAgo(item.createdAt)}</p>
               </div>
               <div className="flex gap-2 items-start">
-                <button disabled={busy === `mod-${item.type}-${item.id}`} onClick={() => decideContent(item, 'approve')} className={`${btn} bg-emerald-600 text-white`}><Check className="w-4 h-4" /> انتشار</button>
-                <button disabled={busy === `mod-${item.type}-${item.id}`} onClick={() => decideContent(item, 'reject')} className={`${btn} glass-soft`}><X className="w-4 h-4" /> رد</button>
+                <button disabled={busy === `mod-${item.type}-${item.id}`} onClick={() => decideContent(item, 'approve')} className={`${btn} bg-brand-600 dark:bg-brand-700 text-white`}><Check className="w-4 h-4" /> انتشار</button>
+                <button disabled={busy === `mod-${item.type}-${item.id}`} onClick={() => decideContent(item, 'reject')} className={`${btn} soft`}><X className="w-4 h-4" /> رد</button>
               </div>
             </li>
           ))}
         </ul>
-      </Section>
+      </QueueSection>
 
-      <Section icon={<Flag className="w-5 h-5 text-red-500" />} title="گزارش‌های تخلف" count={reports.length}>
+      <QueueSection title="گزارش‌های تخلف" count={reports.length}>
         <ul className="space-y-3">
           {reports.map(r => (
             <li key={r.id} className="border border-gray-100 dark:border-white/10 rounded-xl p-3 flex justify-between gap-3 flex-wrap">
@@ -164,21 +153,21 @@ export default function ModerationCenter() {
               </div>
               <div className="flex gap-2 items-start">
                 <button disabled={busy === `rep-${r.id}`} onClick={() => actOnReport(r, 'hide')} className={`${btn} bg-red-600 text-white`}><EyeOff className="w-4 h-4" /> پنهان کن</button>
-                <button disabled={busy === `rep-${r.id}`} onClick={() => actOnReport(r, 'dismiss')} className={`${btn} glass-soft`}><Eye className="w-4 h-4" /> مشکلی نیست</button>
+                <button disabled={busy === `rep-${r.id}`} onClick={() => actOnReport(r, 'dismiss')} className={`${btn} soft`}><Eye className="w-4 h-4" /> مشکلی نیست</button>
               </div>
             </li>
           ))}
         </ul>
-      </Section>
+      </QueueSection>
 
-      <Section icon={<RotateCcw className="w-5 h-5 text-amber-500" />} title="درخواست‌های بازپرداخت" count={refundTotals.total}>
+      <QueueSection title="درخواست‌های بازپرداخت" count={refundTotals.total}>
         <p className="text-sm text-gray-600 dark:text-gray-400 mb-3">جمع: {formatMoney(refundTotals.sum)}{refundTotals.total > refunds.length ? ` • ${pNum(refunds.length)} مورد تازه‌تر نمایش داده شده است.` : ''}</p>
         <div className="space-y-4">
           {(Object.entries(refundsByEvent) as [string, any[]][]).map(([eventId, rows]) => (
             <div key={eventId} className="border border-gray-100 dark:border-white/10 rounded-xl p-3 space-y-2">
               <div className="flex justify-between items-center gap-2 flex-wrap">
                 <p className="font-bold text-sm text-gray-900 dark:text-gray-100">{rows[0].eventTitle} <span className="text-xs text-gray-500 font-normal">({pNum(rows.length)} مورد، {formatMoney(rows.reduce((s: number, r: any) => s + r.refund.amount, 0))})</span></p>
-                {rows.length > 1 && <button disabled={busy === `refev-${eventId}`} onClick={() => markEventRefunded(Number(eventId), rows[0].eventTitle, rows)} className={`${btn} bg-amber-500 text-black`}><Check className="w-4 h-4" /> همه بازپرداخت شد</button>}
+                {rows.length > 1 && <button disabled={busy === `refev-${eventId}`} onClick={() => markEventRefunded(Number(eventId), rows[0].eventTitle, rows)} className={`${btn} bg-brand-600 dark:bg-brand-700 text-white`}><Check className="w-4 h-4" /> همه بازپرداخت شد</button>}
               </div>
               <ul className="space-y-2">
                 {rows.map((row: any) => (
@@ -186,14 +175,14 @@ export default function ModerationCenter() {
                     <span className="text-gray-600 dark:text-gray-400">
                       {row.userName} {row.userPhone && <span dir="ltr">({row.userPhone})</span>} • <b>{formatMoney(row.refund.amount, row.currency)}</b> • {REFUND_REASON[row.refund.reason] || 'لغو خریدار'} • کد پیگیری درگاه: <span dir="ltr">{row.refId || '-'}</span>
                     </span>
-                    <button disabled={busy === `ref-${row.refund.id}`} onClick={() => markRefunded(row)} className={`${btn} glass-soft`}><Check className="w-4 h-4" /> بازپرداخت شد</button>
+                    <button disabled={busy === `ref-${row.refund.id}`} onClick={() => markRefunded(row)} className={`${btn} soft`}><Check className="w-4 h-4" /> بازپرداخت شد</button>
                   </li>
                 ))}
               </ul>
             </div>
           ))}
         </div>
-      </Section>
+      </QueueSection>
     </div>
   );
 }

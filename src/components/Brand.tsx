@@ -1,29 +1,12 @@
-import logo160 from '../assets/brand/logotype-160.webp';
-import logo320 from '../assets/brand/logotype-320.webp';
-import logo480 from '../assets/brand/logotype-480.webp';
-import logo720 from '../assets/brand/logotype-720.webp';
-
-// The logotype (Latin "MEVENT" artwork) with the Persian name beside it. The browser picks the
-// smallest file that is sharp on the screen: about 6 KB in the header on a normal screen,
-// 15 KB on a phone, never the large one unless it is shown large.
-const SRCSET = `${logo160} 160w, ${logo320} 320w, ${logo480} 480w, ${logo720} 720w`;
+/** The pin of the logo, in one colour. The same path is used for the app icons (public/icons). */
+export const LOGO_PATH = 'M31 7C14 7 8 22 8 36c0 22 22 40 42 61 20-21 42-39 42-61C92 22 86 7 69 7a13 13 0 0 0 0 26c-2 1-3 4-3 7a16 16 0 0 1-32 0c0-3-1-6-3-7a13 13 0 0 0 0-26Z';
 
 export default function Brand({ size = 'md' }: { size?: 'md' | 'lg' }) {
-  if (size === 'lg') {
-    return (
-      <span className="flex flex-col items-center gap-2 leading-none">
-        <img src={logo480} srcSet={SRCSET} sizes="(max-width: 400px) 250px, 280px" width={280} height={76}
-          alt="Mevent" className="w-[250px] sm:w-[280px] h-auto select-none" draggable={false} />
-        <span className="text-2xl font-bold text-[#4C1D95] dark:text-violet-200">می‌ونت</span>
-      </span>
-    );
-  }
-  // Both the logotype and the name are wide, so the Persian name sits under the logo, centred.
+  const lg = size === 'lg';
   return (
-    <span className="inline-flex flex-col items-center gap-1 leading-none">
-      <img src={logo320} srcSet={SRCSET} sizes="124px" width={124} height={34}
-        alt="Mevent" className="w-[124px] h-auto select-none" draggable={false} />
-      <span className="text-[15px] font-bold text-[#4C1D95] dark:text-violet-200">می‌ونت</span>
+    <span className={`inline-flex items-center align-middle leading-none text-brand-600 dark:text-brand-400 ${lg ? 'gap-3' : 'gap-2'}`}>
+      <svg viewBox="8 4 84 96" aria-hidden className={lg ? 'h-12 w-auto' : 'h-8 w-auto'}><path d={LOGO_PATH} fill="currentColor" /></svg>
+      <span className={`font-bold text-gray-900 dark:text-gray-100 ${lg ? 'text-3xl' : 'text-xl'}`}>می‌ونت</span>
     </span>
   );
 }

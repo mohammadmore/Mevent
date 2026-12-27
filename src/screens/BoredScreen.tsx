@@ -4,31 +4,32 @@ import { api } from '../lib/apiClient';
 import { navigate, useLocation } from '../lib/router';
 import { useAppData } from '../lib/appData';
 import { BUDGET_OPTIONS, COMPANY, MOODS, WHEN_OPTIONS } from '../lib/moods';
+import { MoodIcon } from '../components/MoodIcon';
 import { Pick, PickCard, locationQuery } from '../components/Picks';
 
 // "حوصله‌م سر رفته": four quick questions (mood, when, with whom, budget), one tap each, then
 // three picks. "یه چیز دیگه" asks again without what was already shown. Answers live in the
 // URL, so Back steps through the questions and a result can be shared.
 
-type Option = { key: string; label: string; emoji?: string };
+type Option = { key: string; label: string };
 const ANY = 'any';
 
 const STEPS: { param: string; question: string; options: Option[]; skip?: string }[] = [
   {
     param: 'mood', question: 'امروز حال و هوات چیه؟', skip: 'هرچی، فقط یه کاری کنیم',
-    options: Object.entries(MOODS).map(([key, v]) => ({ key, label: v.label, emoji: v.emoji })),
+    options: Object.entries(MOODS).map(([key, v]) => ({ key, label: v.label })),
   },
   {
     param: 'when', question: 'کِی؟',
-    options: Object.entries(WHEN_OPTIONS).map(([key, label]) => ({ key, label, emoji: { now: '⏱️', tonight: '🌙', tomorrow: '☀️', weekend: '🗓️' }[key] })),
+    options: Object.entries(WHEN_OPTIONS).map(([key, label]) => ({ key, label })),
   },
   {
     param: 'company', question: 'با کی؟', skip: 'فرقی نمی‌کنه',
-    options: Object.entries(COMPANY).map(([key, v]) => ({ key, label: v.short, emoji: v.emoji })),
+    options: Object.entries(COMPANY).map(([key, v]) => ({ key, label: v.short })),
   },
   {
     param: 'budget', question: 'چقدر می‌خوای خرج کنی؟',
-    options: Object.entries(BUDGET_OPTIONS).map(([key, label]) => ({ key, label, emoji: { free: '🆓', cheap: '🪙', any: '💳' }[key] })),
+    options: Object.entries(BUDGET_OPTIONS).map(([key, label]) => ({ key, label })),
   },
 ];
 
@@ -72,7 +73,7 @@ export function BoredScreen({ userLocation }: { userLocation: { lat: number; lng
   useEffect(() => { if (done) load(false); }, [done, key, userLocation?.lat, userLocation?.lng]);
 
   const restart = () => navigate('/bored');
-  const card = 'max-w-xl mx-auto w-full glass rounded-3xl p-5 sm:p-7 shadow-sm border ';
+  const card = 'max-w-xl mx-auto w-full card rounded-2xl p-5 sm:p-7 shadow-sm border ';
 
   if (!done) {
     const s = STEPS[step];
@@ -81,15 +82,15 @@ export function BoredScreen({ userLocation }: { userLocation: { lat: number; lng
         <div className="flex items-center justify-between mb-6">
           <button onClick={() => (step === 0 ? navigate('/') : history.back())} className="text-sm text-gray-500 flex items-center gap-1 py-2.5 -my-2"><ArrowRight className="w-4 h-4" /> {step === 0 ? 'خانه' : 'قبلی'}</button>
           <div className="flex gap-1.5" aria-label={`سؤال ${step + 1} از ${STEPS.length}`}>
-            {STEPS.map((_, i) => <span key={i} className={`h-1.5 rounded-full transition-all ${i <= step ? 'w-6 bg-teal-600 dark:bg-[#7C3AED]' : 'w-3 bg-gray-200 dark:bg-white/10'}`} />)}
+            {STEPS.map((_, i) => <span key={i} className={`h-1.5 rounded-full transition-all ${i <= step ? 'w-6 bg-brand-600 dark:bg-brand-700' : 'w-3 bg-gray-200 dark:bg-white/10'}`} />)}
           </div>
         </div>
         <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-5">{s.question}</h1>
         <div className="grid grid-cols-2 gap-3" role="list">
           {s.options.map(o => (
             <button key={o.key} role="listitem" onClick={() => answer(s.param, o.key)}
-              className="rounded-2xl border border-gray-200 dark:border-white/10 glass-soft hover:border-teal-500 dark:hover:border-[#8B5CF6]/60 px-3 py-4 text-sm font-bold text-gray-800 dark:text-gray-100 flex flex-col items-center gap-2">
-              {o.emoji && <span className="text-2xl" aria-hidden>{o.emoji}</span>}
+              className="rounded-2xl border border-gray-200 dark:border-white/10 soft hover:border-brand-500 dark:hover:border-brand-600/60 px-3 py-4 text-sm font-bold text-gray-800 dark:text-gray-100 flex flex-col items-center gap-2">
+              <MoodIcon name={o.key} className="w-6 h-6 text-brand-600 dark:text-brand-300" />
               {o.label}
             </button>
           ))}
@@ -111,11 +112,11 @@ export function BoredScreen({ userLocation }: { userLocation: { lat: number; lng
           answers.company !== ANY && COMPANY[answers.company as keyof typeof COMPANY]?.short, answers.budget === 'free' && 'بدون خرج'].filter(Boolean).join(' · ')}
       </p>
 
-      {picks === null && !error && <div className="space-y-3">{[0, 1, 2].map(i => <div key={i} className="h-28 rounded-2xl glass-soft animate-pulse" />)}</div>}
+      {picks === null && !error && <div className="space-y-3">{[0, 1, 2].map(i => <div key={i} className="h-28 rounded-2xl soft animate-pulse" />)}</div>}
       {error && (
         <div className="text-center py-8">
           <p className="text-gray-600 dark:text-gray-400 mb-3">الان نتونستیم پیشنهاد بیاریم.</p>
-          <button onClick={() => load(false)} className="px-4 py-2 rounded-xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white text-sm font-bold">دوباره</button>
+          <button onClick={() => load(false)} className="px-4 py-2 rounded-xl bg-brand-600 dark:bg-brand-700 text-white text-sm font-semibold">دوباره</button>
         </div>
       )}
       {picks && picks.length > 0 && <div className="space-y-3">{picks.map(p => <PickCard key={`${p.kind}:${p.id}`} pick={p} />)}</div>}
@@ -123,14 +124,14 @@ export function BoredScreen({ userLocation }: { userLocation: { lat: number; lng
         <div className="text-center py-8 space-y-3">
           <p className="text-gray-700 dark:text-gray-300">{shown.current.length ? 'دیگه چیزی با این حال و هوا نداریم.' : 'با این انتخاب‌ها چیزی پیدا نکردیم.'}</p>
           <div className="flex flex-wrap justify-center gap-2">
-            {answers.when !== 'weekend' && <button onClick={() => answer('when', 'weekend')} className="px-3 py-2 rounded-xl glass-soft text-sm">آخر هفته چی؟</button>}
-            {answers.mood !== ANY && <button onClick={() => answer('mood', ANY)} className="px-3 py-2 rounded-xl glass-soft text-sm">هر حال و هوایی</button>}
-            <button onClick={() => navigate('/free')} className="px-3 py-2 rounded-xl glass-soft text-sm flex items-center gap-1"><Wallet className="w-4 h-4" /> بدون خرج</button>
+            {answers.when !== 'weekend' && <button onClick={() => answer('when', 'weekend')} className="px-3 py-2 rounded-xl soft text-sm">آخر هفته چی؟</button>}
+            {answers.mood !== ANY && <button onClick={() => answer('mood', ANY)} className="px-3 py-2 rounded-xl soft text-sm">هر حال و هوایی</button>}
+            <button onClick={() => navigate('/free')} className="px-3 py-2 rounded-xl soft text-sm flex items-center gap-1"><Wallet className="w-4 h-4" /> بدون خرج</button>
           </div>
         </div>
       )}
       {picks && picks.length > 0 && remaining > 0 && (
-        <button onClick={() => load(true)} className="mt-5 w-full py-3 rounded-2xl border border-gray-200 dark:border-white/10 text-sm font-bold text-gray-700 dark:text-gray-200 flex items-center justify-center gap-2">
+        <button onClick={() => load(true)} className="mt-5 w-full py-3 rounded-2xl border border-gray-200 dark:border-white/10 text-sm font-semibold text-gray-700 dark:text-gray-200 flex items-center justify-center gap-2">
           <RefreshCw className="w-4 h-4" /> یه چیز دیگه
         </button>
       )}

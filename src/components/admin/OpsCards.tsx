@@ -6,7 +6,7 @@ import { SupportThread, STATUS, SUPPORT_CATEGORIES } from '../../screens/Support
 
 // Admin cards: grouped errors, database backups, and the support queue.
 
-const card = 'glass border p-5 rounded-2xl shadow-sm space-y-3';
+const card = 'card border p-5 rounded-2xl space-y-3';
 
 export function ErrorsCard() {
   const [rows, setRows] = useState<any[]>([]);
@@ -15,14 +15,14 @@ export function ErrorsCard() {
   const resolve = async (id: number) => { await api(`/api/admin/errors/${id}/resolve`, { body: {} }).catch(() => {}); load(); };
   return (
     <div className={card}>
-      <p className="text-sm font-bold text-gray-500 flex items-center gap-2"><Bug className="w-4 h-4 text-rose-500" /> خطاهای باز ({pNum(rows.length)})</p>
+      <p className="text-sm font-bold text-gray-500 flex items-center gap-2"><Bug className="w-4 h-4 text-gray-400" /> خطاهای باز ({pNum(rows.length)})</p>
       {rows.length === 0 ? <p className="text-xs text-gray-400">خطای بازی ثبت نشده است.</p> : (
         <ul className="space-y-2 max-h-64 overflow-y-auto text-xs">
           {rows.map(e => (
             <li key={e.id} className="flex items-start justify-between gap-2 border-b border-gray-100 dark:border-white/5 pb-2">
               <details className="min-w-0">
                 <summary className="cursor-pointer"><span className="font-mono">{e.source === 'client' ? 'مرورگر' : e.source === 'job' ? 'کار پس‌زمینه' : 'سرور'}</span> · {e.message.slice(0, 90)} <span className="text-gray-400">({pNum(e.count)} بار، {timeAgo(e.lastSeen)})</span></summary>
-                <pre dir="ltr" className="whitespace-pre-wrap text-[10px] text-gray-500 mt-1">{e.path}{'\n'}{e.stack}</pre>
+                <pre dir="ltr" className="whitespace-pre-wrap text-xs text-gray-500 mt-1">{e.path}{'\n'}{e.stack}</pre>
               </details>
               <button onClick={() => resolve(e.id)} aria-label="حل شد" title="حل شد" className="shrink-0 text-emerald-600"><Check className="w-4 h-4" /></button>
             </li>
@@ -62,15 +62,15 @@ export function BackupsCard() {
   return (
     <div className={card}>
       <div className="flex items-center justify-between">
-        <p className="text-sm font-bold text-gray-500 flex items-center gap-2"><DatabaseBackup className="w-4 h-4 text-indigo-500" /> پشتیبان‌گیری پایگاه داده</p>
-        <button disabled={busy} onClick={runNow} className="text-xs font-bold text-teal-600 dark:text-[#C4B5FD] disabled:opacity-50">{busy ? 'در حال گرفتن...' : 'همین حالا'}</button>
+        <p className="text-sm font-bold text-gray-500 flex items-center gap-2"><DatabaseBackup className="w-4 h-4 text-gray-400" /> پشتیبان‌گیری پایگاه داده</p>
+        <button disabled={busy} onClick={runNow} className="text-xs font-bold text-brand-600 dark:text-brand-300 disabled:opacity-50">{busy ? 'در حال گرفتن...' : 'همین حالا'}</button>
       </div>
       <p className="text-xs text-gray-500">{data?.enabled === false ? 'پشتیبان‌گیری خودکار خاموش است.' : last ? `آخرین نسخه سالم: ${timeAgo(last.finishedAt)} (${last.location === 'local' ? 'فقط روی سرور' : 'روی سرور و فضای ابری'})` : 'هنوز نسخه‌ای گرفته نشده است.'}</p>
       <ul className="space-y-1 text-xs max-h-48 overflow-y-auto">
         {data?.backups.slice(0, 8).map(b => (
           <li key={b.id} className="flex items-center justify-between gap-2" title={b.error || ''}>
-            <span className={b.status === 'FAILED' ? 'text-rose-600' : ''}>{timeAgo(b.startedAt)} · {b.kind === 'MANUAL' ? 'دستی' : b.kind === 'FILES' ? 'فایل‌های آپلودشده' : 'خودکار'} · {b.status === 'DONE' ? size(b.sizeBytes) : b.status === 'FAILED' ? `ناموفق: ${String(b.error).slice(0, 60)}` : b.status === 'EXPIRED' ? 'حذف‌شده (قدیمی)' : 'در حال انجام'}</span>
-            {b.status === 'DONE' && <button onClick={() => download(b)} className="text-teal-600 dark:text-[#C4B5FD]" aria-label="دانلود"><Download className="w-4 h-4" /></button>}
+            <span className={b.status === 'FAILED' ? 'text-red-600' : ''}>{timeAgo(b.startedAt)} · {b.kind === 'MANUAL' ? 'دستی' : b.kind === 'FILES' ? 'فایل‌های آپلودشده' : 'خودکار'} · {b.status === 'DONE' ? size(b.sizeBytes) : b.status === 'FAILED' ? `ناموفق: ${String(b.error).slice(0, 60)}` : b.status === 'EXPIRED' ? 'حذف‌شده (قدیمی)' : 'در حال انجام'}</span>
+            {b.status === 'DONE' && <button onClick={() => download(b)} className="text-brand-600 dark:text-brand-300" aria-label="دانلود"><Download className="w-4 h-4" /></button>}
           </li>
         ))}
       </ul>
@@ -88,10 +88,10 @@ export function SupportAdmin() {
   }
   return (
     <div className={card}>
-      <p className="font-bold flex items-center gap-2"><LifeBuoy className="w-5 h-5 text-teal-600" /> درخواست‌های پشتیبانی</p>
+      <p className="font-bold flex items-center gap-2"><LifeBuoy className="w-5 h-5 text-gray-400" /> درخواست‌های پشتیبانی</p>
       <div className="flex gap-2">
         {(['OPEN', 'ANSWERED', 'CLOSED'] as const).map(s => (
-          <button key={s} onClick={() => setStatus(s)} className={`text-xs px-3 py-1.5 rounded-full ${status === s ? STATUS[s].cls + ' font-bold' : 'glass-soft'}`}>{STATUS[s].label}</button>
+          <button key={s} onClick={() => setStatus(s)} className={`text-sm px-3.5 min-h-[40px] rounded-full ${status === s ? STATUS[s].cls + ' font-bold' : 'soft'}`}>{STATUS[s].label}</button>
         ))}
       </div>
       {rows.length === 0 ? <p className="text-sm text-gray-500">موردی نیست.</p> : (

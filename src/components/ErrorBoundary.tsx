@@ -35,12 +35,12 @@ export class ErrorBoundary extends Component<Props, { failed: boolean }> {
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div role="alert" dir="rtl" className={`text-center px-6 ${this.props.full ? 'fixed inset-0 z-[150] liquid-bg flex flex-col items-center justify-center' : 'py-16'}`}>
+      <div role="alert" dir="rtl" className={`text-center px-6 ${this.props.full ? 'fixed inset-0 z-[150] page-bg flex flex-col items-center justify-center' : 'py-16'}`}>
         <h1 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-2">این صفحه باز نشد</h1>
         <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">اینترنتت رو چک کن و دوباره بارگذاری کن. اگه باز هم نشد، کمی بعد امتحان کن.</p>
         <div className="flex justify-center gap-2">
-          <button onClick={() => window.location.reload()} className="px-5 py-3 rounded-2xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white text-sm font-bold">بارگذاری دوباره</button>
-          <button onClick={() => window.history.back()} className="px-5 py-3 rounded-2xl glass-soft text-gray-800 dark:text-gray-200 text-sm font-bold">برگشت</button>
+          <button onClick={() => window.location.reload()} className="px-5 py-3 rounded-xl bg-brand-600 dark:bg-brand-700 text-white text-sm font-semibold">بارگذاری دوباره</button>
+          <button onClick={() => window.history.back()} className="px-5 py-3 rounded-2xl soft text-gray-800 dark:text-gray-200 text-sm font-semibold">برگشت</button>
         </div>
       </div>
     );

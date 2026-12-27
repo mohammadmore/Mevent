@@ -3,8 +3,8 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { flushSync } from 'react-dom';
 import Brand from './components/Brand';
 import { withBase } from './lib/basePath';
-import { Sun, Moon, MapPin, Search, Plane, Bell, WifiOff } from 'lucide-react';
-import DockMenu from './components/DockMenu';
+import { Compass, LocateFixed, Sun, Moon, Search, Plane, Bell, WifiOff } from 'lucide-react';
+import DockMenu, { TopNav } from './components/DockMenu';
 import { AnimatePresence, motion } from 'motion/react';
 import { CheckoutModal } from './components/CheckoutModal';
 import { LoginScreen } from './screens/LoginScreen';
@@ -67,7 +67,7 @@ const TAB_PATHS: Record<string, string> = { discover: '/', hubs: '/hubs', create
 function Spinner() {
   return (
     <div className="flex items-center justify-center h-full min-h-[200px]">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-teal-600 dark:border-[#A78BFA]" />
+      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600 dark:border-brand-400" />
     </div>
   );
 }
@@ -109,7 +109,7 @@ function Shell() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDarkMode);
     // The browser's bar follows the theme chosen here, not the device's.
-    document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', isDarkMode ? '#0f0f11' : '#F5F3FF'));
+    document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', isDarkMode ? '#18181C' : '#FFFFFF'));
     try { localStorage.setItem('mevent_theme', isDarkMode ? 'dark' : 'light'); } catch {}
   }, [isDarkMode]);
 
@@ -144,7 +144,7 @@ function Shell() {
     if (!invite || loading) return;
     rememberInviteCode(invite.code);
     if (!dbUserId) showToast(config?.signupMethods.includes('phone')
-      ? 'به می‌ونت خوش آمدید! با تأیید شماره موبایل، ۵۰ امتیاز هدیه می‌گیرید.' : 'به می‌ونت خوش آمدید! برای شروع حساب بسازید.', 'success');
+      ? 'به می‌ونت خوش اومدی! با تأیید شماره موبایل ۵۰ امتیاز هدیه می‌گیری.' : 'به می‌ونت خوش اومدی! برای شروع حساب بساز.', 'success');
     // Already a member: a friend's link makes you friends.
     else api<{ message: string }>('/api/friends/by-code', { body: { code: invite.code }, silent: true })
       .then(r => showToast(r.message, 'success')).catch(() => {});
@@ -175,15 +175,15 @@ function Shell() {
 
   const requestLocation = () => {
     if (userLocation) { setUserLocation(null); return; }
-    if (!('geolocation' in navigator)) { showToast('مرورگر شما از موقعیت مکانی پشتیبانی نمی‌کند.', 'warning'); return; }
+    if (!('geolocation' in navigator)) { showToast('مرورگرت موقعیت مکانی رو پشتیبانی نمی‌کنه.', 'warning'); return; }
     setIsLocating(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => { setUserLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude }); setIsLocating(false); },
       (error) => {
         setIsLocating(false);
         showToast(error.code === error.PERMISSION_DENIED
-          ? 'دسترسی به موقعیت مکانی داده نشد. برای پیشنهادهای نزدیک، دسترسی مکان را در مرورگر مجاز کنید.'
-          : 'موقعیت شما پیدا نشد. دوباره تلاش کنید.', 'warning');
+          ? 'اجازه موقعیت مکانی داده نشد. برای پیشنهادهای نزدیک، از تنظیمات مرورگر اجازه بده.'
+          : 'جات پیدا نشد. دوباره امتحان کن.', 'warning');
       },
       { timeout: 10000, maximumAge: 300000 }
     );
@@ -204,8 +204,8 @@ function Shell() {
   const isAdmin = profile?.role === 'ADMIN';
   const isOrganizer = profile?.role === 'ORGANIZER' || isAdmin;
   const bare = screenPath === '/login' || screenPath === '/onboarding';
-  const noAccess = <p className="text-center text-gray-500 py-10">این بخش با حساب شما در دسترس نیست.</p>;
-  const card = 'glass rounded-2xl p-6 shadow-sm border mx-auto w-full';
+  const noAccess = <p className="text-center text-gray-500 py-10">با این حساب به این بخش دسترسی نداری.</p>;
+  const card = 'card rounded-2xl p-4 sm:p-6 border mx-auto w-full';
 
   const screen = (() => {
     switch (true) {
@@ -239,11 +239,11 @@ function Shell() {
       case screenPath === '/create':
         return isOrganizer
           ? <div className={`${card} max-w-2xl`}><CreatePanel onSuccess={() => navigate('/organizer')} /></div>
-          : <p className="text-center text-gray-500 py-10">برای ایجاد رویداد به حساب برگزارکننده نیاز دارید. از صفحه پروفایل درخواست دهید.</p>;
+          : <p className="text-center text-gray-500 py-10">برای ساختن رویداد حساب برگزارکننده لازمه. از صفحه پروفایل درخواست بده.</p>;
       case screenPath === '/organizer':
-        return isOrganizer ? <div className={`${card} max-w-5xl`}><OrganizerPanel userId={dbUserId} /></div> : profile ? noAccess : <Spinner />;
+        return isOrganizer ? <OrganizerPanel userId={dbUserId} /> : profile ? noAccess : <Spinner />;
       case screenPath === '/admin':
-        return isAdmin ? <div className={`${card} max-w-5xl`}><AdminPanel /></div> : profile ? noAccess : <Spinner />;
+        return isAdmin ? <AdminPanel /> : profile ? noAccess : <Spinner />;
       case screenPath === '/':
         return (
           <DiscoverScreen
@@ -258,112 +258,102 @@ function Shell() {
       default:
         return (
           <div className="text-center py-16 px-4 max-w-sm mx-auto">
-            <p className="text-5xl mb-4" aria-hidden>🧭</p>
+            <Compass aria-hidden strokeWidth={1.5} className="w-14 h-14 mx-auto mb-4 text-gray-400" />
             <h1 className="text-xl font-bold mb-2 text-gray-900 dark:text-gray-100">این صفحه رو پیدا نکردیم</h1>
             <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">شاید لینک اشتباه باشه یا صفحه برداشته شده. ولی می‌تونیم یه برنامه‌ی خوب پیدا کنیم:</p>
             <div className="flex flex-col gap-2">
-              <button onClick={() => navigate('/bored')} className="py-3 rounded-2xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white font-bold">حوصله‌م سر رفته، یه چیزی پیشنهاد بده</button>
-              <button onClick={() => navigate('/')} className="py-3 rounded-2xl glass-soft text-gray-800 dark:text-gray-200 font-bold text-sm">صفحه اصلی</button>
+              <button onClick={() => navigate('/bored')} className="py-3 rounded-xl bg-brand-600 dark:bg-brand-700 text-white font-semibold">حوصله‌م سر رفته، یه چیزی پیشنهاد بده</button>
+              <button onClick={() => navigate('/')} className="py-3 rounded-2xl soft text-gray-800 dark:text-gray-200 font-bold text-sm">صفحه اصلی</button>
             </div>
           </div>
         );
     }
   })();
 
+  const goTab = (tab: string) => navigate(TAB_PATHS[tab] || '/');
+  const headerButton = 'w-10 h-10 rounded-full flex items-center justify-center text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10 shrink-0';
+  const isMap = screenPath === '/map';
+
   return (
-    <div className="min-h-screen liquid-bg flex justify-center font-sans text-right text-gray-900 dark:text-gray-100" dir="rtl">
-      <div className="w-full max-w-7xl mx-auto bg-white/10 dark:bg-white/[0.015] h-screen md:shadow-2xl overflow-hidden flex flex-col md:flex-row relative md:border-x border-white/50 dark:border-white/5">
-        {!bare && (
-          <DockMenu
-            activeTab={tabForPath(screenPath)}
-            setActiveTab={(tab: string) => navigate(TAB_PATHS[tab] || '/')}
-            profile={profile}
-            setShowQuickSearch={setShowSearch}
-          />
-        )}
-
-        <div className="flex-1 flex flex-col h-full overflow-hidden relative">
-          {!online && (
-            <div className="bg-amber-500 text-black text-xs font-bold px-4 py-2 flex items-center gap-2 justify-center" role="status">
-              <WifiOff className="w-4 h-4" /> آفلاین هستید؛ آخرین اطلاعات ذخیره‌شده نمایش داده می‌شود.
-            </div>
-          )}
-          {!bare && (
-            <header className="pt-10 pb-3 px-4 sm:px-6 glass-strong border-b z-10 sticky top-0 md:mt-4 md:mx-4 md:pt-4 md:rounded-3xl md:border">
-              <div className="flex justify-between items-center w-full">
-                <div>
-                  <button onClick={() => navigate('/')} aria-label="می‌ونت، صفحه اصلی"><Brand /></button>
-                  <button
-                    onClick={requestLocation}
-                    disabled={isLocating}
-                    aria-pressed={!!userLocation}
-                    className={`text-xs font-medium mt-1 -mr-2 px-2 min-h-[36px] rounded-full flex items-center gap-1 disabled:opacity-50 ${userLocation ? 'text-teal-700 dark:text-[#C4B5FD] bg-teal-600/10 dark:bg-[#8B5CF6]/10' : 'text-gray-600 dark:text-gray-400 hover:text-teal-600 dark:hover:text-[#C4B5FD]'}`}
-                  >
-                    <MapPin className="w-3.5 h-3.5" />
-                    {isLocating ? 'در حال پیدا کردن...' : userLocation ? 'اطراف من · لغو' : 'نزدیک من'}
-                  </button>
-                </div>
-                <div className="flex gap-2 items-center">
-                  <button onClick={() => navigate('/trip-planner')} className="hidden sm:flex items-center gap-1.5 text-xs font-bold btn-gradient text-white px-3.5 py-2 rounded-full shadow-sm shrink-0">
-                    <Plane className="w-4 h-4" /> <span className="hidden sm:inline">برنامه سفر</span>
-                  </button>
-                  <button onClick={() => setShowSearch(true)} aria-label="جستجو" className="w-10 h-10 rounded-full flex items-center justify-center glass-soft text-gray-700 dark:text-gray-300">
-                    <Search className="w-5 h-5" />
-                  </button>
-                  <button onClick={toggleTheme} aria-label={isDarkMode ? 'حالت روشن' : 'حالت تیره'} className="w-10 h-10 rounded-full flex items-center justify-center glass-soft text-gray-700 dark:text-gray-300">
-                    {isDarkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
-                  </button>
-                  {dbUserId ? (
-                    <button onClick={() => navigate('/notifications')} aria-label={`اعلان‌ها${unreadCount ? ` (${unreadCount} خوانده‌نشده)` : ''}`} className={`w-10 h-10 rounded-full flex items-center justify-center relative ${screenPath === '/notifications' ? 'bg-teal-600/20 text-teal-600 dark:bg-[#8B5CF6]/20 dark:text-[#C4B5FD]' : 'glass-soft text-gray-700 dark:text-gray-300'}`}>
-                      <Bell className="w-5 h-5" />
-                      {unreadCount > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-red-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center border-2 border-white dark:border-[#18181b]">{pNum(Math.min(unreadCount, 99))}</span>}
-                    </button>
-                  ) : (
-                    <button onClick={() => navigate('/login')} className="text-xs font-bold px-3 py-2 rounded-full glass-soft">ورود</button>
-                  )}
-                </div>
-              </div>
-            </header>
-          )}
-
-          <main className="flex-1 overflow-y-auto px-6 py-6 pb-[calc(8.5rem+env(safe-area-inset-bottom))] md:pb-8 scroll-smooth">
-            {/* A new screen fades in; moving within one section (e.g. /hubs -> /hubs/3) keeps it mounted. */}
-            <div key={screenPath.split('/')[1] || 'home'} className="screen-fade">
-              <ErrorBoundary resetKey={screenPath}><Suspense fallback={<Spinner />}>{screen}</Suspense></ErrorBoundary>
-            </div>
-          </main>
+    <div className="h-dvh page-bg flex flex-col overflow-hidden relative font-sans text-right text-gray-900 dark:text-gray-100" dir="rtl">
+      {!online && (
+        <div className="bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200 text-sm px-4 py-2 flex items-center gap-2 justify-center" role="status">
+          <WifiOff className="w-4 h-4" /> آفلاینی؛ آخرین اطلاعات ذخیره‌شده رو می‌بینی.
         </div>
+      )}
+      {!bare && (
+        <header className="sheet border-b shrink-0 pt-[env(safe-area-inset-top)]">
+          <div className="max-w-6xl mx-auto w-full h-14 md:h-16 px-4 md:px-6 flex items-center gap-1 md:gap-2">
+            <button onClick={() => navigate('/')} aria-label="می‌ونت، صفحه اصلی" className="md:ml-4 rounded-xl flex items-center"><Brand /></button>
+            <TopNav activeTab={tabForPath(screenPath)} setActiveTab={goTab} profile={profile} />
+            <span className="flex-1" />
+            <button
+              onClick={requestLocation}
+              disabled={isLocating}
+              aria-pressed={!!userLocation}
+              aria-label={userLocation ? 'اطراف من، برای لغو بزن' : 'نزدیک من'}
+              className={`min-w-10 min-h-[40px] sm:px-3 rounded-full text-sm font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0 ${userLocation ? 'bg-brand-50 text-brand-700 dark:bg-brand-600/15 dark:text-brand-300' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10'}`}
+            >
+              <LocateFixed className={`w-5 h-5 ${isLocating ? 'animate-pulse' : ''}`} />
+              <span className="hidden sm:inline">{isLocating ? 'دارم پیدات می‌کنم...' : userLocation ? 'اطراف من · لغو' : 'نزدیک من'}</span>
+            </button>
+            <button onClick={() => navigate('/trip-planner')} className="hidden lg:inline-flex items-center gap-1.5 text-sm font-medium px-3 min-h-[40px] rounded-full text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10 shrink-0">
+              <Plane className="w-5 h-5" /> برنامه سفر
+            </button>
+            <button onClick={() => setShowSearch(true)} aria-label="جستجو" className={headerButton}><Search className="w-5 h-5" /></button>
+            <button onClick={toggleTheme} aria-label={isDarkMode ? 'حالت روشن' : 'حالت تیره'} className={headerButton}>
+              {isDarkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+            </button>
+            {dbUserId ? (
+              <button onClick={() => navigate('/notifications')} aria-label={`اعلان‌ها${unreadCount ? ` (${unreadCount} خوانده‌نشده)` : ''}`} aria-current={screenPath === '/notifications' ? 'page' : undefined} className={`${headerButton} relative ${screenPath === '/notifications' ? 'bg-brand-50 !text-brand-700 dark:bg-brand-600/15 dark:!text-brand-300' : ''}`}>
+                <Bell className="w-5 h-5" />
+                {unreadCount > 0 && <span className="absolute top-0 right-0 min-w-[18px] h-[18px] px-1 bg-red-600 text-white rounded-full text-xs leading-none font-medium flex items-center justify-center">{pNum(Math.min(unreadCount, 99))}</span>}
+              </button>
+            ) : (
+              <button onClick={() => navigate('/login')} className="text-sm font-semibold px-4 min-h-[40px] rounded-xl bg-brand-600 dark:bg-brand-700 text-white shrink-0 mr-1">ورود</button>
+            )}
+          </div>
+        </header>
+      )}
 
-        <AnimatePresence>
-          {showSearch && (
-            <motion.div key="search" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="absolute inset-0 z-50 liquid-bg flex flex-col">
-              <Suspense fallback={<Spinner />}><QuickSearch onClose={() => setShowSearch(false)} /></Suspense>
-            </motion.div>
-          )}
-        </AnimatePresence>
+      <main className="flex-1 min-h-0 overflow-y-auto">
+        {/* A new screen fades in; moving within one section (e.g. /hubs -> /hubs/3) keeps it mounted. */}
+        <div key={screenPath.split('/')[1] || 'home'} className={`screen-fade ${isMap ? 'h-full' : 'max-w-6xl mx-auto px-4 md:px-6 py-5 md:py-8'}`}>
+          <ErrorBoundary resetKey={screenPath}><Suspense fallback={<Spinner />}>{screen}</Suspense></ErrorBoundary>
+        </div>
+      </main>
 
-        {/* Detail pages fade out when closed (they slide/fade in by themselves). */}
-        <AnimatePresence>
-          {overlay && (
-            <motion.div key={pathname} initial={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }}>
-              <ErrorBoundary full>{overlay}</ErrorBoundary>
-            </motion.div>
-          )}
-        </AnimatePresence>
-        <CheckoutModal />
-        {tripOpen && (
-          <Suspense fallback={null}>
-            <TripPlannerModal
-              isOpen
-              sharedTripId={tripMatch?.id}
-              onClose={() => goBack('/')}
-              userProfile={profile}
-              onSelectEvent={(e: any) => navigate(`/events/${e.id}`)}
-              onSelectPlace={(p: any) => { rememberEntity('place', p); navigate(`/places/${p.id}`); }}
-            />
-          </Suspense>
+      {!bare && <DockMenu activeTab={tabForPath(screenPath)} setActiveTab={goTab} profile={profile} setShowQuickSearch={setShowSearch} />}
+
+      <AnimatePresence>
+        {showSearch && (
+          <motion.div key="search" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="absolute inset-0 z-50 page-bg flex flex-col">
+            <Suspense fallback={<Spinner />}><QuickSearch onClose={() => setShowSearch(false)} /></Suspense>
+          </motion.div>
         )}
-      </div>
+      </AnimatePresence>
+
+      {/* Detail pages fade out when closed (they slide/fade in by themselves). */}
+      <AnimatePresence>
+        {overlay && (
+          <motion.div key={pathname} initial={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }}>
+            <ErrorBoundary full>{overlay}</ErrorBoundary>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <CheckoutModal />
+      {tripOpen && (
+        <Suspense fallback={null}>
+          <TripPlannerModal
+            isOpen
+            sharedTripId={tripMatch?.id}
+            onClose={() => goBack('/')}
+            userProfile={profile}
+            onSelectEvent={(e: any) => navigate(`/events/${e.id}`)}
+            onSelectPlace={(p: any) => { rememberEntity('place', p); navigate(`/places/${p.id}`); }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

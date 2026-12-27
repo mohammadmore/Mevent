@@ -20,14 +20,14 @@ export function SmsOutboxCard() {
   };
 
   return (
-    <div className="glass border p-5 rounded-2xl shadow-sm space-y-3">
+    <div className="card border p-5 rounded-2xl space-y-3">
       <div className="flex items-center justify-between text-sm text-gray-500 font-bold">
-        <span className="flex items-center gap-2"><MessageSquare className="w-4 h-4 text-teal-600" /> پیامک‌ها (۷ روز اخیر)</span>
+        <span className="flex items-center gap-2"><MessageSquare className="w-4 h-4 text-gray-400" /> پیامک‌ها (۷ روز اخیر)</span>
         <button onClick={load} aria-label="به‌روزرسانی" className="p-1 rounded-full hover:bg-gray-100 dark:hover:bg-white/10"><RefreshCw className="w-4 h-4" /></button>
       </div>
       <div className="flex flex-wrap gap-2 text-xs">
         {Object.entries(data?.counts || {}).map(([k, v]) => (
-          <span key={k} className={`px-2 py-1 rounded-full ${k === 'FAILED' ? 'bg-rose-500/10 text-rose-600' : k === 'SENT' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-gray-500/10 text-gray-600'}`}>{LABELS[k] || k}: {pNum(v)}</span>
+          <span key={k} className={`px-2 py-1 rounded-full ${k === 'FAILED' ? 'bg-red-500/10 text-red-600' : k === 'SENT' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-gray-500/10 text-gray-600 dark:text-gray-400'}`}>{LABELS[k] || k}: {pNum(v)}</span>
         ))}
         {data && !Object.keys(data.counts).length && <span className="text-gray-400">پیامکی ارسال نشده است.</span>}
       </div>
@@ -37,12 +37,12 @@ export function SmsOutboxCard() {
             {data.problems.slice(0, 10).map(p => (
               <li key={p.id} className="flex justify-between gap-2" title={p.lastError || ''}>
                 <span>{KIND_LABELS[p.kind] || p.kind} · <span dir="ltr">{p.phone}</span></span>
-                <span className="text-rose-600 truncate max-w-[50%]">{p.status === 'SKIPPED' ? 'الگو تعریف نشده' : p.lastError}</span>
+                <span className="text-red-600 truncate max-w-[50%]">{p.status === 'SKIPPED' ? 'الگو تعریف نشده' : p.lastError}</span>
               </li>
             ))}
           </ul>
           {data.problems.some(p => p.status === 'FAILED') && (
-            <button onClick={retryAll} className="text-xs font-bold text-teal-600 dark:text-[#C4B5FD]">ارسال دوباره ناموفق‌ها</button>
+            <button onClick={retryAll} className="text-xs font-medium text-brand-600 dark:text-brand-300">ارسال دوباره ناموفق‌ها</button>
           )}
         </>
       )}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Ticket, Music, Palette, Monitor, Briefcase, Camera, Film, Gamepad2, GraduationCap, PartyPopper, Utensils, HeartPulse, Plane, Book, Trees, Activity, Anchor, Aperture, Award, Baby, Beaker, Bike, Bot, Brush, Building2, Calculator, Car, Cat, ChefHat, Church, Clapperboard, Code, Coffee, Coins, Cpu, Crosshair, Crown, Dumbbell, Feather, Flame, FlaskConical, Gem, Globe, Guitar, Headphones } from "lucide-react";
+import { Hammer, ShoppingBag, Ticket, Music, Palette, Monitor, Briefcase, Camera, Film, Gamepad2, GraduationCap, PartyPopper, Utensils, HeartPulse, Plane, Book, Trees, Activity, Anchor, Aperture, Award, Baby, Beaker, Bike, Bot, Brush, Building2, Calculator, Car, Cat, ChefHat, Church, Clapperboard, Code, Coffee, Coins, Cpu, Crosshair, Crown, Dumbbell, Feather, Flame, FlaskConical, Gem, Globe, Guitar, Headphones } from "lucide-react";
 
 export const availableIcons: Record<string, React.FC<any>> = {
   Ticket: Ticket,
@@ -731,36 +731,31 @@ export const defaultBackgroundIcons = [
   }
 ];
 
-export const getEventBackgroundIcon = (bgIcon?: string, tags?: string[], isColored?: boolean) => {
-  if (bgIcon === 'none') return null;
+/** The app's own categories; anything else falls back to the longer word lists above. */
+const CATEGORY_ICONS: [string[], React.FC<any>][] = [
+  [['موسیقی', 'کنسرت'], Music],
+  [['کارگاه', 'سفال', 'صنایع'], Hammer],
+  [['ادبی', 'کتاب', 'شعر'], Book],
+  [['بازارچه', 'بازار'], ShoppingBag],
+  [['طبیعت', 'کوه', 'کمپ'], Trees],
+  [['ورزش'], Dumbbell],
+  [['نمایشگاه', 'هنری'], Palette],
+  [['سرگرمی', 'جشن'], PartyPopper],
+  [['آموزش'], GraduationCap],
+];
 
-  // Decoration only: small and faint in the bottom corner, clear of the title and details.
-  const colorClass = isColored ? 'text-white opacity-25 dark:text-gray-200 dark:opacity-10' : 'text-violet-400 opacity-[0.14] dark:text-gray-200 dark:opacity-[0.07]';
-  const className = `absolute -left-6 -bottom-6 w-28 h-28 -rotate-12 pointer-events-none z-0 ${colorClass}`;
-  
-  if (bgIcon && availableIcons[bgIcon]) {
-    const IconComponent = availableIcons[bgIcon];
-    return <IconComponent className={className} />;
-  }
-
-  // Fallback to tags based
-  if (!tags) return <Ticket className={className} />;
-  const t = tags.join(' ');
-  // Sort default background icons by matching tags count
-  let bestMatch = 'Ticket';
+/** The icon that stands for an event without a photo: the organizer's choice, else by category. */
+export function eventIcon(bgIcon?: string | null, tags?: string[]): React.FC<any> {
+  // 'Ticket' is what the database stores when nobody chose an icon.
+  if (bgIcon && bgIcon !== 'Ticket' && availableIcons[bgIcon]) return availableIcons[bgIcon];
+  const text = (tags || []).join(' ');
+  const direct = CATEGORY_ICONS.find(([words]) => words.some(w => text.includes(w)));
+  if (direct) return direct[1];
+  let best = 'Ticket';
   let bestScore = 0;
-  
-  defaultBackgroundIcons.forEach(iconDef => {
-    let score = 0;
-    iconDef.tags.forEach(tag => {
-      if (t.includes(tag)) score++;
-    });
-    if (score > bestScore) {
-      bestScore = score;
-      bestMatch = iconDef.icon;
-    }
-  });
-
-  const IconComponent = availableIcons[bestMatch] || Ticket;
-  return <IconComponent className={className} />;
-};
+  for (const def of defaultBackgroundIcons) {
+    const score = def.tags.filter(tag => text.includes(tag)).length;
+    if (score > bestScore) { bestScore = score; best = def.icon; }
+  }
+  return availableIcons[best] || Ticket;
+}

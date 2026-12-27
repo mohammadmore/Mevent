@@ -53,10 +53,10 @@ export function AuditLog() {
   useEffect(() => { load(); }, []);
 
   return (
-    <div className="glass border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden shadow-sm" dir="rtl">
+    <div className="card border border-gray-300 dark:border-white/20 rounded-xl overflow-hidden" dir="rtl">
       <div className="overflow-x-auto">
         <table className="w-full text-sm text-right text-gray-800 dark:text-gray-200">
-          <thead className="glass-soft text-gray-700 dark:text-gray-300 font-medium border-b border-gray-300 dark:border-white/20">
+          <thead className="soft text-gray-700 dark:text-gray-300 font-medium border-b border-gray-300 dark:border-white/20">
             <tr>{['زمان', 'مدیر', 'کار', 'شناسه مورد', 'جزئیات'].map(h => <th key={h} className="px-4 py-3">{h}</th>)}</tr>
           </thead>
           <tbody className="divide-y divide-gray-200 dark:divide-white/10">
@@ -73,7 +73,7 @@ export function AuditLog() {
         </table>
       </div>
       {entries?.length === 0 && <p className="p-6 text-center text-gray-500">هنوز کاری ثبت نشده است.</p>}
-      {more && <button onClick={() => load(entries![entries!.length - 1].id)} className="w-full py-3 text-sm font-bold text-teal-600 dark:text-[#C4B5FD]">موارد قدیمی‌تر</button>}
+      {more && <button onClick={() => load(entries![entries!.length - 1].id)} className="w-full py-3 text-sm font-semibold text-brand-600 dark:text-brand-300">موارد قدیمی‌تر</button>}
     </div>
   );
 }

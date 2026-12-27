@@ -1,4 +1,5 @@
 import React from 'react';
+import { MoodIcon } from './MoodIcon';
 import { COMPANY, MOODS, isCompany, isMood } from '../lib/moods';
 
 /** Mood and company tags ("مناسب قرار دونفره", "آروم و دنج"); company first, it decides plans. */
@@ -10,8 +11,8 @@ export function VibeChips({ vibes, max = 2, className = '' }: { vibes?: string[]
       {ordered.map(k => {
         const v = isCompany(k) ? COMPANY[k] : MOODS[k as keyof typeof MOODS];
         return (
-          <span key={k} className="text-[11px] px-2 py-0.5 rounded-full bg-pink-50/80 text-[#6B1D5C] border border-pink-200/80 dark:bg-[#8B5CF6]/10 dark:text-[#DDD6FE] dark:border-[#8B5CF6]/20">
-            <span aria-hidden>{v.emoji}</span> {v.label}
+          <span key={k} className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full soft text-gray-700 dark:text-gray-300">
+            <MoodIcon name={k} className="w-3.5 h-3.5" /> {v.label}
           </span>
         );
       })}
@@ -22,19 +23,19 @@ export function VibeChips({ vibes, max = 2, className = '' }: { vibes?: string[]
 /** Organizer-side picker: which moods and company the event (or place) suits. Optional. */
 export function VibePicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const toggle = (k: string) => onChange(value.includes(k) ? value.filter(x => x !== k) : [...value, k]);
-  const chip = (k: string, emoji: string, label: string) => (
+  const chip = (k: string, label: string) => (
     <button key={k} type="button" aria-pressed={value.includes(k)} onClick={() => toggle(k)}
-      className={`px-3 py-2.5 rounded-full text-xs border ${value.includes(k) ? 'bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white border-transparent font-bold' : 'bg-white dark:bg-black/20 border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300'}`}>
-      <span aria-hidden>{emoji}</span> {label}
+      className={`inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-full text-sm border ${value.includes(k) ? 'bg-brand-600 dark:bg-brand-700 text-white border-transparent' : 'card text-gray-700 dark:text-gray-300'}`}>
+      <MoodIcon name={k} /> {label}
     </button>
   );
   return (
     <div className="space-y-2">
       <span className="block text-sm font-medium text-gray-700 dark:text-gray-300">حال و هوا (اختیاری)</span>
-      <div className="flex flex-wrap gap-2">{Object.entries(MOODS).map(([k, m]) => chip(k, m.emoji, m.label))}</div>
+      <div className="flex flex-wrap gap-2">{Object.entries(MOODS).map(([k, m]) => chip(k, m.label))}</div>
       <span className="block text-sm font-medium text-gray-700 dark:text-gray-300">مناسب برای</span>
-      <div className="flex flex-wrap gap-2">{Object.entries(COMPANY).map(([k, c]) => chip(k, c.emoji, c.label))}</div>
-      <p className="text-[11px] text-gray-500">اگر انتخاب نکنید، از روی دسته‌بندی و زمان حدس می‌زنیم. این‌ها کمک می‌کنند آدم‌های مناسب پیدایتان کنند.</p>
+      <div className="flex flex-wrap gap-2">{Object.entries(COMPANY).map(([k, c]) => chip(k, c.label))}</div>
+      <p className="text-xs text-gray-500">اگر انتخاب نکنید، از روی دسته‌بندی و زمان حدس می‌زنیم. این‌ها کمک می‌کنند آدم‌های مناسب پیدایتان کنند.</p>
     </div>
   );
 }

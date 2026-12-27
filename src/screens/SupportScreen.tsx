@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { LifeBuoy, Plus, ArrowRight, Send, CheckCircle2 } from 'lucide-react';
+import { Plus, ArrowRight, Send, CheckCircle2 } from 'lucide-react';
 import { api, showToast } from '../lib/apiClient';
 import { navigate } from '../lib/router';
 import { useAppData } from '../lib/appData';
@@ -17,7 +17,7 @@ export const STATUS: Record<string, { label: string; cls: string }> = {
   ANSWERED: { label: 'پاسخ داده شد', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300' },
   CLOSED: { label: 'بسته شده', cls: 'bg-gray-100 text-gray-600 dark:bg-white/10 dark:text-gray-400' },
 };
-const input = 'w-full px-3 py-2.5 rounded-xl border glass text-sm';
+const input = 'field w-full';
 
 export function SupportThread({ id, backTo, onBack }: { id: number; backTo: string; onBack?: () => void }) {
   const { profile } = useAppData();
@@ -29,7 +29,7 @@ export function SupportThread({ id, backTo, onBack }: { id: number; backTo: stri
   const load = () => api<{ data: any }>(`/api/support/${id}`).then(d => setData(d.data)).catch(() => (onBack ? onBack() : navigate(backTo, { replace: true })));
   useEffect(() => { load(); }, [id]);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [data?.messages?.length]);
-  if (!data) return <div className="h-40 rounded-2xl glass-soft animate-pulse" />;
+  if (!data) return <div className="h-40 rounded-2xl soft animate-pulse" />;
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,8 +62,8 @@ export function SupportThread({ id, backTo, onBack }: { id: number; backTo: stri
       </div>
       <ol className="space-y-3">
         {data.messages.map((m: any) => (
-          <li key={m.id} className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm whitespace-pre-wrap ${m.isStaff ? 'mr-auto bg-teal-600/10 dark:bg-[#8B5CF6]/10' : 'ml-auto glass-soft'}`}>
-            <p className="text-[11px] text-gray-500 mb-1">{m.authorName} · {timeAgo(m.createdAt)}</p>
+          <li key={m.id} className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm whitespace-pre-wrap ${m.isStaff ? 'mr-auto bg-brand-600/10 dark:bg-brand-600/10' : 'ml-auto soft'}`}>
+            <p className="text-xs text-gray-500 mb-1">{m.authorName} · {timeAgo(m.createdAt)}</p>
             {m.body}
           </li>
         ))}
@@ -71,13 +71,13 @@ export function SupportThread({ id, backTo, onBack }: { id: number; backTo: stri
       <div ref={end} />
       {t.status !== 'CLOSED' || isAdmin ? (
         <form onSubmit={send} className="space-y-2">
-          <textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={3} placeholder={isAdmin ? 'پاسخ به کاربر' : 'پیام شما'} aria-label="متن پیام" className={input} />
+          <textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={3} placeholder={isAdmin ? 'پاسخ به کاربر' : 'پیامت'} aria-label="متن پیام" className={input} />
           <div className="flex gap-2">
-            <button disabled={sending || reply.trim().length < 2} className="px-5 py-2.5 rounded-xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white text-sm font-bold disabled:opacity-50 flex items-center gap-1.5"><Send className="w-4 h-4" /> ارسال</button>
+            <button disabled={sending || reply.trim().length < 2} className="px-5 py-2.5 rounded-xl bg-brand-600 dark:bg-brand-700 text-white text-sm font-semibold disabled:opacity-50 flex items-center gap-1.5"><Send className="w-4 h-4" /> ارسال</button>
             {t.status !== 'CLOSED' && <button type="button" onClick={close} className="px-4 py-2.5 rounded-xl text-sm text-gray-600 dark:text-gray-400 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" /> {isAdmin ? 'بستن درخواست' : 'مشکلم حل شد'}</button>}
           </div>
         </form>
-      ) : <p className="text-sm text-gray-500">این درخواست بسته شده است.</p>}
+      ) : <p className="text-sm text-gray-500">این درخواست بسته شده.</p>}
     </div>
   );
 }
@@ -105,7 +105,7 @@ function NewRequest({ onCreated }: { onCreated: (id: number) => void }) {
         </select></label>
       {f.category === 'PAYMENT' && <label className="block"><span className="block text-xs text-gray-500 mb-1">شماره سفارش (اختیاری)</span><input dir="ltr" inputMode="numeric" className={input} value={f.orderId} onChange={(e) => setF({ ...f, orderId: e.target.value.replace(/\D/g, '') })} /></label>}
       <label className="block"><span className="block text-xs text-gray-500 mb-1">شرح مشکل</span><textarea required minLength={10} rows={4} className={input} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} /></label>
-      <button disabled={sending} className="px-5 py-2.5 rounded-xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white text-sm font-bold disabled:opacity-60">{sending ? 'در حال ارسال...' : 'ثبت درخواست'}</button>
+      <button disabled={sending} className="px-5 py-2.5 rounded-xl bg-brand-600 dark:bg-brand-700 text-white text-sm font-semibold disabled:opacity-60">{sending ? 'در حال ارسال...' : 'ثبت درخواست'}</button>
     </form>
   );
 }
@@ -116,16 +116,16 @@ export function SupportScreen({ ticketId }: { ticketId?: number }) {
   useEffect(() => { if (!ticketId) api<{ data: any[] }>('/api/support', { silent: true }).then(d => setList(d.data)).catch(() => setList([])); }, [ticketId]);
 
   return (
-    <div className="max-w-2xl mx-auto w-full glass rounded-2xl p-6 shadow-sm border ">
+    <div className="max-w-2xl mx-auto w-full card rounded-2xl p-6 shadow-sm border ">
       {ticketId ? <SupportThread id={ticketId} backTo="/support" /> : (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2"><LifeBuoy className="w-5 h-5 text-teal-600 dark:text-[#C4B5FD]" /> پشتیبانی</h1>
-            {!creating && <button onClick={() => setCreating(true)} className="px-4 py-2 rounded-xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white text-sm font-bold flex items-center gap-1"><Plus className="w-4 h-4" /> درخواست جدید</button>}
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">پشتیبانی</h1>
+            {!creating && <button onClick={() => setCreating(true)} className="px-4 py-2 rounded-xl bg-brand-600 dark:bg-brand-700 text-white text-sm font-semibold flex items-center gap-1"><Plus className="w-4 h-4" /> درخواست جدید</button>}
           </div>
           {creating && <NewRequest onCreated={(id) => navigate(`/support/${id}`)} />}
-          {list === null ? <div className="h-24 rounded-2xl glass-soft animate-pulse" /> : list.length === 0 && !creating ? (
-            <p className="text-sm text-gray-500 py-6 text-center">درخواستی ثبت نکرده‌اید. اگر مشکلی در خرید، بلیت یا حساب دارید، درخواست جدید ثبت کنید.</p>
+          {list === null ? <div className="h-24 rounded-2xl soft animate-pulse" /> : list.length === 0 && !creating ? (
+            <p className="text-sm text-gray-500 py-6 text-center">هنوز درخواستی ثبت نکردی. اگه توی خرید، بلیت یا حساب مشکلی داری، یه درخواست جدید بفرست.</p>
           ) : (
             <ul className="divide-y divide-gray-100 dark:divide-white/5">
               {list.map(t => (

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Wallet } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { api } from '../lib/apiClient';
 import { navigate } from '../lib/router';
 import { useAppData } from '../lib/appData';
@@ -35,13 +35,13 @@ export function FreeScreen({ userLocation }: { userLocation: { lat: number; lng:
     <div className="max-w-3xl mx-auto w-full space-y-6">
       <button onClick={() => navigate('/')} className="text-sm text-gray-500 flex items-center gap-1 py-2.5 -my-2"><ArrowRight className="w-4 h-4" /> خانه</button>
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2"><Wallet className="w-6 h-6 text-teal-600 dark:text-[#C4B5FD]" /> بدون خرج</h1>
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">بدون خرج</h1>
         <p className="text-sm text-gray-500 mt-1">خوش گذروندن همیشه پول نمی‌خواد.</p>
       </div>
       {SECTIONS.map(s => (
         <section key={s.key} aria-label={s.title}>
           <h2 className="text-base font-bold text-gray-800 dark:text-gray-100 mb-3">{s.title}</h2>
-          {!data ? <div className="h-28 rounded-2xl glass-soft animate-pulse" />
+          {!data ? <div className="h-28 rounded-2xl soft animate-pulse" />
             : data[s.key].length === 0 ? <p className="text-sm text-gray-500">{s.empty}</p>
             : <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{data[s.key].map(p => <PickCard key={`${p.kind}:${p.id}`} pick={p} />)}</div>}
         </section>

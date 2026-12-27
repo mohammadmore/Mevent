@@ -1,30 +1,30 @@
 import React, { useRef } from 'react';
-import { motion } from 'motion/react';
 import { Compass, Users, Tent, User, PlusCircle } from 'lucide-react';
+
+// Every tab always shows its name: icons alone are guesswork (people = friends or communities?).
+function tabsFor(profile: any) {
+  const tabs = [
+    { id: 'discover', Icon: Compass, label: 'کشف' },
+    { id: 'friends', Icon: Users, label: 'دوستان' },
+    { id: 'hubs', Icon: Tent, label: 'اکیپ‌ها' },
+    { id: 'profile', Icon: User, label: 'پروفایل' },
+  ];
+  // Organizers get "create" in the middle.
+  if (profile?.role === 'ORGANIZER' || profile?.role === 'ADMIN') tabs.splice(2, 0, { id: 'create', Icon: PlusCircle, label: 'ایجاد' });
+  return tabs;
+}
 
 export default function DockMenu({ activeTab, setActiveTab, profile, setShowQuickSearch }: any) {
   const containerRef = useRef<HTMLDivElement>(null);
-
-  // Every tab always shows its name: icons alone are guesswork (people = friends or communities?).
-  const navItems = [
-    { id: 'discover', icon: <Compass className="w-6 h-6" />, label: 'کشف' },
-    { id: 'friends', icon: <Users className="w-6 h-6" />, label: 'دوستان' },
-    { id: 'hubs', icon: <Tent className="w-6 h-6" />, label: 'اکیپ‌ها' },
-    { id: 'profile', icon: <User className="w-6 h-6" />, label: 'پروفایل' },
-  ];
-  // Organizers get "create" in the middle.
-  if (profile?.role === 'ORGANIZER' || profile?.role === 'ADMIN') {
-    navItems.splice(2, 0, { id: 'create', icon: <PlusCircle className="w-6 h-6" />, label: 'ایجاد' });
-  }
+  const navItems = tabsFor(profile);
 
   const handlePointerEvent = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.type === 'pointermove' && e.buttons !== 1) return;
     if (!containerRef.current) return;
-    // Sliding a finger along the dock switches tabs (horizontal bar on phones, vertical on desktop).
-    const vertical = window.matchMedia('(min-width: 768px)').matches;
+    // Sliding a finger along the bar switches tabs.
     for (const button of Array.from(containerRef.current.querySelectorAll<HTMLElement>('button[data-id]'))) {
       const rect = button.getBoundingClientRect();
-      if (vertical ? e.clientY >= rect.top && e.clientY <= rect.bottom : e.clientX >= rect.left && e.clientX <= rect.right) {
+      if (e.clientX >= rect.left && e.clientX <= rect.right) {
         const tabId = button.getAttribute('data-id');
         if (tabId && tabId !== activeTab) {
           setShowQuickSearch(false);
@@ -36,42 +36,38 @@ export default function DockMenu({ activeTab, setActiveTab, profile, setShowQuic
   };
 
   return (
-    <nav aria-label="منوی اصلی" className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-50 flex flex-col items-center w-full max-w-lg px-3 pointer-events-none md:static md:translate-x-0 md:w-auto md:max-w-none md:h-full md:justify-center md:px-3 md:py-6 md:shrink-0">
-      <div
-        ref={containerRef}
-        onPointerDown={handlePointerEvent}
-        onPointerMove={handlePointerEvent}
-        className="glass-strong border rounded-[2rem] p-1.5 flex md:flex-col items-center justify-center gap-0.5 md:gap-1 shadow-[0_10px_40px_rgba(0,0,0,0.1)] dark:shadow-[0_10px_40px_rgba(0,0,0,0.5)] relative pointer-events-auto mx-auto w-max touch-none select-none"
-      >
-        {navItems.map((item) => {
-          const isActive = activeTab === item.id;
+    <nav aria-label="منوی اصلی" className="md:hidden shrink-0 sheet border-t pb-[env(safe-area-inset-bottom)] z-40">
+      <div ref={containerRef} onPointerDown={handlePointerEvent} onPointerMove={handlePointerEvent} className="flex max-w-lg mx-auto touch-none select-none">
+        {navItems.map(({ id, Icon, label }) => {
+          const isActive = activeTab === id;
           return (
             <button
-              key={item.id}
-              data-id={item.id}
-              aria-label={item.label}
+              key={id}
+              data-id={id}
               aria-current={isActive ? 'page' : undefined}
-              onClick={() => {
-                setShowQuickSearch(false);
-                setActiveTab(item.id);
-              }}
-              className="relative w-16 h-14 flex flex-col items-center justify-center gap-0.5 outline-none rounded-[1.5rem] touch-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:focus-visible:ring-[#A78BFA]"
+              onClick={() => { setShowQuickSearch(false); setActiveTab(id); }}
+              className={`flex-1 h-16 flex flex-col items-center justify-center gap-1 -outline-offset-2 ${isActive ? 'text-brand-700 dark:text-brand-300' : 'text-gray-500'}`}
             >
-              {isActive && (
-                <motion.div
-                  layoutId="active-bg"
-                  className="absolute inset-0 bg-teal-600 dark:bg-[#7C3AED] rounded-[1.5rem] shadow-md shadow-teal-600/30 dark:shadow-[0_8px_20px_rgba(139,92,246,0.25)]"
-                  transition={{ type: 'spring', stiffness: 500, damping: 35 }}
-                />
-              )}
-              <span className={`relative z-10 flex flex-col items-center gap-0.5 transition-colors duration-200 ${isActive ? 'text-white' : 'text-gray-500 dark:text-gray-400'}`}>
-                {item.icon}
-                <span className="text-[11px] font-bold leading-none">{item.label}</span>
-              </span>
+              <Icon aria-hidden className="w-6 h-6" strokeWidth={isActive ? 2.25 : 1.75} />
+              <span className="text-xs font-medium leading-none">{label}</span>
             </button>
           );
         })}
       </div>
+    </nav>
+  );
+}
+
+/** The same tabs as plain links in the header of wide screens. */
+export function TopNav({ activeTab, setActiveTab, profile }: { activeTab: string; setActiveTab: (tab: string) => void; profile: any }) {
+  return (
+    <nav aria-label="منوی اصلی" className="hidden md:flex items-center gap-1">
+      {tabsFor(profile).map(({ id, label }) => (
+        <button key={id} aria-current={activeTab === id ? 'page' : undefined} onClick={() => setActiveTab(id)}
+          className={`px-3.5 min-h-[40px] rounded-xl text-sm font-medium ${activeTab === id ? 'bg-brand-50 text-brand-700 dark:bg-brand-600/15 dark:text-brand-300' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5'}`}>
+          {label}
+        </button>
+      ))}
     </nav>
   );
 }

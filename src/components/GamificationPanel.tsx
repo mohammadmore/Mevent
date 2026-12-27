@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Trophy, Copy, Gift, Award, Share2, History } from 'lucide-react';
+import { Copy, Award, Share2, History } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
+import { Avatar } from './Avatar';
 import { api, showToast } from '../lib/apiClient';
 import { absoluteUrl } from '../lib/router';
 import { pNum, timeAgo, formatToman } from '../lib/format';
@@ -40,44 +41,39 @@ export default function GamificationPanel() {
       navigator.share({ title: 'دعوت به می‌ونت', text, url: inviteLink }).catch(() => {});
     } else {
       await navigator.clipboard.writeText(inviteLink).catch(() => {});
-      showToast('لینک دعوت کپی شد. با عضویت هر دوست ۱۰۰ امتیاز می‌گیرید.', 'success');
+      showToast('لینک دعوت کپی شد. با عضویت هر دوست ۱۰۰ امتیاز می‌گیری.', 'success');
     }
   };
 
   return (
-    <div className="space-y-6 mt-6">
-      <div className="btn-gradient dark:bg-gradient-to-br dark:from-teal-800 dark:to-purple-800 rounded-3xl p-6 text-white shadow-lg relative overflow-hidden">
-        <div className="relative z-10 flex flex-col md:flex-row justify-between items-center gap-6">
-          <div className="flex-1 w-full min-w-0 text-center md:text-right">
-            <h3 className="text-xl font-bold mb-2 flex items-center justify-center md:justify-start gap-2">
-              <Gift className="w-6 h-6 text-yellow-300" /> دعوت از دوستان، دریافت امتیاز!
-            </h3>
-            <p className="text-white/85 text-sm leading-relaxed mb-4">
-              با عضویت هر دوست ۱۰۰ امتیاز می‌گیرید و دوستتان هم ۵۰ امتیاز هدیه می‌گیرد. هر امتیاز {pNum(data?.redeem.pointValueToman ?? 10)} تومان تخفیف در خرید بلیت است (تا {pNum(Math.round((data?.redeem.maxShare ?? 0.5) * 100))}٪ مبلغ).
-            </p>
-            <div className="flex items-center gap-2 bg-black/20 p-2 rounded-xl border border-white/10 w-full max-w-sm mx-auto md:mx-0 min-w-0">
-              <span className="flex-1 min-w-0 text-left text-sm font-mono select-all overflow-hidden whitespace-nowrap text-ellipsis" dir="ltr">{inviteLink || '...'}</span>
-              <button onClick={() => { navigator.clipboard.writeText(inviteLink).then(() => showToast('لینک دعوت کپی شد.', 'success')).catch(() => {}); }} disabled={!inviteLink} aria-label="کپی لینک دعوت" className="bg-white text-teal-700 p-2.5 rounded-lg shrink-0"><Copy className="w-4 h-4" /></button>
-              <button onClick={shareInvite} disabled={!inviteLink} aria-label="اشتراک‌گذاری لینک دعوت" className="bg-white text-teal-700 p-2.5 rounded-lg shrink-0"><Share2 className="w-4 h-4" /></button>
-            </div>
+    <div className="space-y-6">
+      <div className="card border rounded-2xl p-4 sm:p-6 grid md:grid-cols-[minmax(0,1fr)_220px] gap-6">
+        <div className="min-w-0">
+          <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">دوستات رو بیار، امتیاز بگیر</h3>
+          <p className="text-sm leading-7 text-gray-600 dark:text-gray-400 mt-1 mb-4">
+            با عضویت هر دوست تو ۱۰۰ و اون ۵۰ امتیاز می‌گیره. هر امتیاز {pNum(data?.redeem.pointValueToman ?? 10)} تومان تخفیف بلیته (تا {pNum(Math.round((data?.redeem.maxShare ?? 0.5) * 100))}٪ مبلغ).
+          </p>
+          <div className="flex items-center gap-2">
+            <span className="field flex-1 min-w-0 text-left font-mono select-all overflow-hidden whitespace-nowrap text-ellipsis" dir="ltr">{inviteLink || '...'}</span>
+            <button onClick={() => { navigator.clipboard.writeText(inviteLink).then(() => showToast('لینک دعوت کپی شد.', 'success')).catch(() => {}); }} disabled={!inviteLink} aria-label="کپی لینک دعوت" title="کپی" className="soft w-11 h-11 rounded-xl shrink-0 flex items-center justify-center"><Copy className="w-4 h-4" /></button>
+            <button onClick={shareInvite} disabled={!inviteLink} aria-label="اشتراک‌گذاری لینک دعوت" title="فرستادن" className="soft w-11 h-11 rounded-xl shrink-0 flex items-center justify-center"><Share2 className="w-4 h-4" /></button>
           </div>
-          <div className="w-full md:w-56 bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/20 text-center">
-            <span className="block text-white/80 text-xs mb-1">سطح فعلی شما</span>
-            <div className="inline-block px-3 py-1 rounded-full text-sm font-bold bg-white text-teal-700 mb-2">{data?.level.name || '...'}</div>
-            <div className="text-3xl font-black">{pNum(data?.points ?? 0)} <span className="text-sm font-normal opacity-80">امتیاز</span></div>
-            {data?.level.next && (
-              <>
-                <div className="h-2 bg-white/20 rounded-full mt-3 overflow-hidden"><div className="h-full bg-yellow-300" style={{ width: `${Math.round(data.level.progress * 100)}%` }} /></div>
-                <p className="text-[11px] text-white/80 mt-1">{pNum(data.level.next.pointsNeeded)} امتیاز تا سطح {data.level.next.name}</p>
-              </>
-            )}
-            {data && <p className="text-[11px] text-white/80 mt-2">{data.points < 0 ? 'امتیازِ ثبت‌نام‌های لغوشده پس گرفته شده؛ امتیازهای بعدی اول آن را جبران می‌کنند.' : `ارزش تخفیف: ${formatToman(data.points * data.redeem.pointValueToman)}`}</p>}
-          </div>
+        </div>
+        <div className="md:border-r md:border-[var(--line)] md:pr-6">
+          <p className="text-sm text-gray-500">سطح {data?.level.name || '...'}</p>
+          <p className="text-2xl font-bold text-gray-900 dark:text-gray-100 mt-1">{pNum(data?.points ?? 0)} <span className="text-sm font-normal text-gray-500">امتیاز</span></p>
+          {data?.level.next && (
+            <>
+              <div className="h-1.5 soft rounded-full mt-3 overflow-hidden"><div className="h-full bg-brand-600 dark:bg-brand-700" style={{ width: `${Math.round(data.level.progress * 100)}%` }} /></div>
+              <p className="text-xs text-gray-500 mt-1.5">{pNum(data.level.next.pointsNeeded)} امتیاز تا سطح {data.level.next.name}</p>
+            </>
+          )}
+          {data && <p className="text-xs text-gray-500 mt-1.5">{data.points < 0 ? 'امتیاز ثبت‌نام‌های لغوشده پس گرفته شده؛ امتیازهای بعدی اول اون رو جبران می‌کنن.' : `ارزش تخفیف: ${formatToman(data.points * data.redeem.pointValueToman)}`}</p>}
         </div>
       </div>
 
       {data && data.history.length > 0 && (
-        <details className="glass rounded-3xl p-6 border ">
+        <details className="card rounded-2xl p-4 sm:p-6 border ">
           <summary className="font-bold text-gray-800 dark:text-gray-100 cursor-pointer flex items-center gap-2"><History className="w-5 h-5" /> تاریخچه امتیازها</summary>
           <ul className="mt-4 space-y-2">
             {data.history.map(h => (
@@ -90,25 +86,25 @@ export default function GamificationPanel() {
         </details>
       )}
 
-      <div className="glass rounded-3xl p-6 border shadow-sm">
-        <h3 className="text-lg font-bold text-gray-800 dark:text-gray-100 mb-6 flex items-center gap-2"><Trophy className="w-5 h-5 text-yellow-500" /> برترین‌های می‌ونت</h3>
+      <div className="card rounded-2xl p-4 sm:p-6 border shadow-sm">
+        <h3 className="text-lg font-bold text-gray-800 dark:text-gray-100 mb-4">برترین‌های می‌ونت</h3>
         {leaderboard === null ? (
-          <div className="flex justify-center py-10"><div className="w-6 h-6 border-2 border-teal-600 border-t-transparent rounded-full animate-spin" /></div>
+          <div className="flex justify-center py-10"><div className="w-6 h-6 border-2 border-brand-600 border-t-transparent rounded-full animate-spin" /></div>
         ) : (
-          <ol className="space-y-3">
+          <ol className="divide-y divide-[var(--line)]">
             {leaderboard.map((u, i) => {
               const me = u.id === dbUserId;
               return (
-                <li key={u.id} className={`flex items-center justify-between p-3 rounded-2xl border ${me ? 'bg-teal-600/10 dark:bg-[#8B5CF6]/10 border-teal-600/20' : 'glass-soft border-transparent'}`}>
+                <li key={u.id} className={`flex items-center justify-between py-2.5`}>
                   <div className="flex items-center gap-3">
-                    <span className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm ${i === 0 ? 'bg-yellow-500/20 text-yellow-600' : i === 2 ? 'bg-orange-500/20 text-orange-500' : 'bg-gray-200 dark:bg-white/5 text-gray-600 dark:text-gray-400'}`}>{pNum(i + 1)}</span>
-                    <span className="w-10 h-10 rounded-full bg-teal-600/15 flex items-center justify-center text-teal-600 dark:text-[#C4B5FD] font-bold">{u.name?.charAt(0) || 'U'}</span>
+                    <span className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm ${i < 3 ? 'text-gray-900 dark:text-gray-100' : 'text-gray-500'}`}>{pNum(i + 1)}</span>
+                    <Avatar name={u.name} />
                     <span>
-                      <span className="block font-bold text-sm text-gray-900 dark:text-gray-100">{u.name} {me && <span className="text-xs bg-teal-600 text-white px-1.5 py-0.5 rounded mr-1">شما</span>}</span>
+                      <span className="block font-semibold text-sm text-gray-900 dark:text-gray-100">{u.name} {me && <span className="text-xs font-normal text-brand-700 dark:text-brand-300 mr-1">تو</span>}</span>
                       <span className="flex items-center gap-1 mt-0.5 text-xs text-gray-600 dark:text-gray-400"><Award className="w-3 h-3" /> {u.level?.name}</span>
                     </span>
                   </div>
-                  <span className="font-bold text-teal-600 dark:text-[#C4B5FD]">{pNum(u.points)} <span className="text-[10px] text-gray-400 font-normal">امتیاز</span></span>
+                  <span className="font-semibold text-gray-900 dark:text-gray-100">{pNum(u.points)} <span className="text-xs text-gray-400 font-normal">امتیاز</span></span>
                 </li>
               );
             })}

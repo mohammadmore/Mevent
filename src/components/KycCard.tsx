@@ -15,14 +15,14 @@ interface KycState {
   phoneVerified: boolean;
 }
 
-const input = 'w-full px-3 py-2.5 border rounded-xl text-sm glass outline-none focus:ring-2 focus:ring-teal-600/40';
+const input = 'field w-full';
 
 function Field({ label, error, children }: { label: string; error?: string | false; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="block text-xs font-bold text-gray-600 dark:text-gray-400 mb-1">{label}</span>
+      <span className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">{label}</span>
       {children}
-      {error && <span className="block text-[11px] text-red-600 mt-1" role="alert">{error}</span>}
+      {error && <span className="block text-xs text-red-600 mt-1" role="alert">{error}</span>}
     </label>
   );
 }
@@ -104,7 +104,7 @@ export function KycCard() {
   };
 
   return (
-    <div className="rounded-2xl border border-amber-300 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-500/5 p-4 space-y-3">
+    <div className="rounded-2xl border card p-4 space-y-3">
       <div className="flex items-start gap-3">
         <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
         <div className="flex-1 text-sm">
@@ -115,15 +115,15 @@ export function KycCard() {
           {kyc.status === 'REJECTED' && kyc.note && <p className="text-xs text-red-600 mt-2">مدارک قبلی تأیید نشد: {kyc.note}</p>}
           {!kyc.phoneVerified && <p className="text-xs text-red-600 mt-2">ابتدا شماره موبایل خود را در صفحه پروفایل به حساب وصل کنید.</p>}
         </div>
-        {!open && <button onClick={() => setOpen(true)} className="px-4 py-2 rounded-xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white text-sm font-bold shrink-0">{kyc.status === 'REJECTED' ? 'اصلاح مدارک' : 'شروع'}</button>}
+        {!open && <button onClick={() => setOpen(true)} className="px-4 py-2 rounded-xl bg-brand-600 dark:bg-brand-700 text-white text-sm font-semibold shrink-0">{kyc.status === 'REJECTED' ? 'اصلاح مدارک' : 'شروع'}</button>}
       </div>
 
       {open && (
         <form onSubmit={submit} className="space-y-3">
           <SlideGroup><div className="flex gap-2" role="radiogroup" aria-label="نوع برگزارکننده">
             {(['INDIVIDUAL', 'COMPANY'] as const).map(t => (
-              <Choice key={t} role="radio" aria-checked={type === t} selected={type === t} pill="rounded-xl bg-teal-600 dark:bg-[#7C3AED]" onClick={() => setType(t)}
-                className={`flex-1 min-h-[44px] rounded-xl text-sm font-bold border ${type === t ? 'text-white border-transparent' : 'glass-soft border-gray-200 dark:border-white/10'}`}>
+              <Choice key={t} role="radio" aria-checked={type === t} selected={type === t} pill="rounded-xl bg-brand-600 dark:bg-brand-700" onClick={() => setType(t)}
+                className={`flex-1 min-h-[44px] rounded-xl text-sm font-bold border ${type === t ? 'text-white border-transparent' : 'soft border-gray-200 dark:border-white/10'}`}>
                 {t === 'INDIVIDUAL' ? 'شخص حقیقی' : 'شرکت / مؤسسه'}
               </Choice>
             ))}
@@ -149,10 +149,10 @@ export function KycCard() {
             </div>
           )}
 
-          <p className="text-[11px] text-gray-500">مدارک فقط برای بررسی مدیران سامانه قابل مشاهده است.</p>
+          <p className="text-xs text-gray-500">مدارک فقط برای بررسی مدیران سامانه قابل مشاهده است.</p>
           <div className="flex gap-2">
-            <button disabled={sending || !kyc.phoneVerified} className="px-5 py-2.5 rounded-xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white text-sm font-bold disabled:opacity-50">{sending ? 'در حال ارسال...' : 'ارسال برای بررسی'}</button>
-            <button type="button" onClick={() => setOpen(false)} className="px-4 py-2.5 rounded-xl text-sm text-gray-600">انصراف</button>
+            <button disabled={sending || !kyc.phoneVerified} className="px-5 py-2.5 rounded-xl bg-brand-600 dark:bg-brand-700 text-white text-sm font-semibold disabled:opacity-50">{sending ? 'در حال ارسال...' : 'ارسال برای بررسی'}</button>
+            <button type="button" onClick={() => setOpen(false)} className="px-4 py-2.5 rounded-xl text-sm text-gray-600 dark:text-gray-400">انصراف</button>
           </div>
         </form>
       )}

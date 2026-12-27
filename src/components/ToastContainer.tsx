@@ -33,24 +33,17 @@ export const ToastContainer: React.FC = () => {
       aria-live="polite"
       dir="rtl">
       {toasts.map(toast => {
-        const bgColors = {
-          success: 'bg-emerald-900/90 text-emerald-100 border-emerald-700/50',
-          error: 'bg-rose-900/90 text-rose-100 border-rose-700/50',
-          warning: 'bg-amber-900/90 text-amber-100 border-amber-700/50',
-          info: 'bg-slate-800/90 text-slate-100 border-slate-700/50',
-        };
-
         const icons = {
-          success: <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />,
-          error: <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />,
-          warning: <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />,
-          info: <Info className="w-5 h-5 text-indigo-400 shrink-0" />,
+          success: <CheckCircle2 className="w-5 h-5 text-emerald-400 dark:text-emerald-600 shrink-0" />,
+          error: <AlertCircle className="w-5 h-5 text-red-400 dark:text-red-600 shrink-0" />,
+          warning: <AlertTriangle className="w-5 h-5 text-amber-400 dark:text-amber-600 shrink-0" />,
+          info: <Info className="w-5 h-5 text-brand-300 dark:text-brand-800 shrink-0" />,
         };
 
         return (
           <div
             key={toast.id}
-            className={`pointer-events-auto flex items-center justify-between p-3.5 rounded-xl border backdrop-blur-md shadow-xl animate-in slide-in-from-bottom-4 duration-300 ${bgColors[toast.type]}`}
+            className={`pointer-events-auto flex items-center justify-between p-3.5 rounded-xl bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 shadow-xl animate-in slide-in-from-bottom-4 duration-300`}
           >
             <div className="flex items-center gap-2.5">
               {icons[toast.type]}
@@ -58,7 +51,7 @@ export const ToastContainer: React.FC = () => {
             </div>
             <button
               onClick={() => setToasts(prev => prev.filter(t => t.id !== toast.id))}
-              className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors"
+              aria-label="بستن پیام" className="opacity-70 hover:opacity-100 p-1 rounded-xl"
             >
               <X className="w-4 h-4" />
             </button>

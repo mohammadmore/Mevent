@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { withBase } from '../lib/basePath';
-import { X, Users, CreditCard, Star, AlertTriangle, ShieldCheck, TicketPercent } from 'lucide-react';
+import { X, Users, CreditCard, AlertTriangle, ShieldCheck, TicketPercent } from 'lucide-react';
 import { useAppData } from '../lib/appData';
 import { api, ApiError, showToast } from '../lib/apiClient';
 import { navigate } from '../lib/router';
@@ -89,7 +89,7 @@ export function CheckoutModal() {
         return;
       }
       if (res.message) showToast(res.message, 'success'); // an earlier payment turned out to be paid
-      else showToast(plusOne ? 'بلیت شما و دوستتان صادر شد!' : 'بلیت شما صادر شد!', 'success');
+      else showToast(plusOne ? 'بلیت خودت و دوستت صادر شد!' : 'بلیتت صادر شد!', 'success');
       refreshLists();
       refreshProfile();
       closeCheckout();
@@ -106,41 +106,41 @@ export function CheckoutModal() {
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[210] flex flex-col justify-end md:items-center md:justify-center" onClick={closeCheckout} role="dialog" aria-modal="true" dir="rtl">
-      <div className="glass-strong w-full md:w-[420px] rounded-t-3xl md:rounded-3xl p-6 animate-in slide-in-from-bottom-10 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+      <div className="sheet w-full md:w-[420px] rounded-t-2xl md:rounded-2xl p-6 animate-in slide-in-from-bottom-10 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className="flex justify-between items-center mb-6">
-          <h3 className="text-xl font-bold text-[#4C1D95] dark:text-gray-100">خرید بلیت</h3>
-          <button onClick={closeCheckout} aria-label="بستن" className="w-8 h-8 bg-teal-50 dark:bg-white/5 rounded-full flex items-center justify-center text-gray-600 dark:text-gray-400">
+          <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100">خرید بلیت</h3>
+          <button onClick={closeCheckout} aria-label="بستن" className="w-8 h-8 bg-brand-50 dark:bg-white/5 rounded-full flex items-center justify-center text-gray-600 dark:text-gray-400">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="glass-soft rounded-2xl p-4 border border-gray-200 dark:border-white/10 mb-4">
+        <div className="soft rounded-2xl p-4 border border-gray-200 dark:border-white/10 mb-4">
           <h4 className="font-bold text-gray-900 dark:text-gray-100 mb-2 truncate">{event.title}</h4>
           <div className="flex justify-between text-sm">
             <span className="text-gray-600 dark:text-gray-400">قیمت هر بلیت:</span>
-            <span className="font-bold text-teal-600 dark:text-[#C4B5FD]">{formatPrice(event.cost)}</span>
+            <span className="font-bold text-brand-600 dark:text-brand-300">{formatPrice(event.cost)}</span>
           </div>
           {typeof event.seatsLeft === 'number' && (
             <p className="text-xs text-gray-500 mt-2">{pNum(event.seatsLeft)} جای خالی باقی مانده</p>
           )}
         </div>
 
-        {friendSeat && <label className="flex items-start gap-3 cursor-pointer bg-teal-600/10 dark:bg-[#8B5CF6]/10 border border-teal-600/20 dark:border-[#8B5CF6]/20 rounded-2xl p-4 mb-3">
+        {friendSeat && <label className="flex items-start gap-3 cursor-pointer border border-[var(--field-line)] rounded-2xl p-4 mb-3">
           <input type="checkbox" className="mt-1 w-5 h-5" checked={plusOne} onChange={(e) => setPlusOne(e.target.checked)} />
           <span>
             <span className="font-bold text-gray-900 dark:text-white flex items-center gap-2"><Users className="w-4 h-4" /> خرید برای دوست (+۱)</span>
-            <span className="block text-xs text-teal-700 dark:text-[#C4B5FD] mt-1 leading-relaxed">بلیت دوم {pNum(Math.round((config?.friendDiscount ?? 0.1) * 100))}٪ تخفیف دارد و ۲۰ امتیاز جایزه می‌گیرید.</span>
+            <span className="block text-xs text-gray-600 dark:text-gray-400 mt-1 leading-relaxed">بلیت دوم {pNum(Math.round((config?.friendDiscount ?? 0.1) * 100))}٪ تخفیف داره و ۲۰ امتیاز جایزه می‌گیری.</span>
           </span>
         </label>}
 
-        <label className={`flex items-start gap-3 rounded-2xl p-4 mb-5 border ${usablePoints > 0 ? 'cursor-pointer bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/20' : 'opacity-60 border-gray-200 dark:border-white/10'}`}>
+        <label className={`flex items-start gap-3 rounded-2xl p-4 mb-5 border ${usablePoints > 0 ? 'cursor-pointer border-[var(--field-line)]' : 'opacity-60 border-gray-200 dark:border-white/10'}`}>
           <input type="checkbox" className="mt-1 w-5 h-5" disabled={usablePoints === 0} checked={usePoints && usablePoints > 0} onChange={(e) => setUsePoints(e.target.checked)} />
           <span>
-            <span className="font-bold text-gray-900 dark:text-white flex items-center gap-2"><Star className="w-4 h-4 text-amber-500" /> استفاده از امتیازها</span>
+            <span className="font-bold text-gray-900 dark:text-white flex items-center gap-2">استفاده از امتیازها</span>
             <span className="block text-xs text-gray-600 dark:text-gray-400 mt-1 leading-relaxed">
               {usablePoints > 0
                 ? `${pNum(usablePoints)} امتیاز = ${formatPrice(usablePoints * pointValue)} تخفیف (موجودی: ${pNum(points)})`
-                : `موجودی امتیاز شما ${pNum(points)} است. هر امتیاز ${pNum(config?.pointValueToman ?? 10)} تومان ارزش دارد.`}
+                : `${pNum(points)} امتیاز داری. هر امتیاز ${pNum(config?.pointValueToman ?? 10)} تومان می‌ارزه.`}
             </span>
           </span>
         </label>
@@ -153,9 +153,9 @@ export function CheckoutModal() {
               placeholder="کد تخفیف"
               aria-label="کد تخفیف"
               dir="ltr"
-              className="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-gray-200 dark:border-white/10 glass-soft text-sm font-mono uppercase"
+              className="field flex-1 min-w-0 font-mono uppercase"
             />
-            <button disabled={!couponInput.trim() || checkingCoupon} className="px-4 rounded-xl glass-soft text-sm font-bold disabled:opacity-50 flex items-center gap-1">
+            <button disabled={!couponInput.trim() || checkingCoupon} className="px-4 rounded-xl soft text-sm font-semibold disabled:opacity-50 flex items-center gap-1">
               <TicketPercent className="w-4 h-4" /> {checkingCoupon ? '...' : 'اعمال'}
             </button>
           </div>
@@ -166,33 +166,33 @@ export function CheckoutModal() {
         <div className="space-y-1.5 text-sm mb-5 px-1">
           <div className="flex justify-between"><span className="text-gray-600 dark:text-gray-400">جمع</span><span>{formatPrice(subtotal)}</span></div>
           {couponDiscount > 0 && <div className="flex justify-between text-emerald-600"><span>کد تخفیف</span><span>−{formatPrice(couponDiscount)}</span></div>}
-          {discount > 0 && <div className="flex justify-between text-amber-600"><span>تخفیف امتیاز</span><span>−{formatPrice(discount)}</span></div>}
+          {discount > 0 && <div className="flex justify-between text-emerald-700 dark:text-emerald-400"><span>تخفیف امتیاز</span><span>−{formatPrice(discount)}</span></div>}
           <div className="flex justify-between items-center pt-2 border-t border-gray-100 dark:border-white/10">
             <span className="font-medium text-gray-700 dark:text-gray-300">مبلغ قابل پرداخت</span>
-            <span className="text-2xl font-black text-gray-900 dark:text-gray-100">{total === 0 ? 'رایگان' : formatPrice(total)}</span>
+            <span className="text-2xl font-bold text-gray-900 dark:text-gray-100">{total === 0 ? 'رایگان' : formatPrice(total)}</span>
           </div>
         </div>
 
         {config?.mode === 'simulated' && (
-          <p className="text-xs bg-yellow-50 dark:bg-yellow-500/10 text-yellow-800 dark:text-yellow-300 rounded-xl p-3 mb-4 flex gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" /> محیط آزمایشی: پرداخت واقعی انجام نمی‌شود و بلیت بلافاصله صادر می‌شود.
+          <p className="text-xs bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 rounded-xl p-3 mb-4 flex gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" /> محیط آزمایشی: پرداخت واقعی انجام نمی‌شه و بلیت همون لحظه صادر می‌شه.
           </p>
         )}
         {unavailable && (
-          <p className="text-xs bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 rounded-xl p-3 mb-4">درگاه پرداخت هنوز فعال نشده است. لطفاً بعداً تلاش کنید.</p>
+          <p className="text-xs bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 rounded-xl p-3 mb-4">درگاه پرداخت هنوز فعال نشده. بعداً دوباره سر بزن.</p>
         )}
 
         <button
           onClick={pay}
           disabled={submitting || unavailable || !config}
-          className="w-full py-4 bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white font-bold rounded-xl shadow-lg transition-all disabled:opacity-60 flex items-center justify-center gap-2"
+          className="w-full py-4 bg-brand-600 dark:bg-brand-700 text-white font-semibold rounded-xl transition-all disabled:opacity-60 flex items-center justify-center gap-2"
         >
           {submitting ? <div className="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin" /> : <CreditCard className="w-5 h-5" />}
           {submitting ? 'در حال اتصال به درگاه...' : total === 0 ? 'دریافت بلیت' : 'پرداخت آنلاین'}
         </button>
-        <p className="text-[11px] text-gray-500 mt-3 flex items-center justify-center gap-1">
-          <ShieldCheck className="w-3.5 h-3.5" /> لغو بلیت تا ۲ ساعت پیش از شروع رویداد امکان‌پذیر است؛
-          <a href={withBase('/refund-policy')} onClick={(e) => { e.preventDefault(); closeCheckout(); navigate('/refund-policy'); }} className="text-teal-600 dark:text-[#C4B5FD] font-bold">شرایط بازپرداخت</a>
+        <p className="text-xs text-gray-500 mt-3 flex items-center justify-center gap-1">
+          <ShieldCheck className="w-3.5 h-3.5" /> تا ۲ ساعت قبل از شروع می‌تونی بلیت رو لغو کنی؛
+          <a href={withBase('/refund-policy')} onClick={(e) => { e.preventDefault(); closeCheckout(); navigate('/refund-policy'); }} className="text-brand-600 dark:text-brand-300 font-bold">شرایط بازپرداخت</a>
         </p>
       </div>
     </div>

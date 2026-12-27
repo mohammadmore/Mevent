@@ -225,15 +225,15 @@ export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { ev
 
   return (
     <Overlay className="fixed inset-0 z-[200] bg-black/80 flex items-center justify-center p-4" role="dialog" aria-modal="true" dir="rtl">
-      <div className="glass-strong rounded-2xl w-full max-w-sm overflow-hidden flex flex-col">
+      <div className="sheet rounded-2xl w-full max-w-sm overflow-hidden flex flex-col">
         <div className="flex justify-between items-center p-4 border-b border-gray-200 dark:border-white/10">
           <div>
-            <h3 className="font-bold text-[#4C1D95] dark:text-gray-100">ورود شرکت‌کنندگان</h3>
+            <h3 className="font-bold text-gray-900 dark:text-gray-100">ورود شرکت‌کنندگان</h3>
             <p className="text-xs text-gray-500 truncate max-w-[220px]">{eventTitle}</p>
           </div>
           <button onClick={onClose} aria-label="بستن" className="text-gray-400 hover:text-gray-700"><X className="w-5 h-5" /></button>
         </div>
-        <div className="px-4 py-2 text-[11px] flex items-center justify-between gap-2 glass border-b " aria-live="polite">
+        <div className="px-4 py-2 text-xs flex items-center justify-between gap-2 card border-b " aria-live="polite">
           <span className={`flex items-center gap-1 ${online ? 'text-emerald-600' : 'text-amber-600'}`}>
             {online ? <span className="w-2 h-2 rounded-full bg-emerald-500" /> : <WifiOff className="w-3.5 h-3.5" />}
             {local?.generatedAt
@@ -250,11 +250,11 @@ export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { ev
             <AlertTriangle className="w-4 h-4 shrink-0" /> {pNum(duplicates.length)} بلیت روی دستگاه دیگری هم وارد شده بود: <span dir="ltr" className="font-mono">{duplicates.join(', ')}</span>
           </p>
         )}
-        <div className="p-5 space-y-4 glass-soft">
+        <div className="p-5 space-y-4 soft">
           {cameraOn ? (
             <video ref={videoRef} className="w-full rounded-xl bg-black aspect-square object-cover" muted playsInline />
           ) : canScan ? (
-            <button onClick={() => { lastScanned.current = ''; setCameraOn(true); }} className="w-full aspect-[2/1] border-2 border-dashed border-teal-600 dark:border-[#A78BFA] rounded-2xl flex flex-col items-center justify-center gap-2 text-teal-700 dark:text-[#C4B5FD]">
+            <button onClick={() => { lastScanned.current = ''; setCameraOn(true); }} className="w-full aspect-[2/1] border-2 border-dashed border-brand-600 dark:border-brand-400 rounded-2xl flex flex-col items-center justify-center gap-2 text-brand-700 dark:text-brand-300">
               <Camera className="w-10 h-10" /> <span className="text-sm font-bold">اسکن QR با دوربین</span>
             </button>
           ) : (
@@ -268,9 +268,9 @@ export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { ev
               placeholder="کد بلیت"
               dir="ltr"
               autoFocus={!canScan}
-              className="flex-1 font-mono tracking-widest glass border rounded-xl px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-600"
+              className="field flex-1 font-mono tracking-widest"
             />
-            <button type="submit" disabled={busy || !code.trim()} className="px-4 rounded-xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white text-sm font-bold disabled:opacity-50">ثبت ورود</button>
+            <button type="submit" disabled={busy || !code.trim()} className="px-4 rounded-xl bg-brand-600 dark:bg-brand-700 text-white text-sm font-bold disabled:opacity-50">ثبت ورود</button>
           </form>
 
           {result && (

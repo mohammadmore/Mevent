@@ -18,7 +18,7 @@ const L = ({ items }: { items: React.ReactNode[] }) => (
   <ul className="list-disc pr-5 space-y-1.5 text-sm leading-7 text-gray-700 dark:text-gray-300">{items.map((x, i) => <li key={i}>{x}</li>)}</ul>
 );
 const A = ({ to, children }: { to: string; children: React.ReactNode }) => (
-  <a href={withBase(to)} onClick={(e) => { e.preventDefault(); navigate(to); }} className="text-teal-600 dark:text-[#C4B5FD] font-bold">{children}</a>
+  <a href={withBase(to)} onClick={(e) => { e.preventDefault(); navigate(to); }} className="text-brand-600 dark:text-brand-300 font-bold">{children}</a>
 );
 
 function owner(info: SiteInfo) {
@@ -133,20 +133,20 @@ function Contact({ info }: { info: SiteInfo }) {
   const { dbUserId } = useAuth();
   const row = (icon: React.ReactNode, label: string, value: React.ReactNode) => (
     <div className="flex items-start gap-3 py-3 border-b border-gray-100 dark:border-white/5">
-      <span className="text-teal-600 dark:text-[#C4B5FD] mt-0.5">{icon}</span>
+      <span className="text-brand-600 dark:text-brand-300 mt-0.5">{icon}</span>
       <div><div className="text-xs text-gray-500">{label}</div><div className="text-sm text-gray-900 dark:text-gray-100">{value}</div></div>
     </div>
   );
   return (
     <>
-      <button onClick={() => navigate(dbUserId ? '/support' : '/login')} className="w-full mb-4 py-3 rounded-xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white font-bold flex items-center justify-center gap-2">
+      <button onClick={() => navigate(dbUserId ? '/support' : '/login')} className="w-full mb-4 py-3 rounded-xl bg-brand-600 dark:bg-brand-700 text-white font-semibold flex items-center justify-center gap-2">
         <LifeBuoy className="w-5 h-5" /> ثبت درخواست پشتیبانی
       </button>
       {info.phone && row(<Phone className="w-4 h-4" />, 'تلفن', <a href={`tel:${info.phone}`} dir="ltr">{info.phone}</a>)}
       {info.email && row(<Mail className="w-4 h-4" />, 'ایمیل', <a href={`mailto:${info.email}`} dir="ltr">{info.email}</a>)}
       {info.supportHours && row(<Clock className="w-4 h-4" />, 'ساعات پاسخگویی', info.supportHours)}
       {info.address && row(<MapPin className="w-4 h-4" />, 'نشانی', <>{info.address}{info.postalCode && <> — کد پستی {pNum(info.postalCode)}</>}</>)}
-      {info.legalName && row(<span className="text-xs font-bold">ح</span>, 'صاحب کسب‌وکار', <>{info.legalName}{info.nationalId && <> — شناسه {pNum(info.nationalId)}</>}</>)}
+      {info.legalName && row(<span className="text-xs font-medium">ح</span>, 'صاحب کسب‌وکار', <>{info.legalName}{info.nationalId && <> — شناسه {pNum(info.nationalId)}</>}</>)}
     </>
   );
 }
@@ -164,10 +164,10 @@ export function LegalScreen({ path }: { path: string }) {
   const page = PAGES[path];
   if (!page) return null;
   return (
-    <article className="max-w-2xl mx-auto w-full glass rounded-2xl p-6 shadow-sm border ">
+    <article className="max-w-2xl mx-auto w-full card rounded-2xl p-6 shadow-sm border ">
       <button onClick={() => goBack('/')} className="text-sm text-gray-500 flex items-center gap-1 mb-3 py-2.5 -my-2"><ArrowRight className="w-4 h-4" /> بازگشت</button>
-      <h1 className="text-xl font-black text-gray-900 dark:text-gray-100 mb-4">{page.title}</h1>
-      {info ? page.body(info) : <div className="py-10 flex justify-center"><div className="w-8 h-8 rounded-full border-4 border-teal-600/20 border-t-teal-600 animate-spin" /></div>}
+      <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-4">{page.title}</h1>
+      {info ? page.body(info) : <div className="py-10 flex justify-center"><div className="w-8 h-8 rounded-full border-4 border-brand-600/20 border-t-brand-600 animate-spin" /></div>}
       <nav className="mt-8 pt-2 border-t border-gray-100 dark:border-white/10 flex flex-wrap gap-x-4 text-xs [&>a]:py-2.5" aria-label="صفحات قانونی">
         {LEGAL_LINKS.filter(([p]) => p !== path).map(([p, label]) => <A key={p} to={p}>{label}</A>)}
       </nav>
