@@ -7,6 +7,7 @@ import { installAuthFetch } from './lib/authFetch';
 import { ToastContainer } from './components/ToastContainer';
 import { DialogHost } from './lib/dialog';
 import { registerServiceWorker } from './lib/pwa';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { installErrorReporting } from './lib/errorReporting';
 
 installErrorReporting();
@@ -15,10 +16,12 @@ registerServiceWorker();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AuthProvider>
-      <App />
-      <ToastContainer />
-      <DialogHost />
-    </AuthProvider>
+    <ErrorBoundary full>
+      <AuthProvider>
+        <App />
+        <ToastContainer />
+        <DialogHost />
+      </AuthProvider>
+    </ErrorBoundary>
   </StrictMode>,
 );

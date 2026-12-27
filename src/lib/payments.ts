@@ -31,6 +31,9 @@ export function toRial(amount: number, currency: string | null | undefined): num
   throw new Error(`پرداخت با واحد پول ${cur} پشتیبانی نمی‌شود.`);
 }
 
+/** An amount in the event's own currency, as toman (what notices and totals show). */
+export const toToman = (amount: number, currency: string | null | undefined) => ((currency || 'IRT').toUpperCase() === 'IRR' ? Math.round(amount / 10) : amount);
+
 /** The least Zarinpal accepts (1,000 toman), in the event's own currency. */
 export const minPayable = (currency: string | null | undefined) => ((currency || 'IRT').toUpperCase() === 'IRR' ? 10_000 : 1_000);
 

@@ -10,7 +10,7 @@ import { GeneratedAvatar } from '../components/Avatar';
 // Friends (invite link, add by mobile number, requests) and the people you are going with.
 
 type Who = { id: number; name: string; city?: string };
-type FriendsData = { friends: Who[]; incoming: { requestId: number; user: Who }[]; outgoing: { requestId: number; user: Who }[]; inviteCode: string | null; shareAttendance: boolean };
+type FriendsData = { friends: Who[]; incoming: { requestId: number; user: Who }[]; inviteCode: string | null; shareAttendance: boolean };
 type Match = { id: number; event: { id: number; title: string; startTime: string | null }; other: Who; lastMessageAt: string | null; lastMessage: { body: string; mine: boolean } | null };
 
 const card = 'glass border rounded-2xl p-5';
@@ -47,8 +47,12 @@ export function FriendsScreen() {
   };
   const respond = (id: number, action: 'accept' | 'decline') => api(`/api/friends/requests/${id}/${action}`, { body: {} }).then(load).catch(() => {});
   const remove = async (f: Who) => {
-    if (!await confirmDialog({ title: 'حذف دوست', message: `«${f.name}» از دوستانت حذف بشه؟`, confirmText: 'حذف', danger: true })) return;
+    if (!await confirmDialog({ title: 'حذف دوست', message: `«${f.name}» از دوستانت حذف بشه؟ لینک دعوتت هم عوض می‌شه تا با لینک قبلی برنگرده.`, confirmText: 'حذف', danger: true })) return;
     api(`/api/friends/${f.id}`, { method: 'DELETE' }).then(load).catch(() => {});
+  };
+  const renewLink = async () => {
+    if (!await confirmDialog({ title: 'لینک دعوت تازه', message: 'لینک قبلی دیگه برای هیچ‌کس کار نمی‌کنه. لینک تازه بسازم؟', confirmText: 'بساز' })) return;
+    api<{ message: string }>('/api/friends/invite-code', { body: {} }).then(r => { showToast(r.message, 'success'); load(); }).catch(() => {});
   };
   const setShare = (share: boolean) => {
     setData(d => d && { ...d, shareAttendance: share });
@@ -88,6 +92,7 @@ export function FriendsScreen() {
             <button onClick={share} className={primary}>{'share' in navigator ? <Share2 className="w-4 h-4" /> : <Copy className="w-4 h-4" />} فرستادن</button>
           </div>
         )}
+        {link && <button onClick={renewLink} className="text-xs text-gray-500 underline -mt-2 mb-4 min-h-[36px]">لینک دعوت تازه بساز</button>}
         <form onSubmit={request} className="flex gap-2">
           <input value={phone} onChange={e => setPhone(e.target.value)} dir="ltr" inputMode="tel" placeholder="۰۹۱۲۳۴۵۶۷۸۹" aria-label="شماره موبایل دوست" className={input} />
           <button disabled={sending || phone.trim().length < 10} className={primary}><UserPlus className="w-4 h-4" /> درخواست</button>
@@ -124,9 +129,6 @@ export function FriendsScreen() {
               </li>
             ))}
           </ul>
-        )}
-        {data && data.outgoing.length > 0 && (
-          <p className="text-xs text-gray-500 mt-3">در انتظار جواب: {data.outgoing.map(o => o.user.name).join('، ')}</p>
         )}
       </section>
 

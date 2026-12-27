@@ -9,7 +9,7 @@ import { asyncRoute, limiters, publicBaseUrl } from '../infra.ts';
 import { invalidateCachePattern } from '../../lib/sharedStore.ts';
 import { changePoints, revokeInteraction, revokeOrderReward, rewardInteraction, POINT_VALUE_TOMAN, MAX_POINTS_SHARE } from '../../lib/points.ts';
 import { notify } from '../../lib/notifications.ts';
-import { gatewayMode, gatewayAvailable, minPayable, requestPayment, verifyPayment, toRial } from '../../lib/payments.ts';
+import { gatewayMode, gatewayAvailable, minPayable, requestPayment, verifyPayment, toRial, toToman } from '../../lib/payments.ts';
 import { attendeeIds, seatsTaken } from '../seats.ts';
 import { isEventOver, parseTehran } from '../../lib/time.ts';
 import { captureError } from '../../lib/monitoring.ts';
@@ -187,7 +187,8 @@ async function settleOrder(order: Order, currency: string | null | undefined): P
 export async function settleGatewayOrders() {
   const rows = await db.select({ order: orders, currency: events.currency }).from(orders).innerJoin(events, eq(orders.eventId, events.id))
     .where(and(isGatewayOrder, or(eq(orders.status, 'VERIFYING'), and(eq(orders.status, 'PENDING'), lt(orders.expiresAt, new Date())))))
-    .orderBy(orders.id).limit(100);
+    // Never-checked orders first, so ones the gateway keeps silent about cannot fill the batch.
+    .orderBy(sql`${orders.status} = 'VERIFYING'`, orders.id).limit(100);
   for (const { order, currency } of rows) {
     if (await settleOrder(order, currency) !== 'WAITING') continue;
     if (order.status === 'VERIFYING' && order.expiresAt && order.expiresAt.getTime() < Date.now()) {
@@ -201,8 +202,8 @@ export async function settleGatewayOrders() {
         body: 'درگاه پرداخت این خرید را تأیید نکرد و بلیتی صادر نشد. اگر مبلغی کم شده و تا ۷۲ ساعت برنگشت، با پشتیبانی تماس بگیرید.',
         url: '/tickets', dedupeKey: `unconfirmed-payment:${order.id}`,
       }).catch(() => {});
-    } else {
-      return; // the gateway is not answering: try the rest next time
+    } else if (!gatewayAvailable()) {
+      return; // the gateway cannot be reached at all: try the rest next time
     }
   }
 }
@@ -462,7 +463,7 @@ export function registerCommerceRoutes(app: Express) {
 
       // No ticket left for this event: the user is no longer attending.
       const [{ left }] = await tx.select({ left: sql<number>`count(*)::int` }).from(tickets)
-        .where(and(eq(tickets.userId, ticket.userId), eq(tickets.eventId, ticket.eventId), eq(tickets.status, 'ACTIVE')));
+        .where(and(eq(tickets.userId, ticket.userId), eq(tickets.eventId, ticket.eventId), inArray(tickets.status, ['ACTIVE', 'USED'])));
       if (Number(left) === 0) {
         await tx.delete(interactions).where(and(
           eq(interactions.userId, ticket.userId), eq(interactions.eventId, ticket.eventId), eq(interactions.type, 'RSVP')
@@ -470,7 +471,7 @@ export function registerCommerceRoutes(app: Express) {
         await revokeInteraction(tx, ticket.userId, 'RSVP', ticket.eventId, 'RSVP_CANCELLED');
       }
       return {
-        status: 200, payer, amount: ticket.amount, title: event?.title,
+        status: 200, payer, amount: toToman(ticket.amount, event?.currency), title: event?.title,
         body: { success: true, refund, eventId: ticket.eventId, message: refund !== 'REQUESTED' ? 'بلیت لغو شد.' : payer ? 'بلیت لغو شد و مبلغ آن به خریدار اصلی بازگردانده می‌شود.' : 'بلیت لغو شد و درخواست بازپرداخت ثبت شد.' },
       };
     });
@@ -485,6 +486,15 @@ export function registerCommerceRoutes(app: Express) {
     invalidateCachePattern('admin_stats');
     res.status(outcome.status).json(outcome.body);
   }));
+
+  /**
+   * When the door device scanned a ticket. It sends the same time again if it never got the answer
+   * and uploads the scan later, which is how that is told apart from a second entry.
+   */
+  const scanTime = (value: unknown) => {
+    const at = new Date(typeof value === 'string' ? value : NaN);
+    return isNaN(at.getTime()) || at.getTime() > Date.now() || at.getTime() < Date.now() - 30 * 86400_000 ? new Date() : at;
+  };
 
   // Door check-in by the organizer: validates a ticket code and marks it used (once).
   app.post('/api/organizer/events/:id/checkin', limiters.social, requireAuth, asyncRoute(async (req: AuthRequest, res) => {
@@ -502,7 +512,7 @@ export function registerCommerceRoutes(app: Express) {
       if (!ticket) return { status: 404, body: { error: 'بلیتی با این کد برای این رویداد وجود ندارد.' } };
       if (ticket.ticket.status === 'USED') return { status: 409, body: { error: 'این بلیت قبلاً استفاده شده است.', usedAt: ticket.ticket.usedAt } };
       if (ticket.ticket.status !== 'ACTIVE') return { status: 400, body: { error: 'این بلیت معتبر نیست (لغو شده یا پرداخت نشده).' } };
-      await tx.update(tickets).set({ status: 'USED', usedAt: new Date() }).where(eq(tickets.id, ticket.ticket.id));
+      await tx.update(tickets).set({ status: 'USED', usedAt: scanTime(req.body?.scannedAt) }).where(eq(tickets.id, ticket.ticket.id));
       return { status: 200, body: { success: true, holder: ticket.holder, label: ticket.ticket.holderLabel, message: 'ورود تأیید شد.' } };
     });
     res.status(result.status).json(result.body);
@@ -540,8 +550,7 @@ export function registerCommerceRoutes(app: Express) {
     const results: { code: string; result: 'OK' | 'ALREADY' | 'DUPLICATE' | 'INVALID'; usedAt?: Date | null }[] = [];
     for (const scan of scans) {
       const code = String(scan?.code || '').trim().toUpperCase().replace(/^MEVENT:/, '').slice(0, 40);
-      const scannedAt = new Date(scan?.scannedAt);
-      const at = isNaN(scannedAt.getTime()) || scannedAt.getTime() > Date.now() ? new Date() : scannedAt;
+      const at = scanTime(scan?.scannedAt);
       const outcome = await db.transaction(async (tx) => {
         const [t] = await tx.select().from(tickets).where(and(eq(tickets.code, code), eq(tickets.eventId, eventId))).for('update');
         if (!t || t.status === 'CANCELLED' || t.status === 'PENDING_PAYMENT') return { code, result: 'INVALID' as const };
@@ -577,13 +586,14 @@ export function registerCommerceRoutes(app: Express) {
   // Refund queue (Zarinpal refunds are paid out from the merchant panel, then marked here).
   app.get('/api/admin/refunds', requireAdmin, asyncRoute(async (req, res) => {
     const eventId = parseInt(String(req.query.eventId || ''), 10);
-    const rows = await db.select({ refund: refunds, eventTitle: events.title, userName: users.name, userPhone: users.phone, refId: orders.refId })
+    const rows = await db.select({ refund: refunds, eventTitle: events.title, currency: events.currency, userName: users.name, userPhone: users.phone, refId: orders.refId })
       .from(refunds).innerJoin(events, eq(refunds.eventId, events.id)).innerJoin(users, eq(refunds.userId, users.id))
       .innerJoin(orders, eq(refunds.orderId, orders.id))
       .where(and(eq(refunds.status, 'REQUESTED'), Number.isInteger(eventId) ? eq(refunds.eventId, eventId) : undefined))
       .orderBy(desc(refunds.createdAt)).limit(500);
-    const [{ total, sum }] = await db.select({ total: sql<number>`count(*)::int`, sum: sql<number>`coalesce(sum(${refunds.amount}), 0)::float8` })
-      .from(refunds).where(and(eq(refunds.status, 'REQUESTED'), Number.isInteger(eventId) ? eq(refunds.eventId, eventId) : undefined));
+    // The total is in toman, whatever each event was sold in.
+    const [{ total, sum }] = await db.select({ total: sql<number>`count(*)::int`, sum: sql<number>`coalesce(sum(CASE WHEN ${events.currency} = 'IRR' THEN ${refunds.amount} / 10.0 ELSE ${refunds.amount} END), 0)::float8` })
+      .from(refunds).innerJoin(events, eq(refunds.eventId, events.id)).where(and(eq(refunds.status, 'REQUESTED'), Number.isInteger(eventId) ? eq(refunds.eventId, eventId) : undefined));
     res.json({ data: rows, total: Number(total), sum: Number(sum) });
   }));
 
@@ -595,15 +605,17 @@ export function registerCommerceRoutes(app: Express) {
     const paid = await db.update(refunds).set({ status: 'PAID', paidAt: new Date(), paidById: req.dbUser!.id })
       .where(and(eq(refunds.status, 'REQUESTED'), ids.length ? inArray(refunds.id, ids) : eq(refunds.eventId, eventId))).returning();
     for (const r of paid) await settleRefundedOrder(r.orderId);
-    const titles = new Map((await db.select({ id: events.id, title: events.title }).from(events)
-      .where(inArray(events.id, [...new Set(paid.map(r => r.eventId)), 0]))).map(e => [e.id, e.title]));
+    const about = new Map((await db.select({ id: events.id, title: events.title, currency: events.currency }).from(events)
+      .where(inArray(events.id, [...new Set(paid.map(r => r.eventId)), 0]))).map(e => [e.id, e]));
     for (const r of paid) {
-      const title = titles.get(r.eventId) || 'رویداد';
+      const event = about.get(r.eventId);
+      const title = event?.title || 'رویداد';
+      const amount = toToman(r.amount, event?.currency);
       notify(r.userId, {
         type: 'TICKET', title: 'مبلغ بلیت بازپرداخت شد',
-        body: `مبلغ ${r.amount.toLocaleString('fa-IR')} تومان بابت «${title}» به حساب شما بازگردانده شد.`, url: '/tickets',
+        body: `مبلغ ${amount.toLocaleString('fa-IR')} تومان بابت «${title}» به حساب شما بازگردانده شد.`, url: '/tickets',
         dedupeKey: `refund-paid:${r.id}`,
-        sms: { kind: 'REFUND', params: { amount: r.amount.toLocaleString('en-US'), title } },
+        sms: { kind: 'REFUND', params: { amount: amount.toLocaleString('en-US'), title } },
       }).catch(() => {});
     }
     res.json({ success: true, data: { paid: paid.length } });
@@ -657,7 +669,7 @@ export function registerCommerceRoutes(app: Express) {
     invalidateCachePattern('admin_stats');
     invalidateEventCaches();
     nudgeWaitlist(event.id); // closes the waiting list
-    res.json({ success: true, data: { notified: notifyIds.length, ticketsCancelled: ticketCount, refundTotal } });
+    res.json({ success: true, data: { notified: notifyIds.length, ticketsCancelled: ticketCount, refundTotal: toToman(refundTotal, event.currency) } });
   }));
 
   app.post('/api/organizer/events/:id/postpone', limiters.contentWrite, requireAuth, asyncRoute(async (req: AuthRequest, res) => {

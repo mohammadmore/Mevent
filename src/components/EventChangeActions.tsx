@@ -49,7 +49,7 @@ export function EventChangeActions({ event, onChanged }: { event: Event; onChang
       {mode && (
         <form onSubmit={submit} className="rounded-xl border border-gray-200 dark:border-white/10 p-4 space-y-3 relative">
           <button type="button" onClick={() => setMode(null)} aria-label="بستن" className="absolute left-3 top-3 text-gray-400"><X className="w-4 h-4" /></button>
-          <p className="font-bold text-sm">{mode === 'cancel' ? 'لغو رویداد' : 'تغییر زمان رویداد'}</p>
+          <p className="font-bold text-sm">{mode === 'cancel' ? 'لغو رویداد' : 'تغییر زمان رویداد'}: «{event.title}»</p>
           {mode === 'postpone' && (
             <DateTimeField label="زمان جدید شروع، به وقت ایران" value={start} onChange={setStart} />
           )}

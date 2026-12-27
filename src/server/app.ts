@@ -8,7 +8,7 @@ import { authenticate } from '../middleware/auth.ts';
 import { metricsMiddleware, validateInput, limiters, asyncRoute } from './infra.ts';
 import { sendUpload } from '../lib/storage.ts';
 import { captureError } from '../lib/monitoring.ts';
-import { auditAdminChanges } from './audit.ts';
+import { auditAdminChanges, auditAdminTools } from './audit.ts';
 import { installBasePathPayloads, installBasePathPrefix } from './basePath.ts';
 import { InputError } from './helpers.ts';
 import { registerOpsRoutes } from './routes/ops.ts';
@@ -79,11 +79,23 @@ export function createApp() {
     if (bad) return res.status(404).json({ error: 'مورد درخواستی یافت نشد.' });
     next();
   });
-  app.use('/api', limiters.default);
+  app.use('/api', limiters.flood);
+  // Every query parameter is a single text: "?city[]=a" or "?q=a&q=b" counts as its first text.
+  app.use('/api', (req, _res, next) => {
+    for (const [key, value] of Object.entries(req.query)) {
+      if (typeof value === 'string') continue;
+      const first = Array.isArray(value) ? value.find(v => typeof v === 'string') : undefined;
+      if (first === undefined) delete req.query[key]; else req.query[key] = first;
+    }
+    next();
+  });
   app.use('/api', validateInput);
   app.use('/api', authenticate);
+  app.use('/api', limiters.default);
   // Every change an admin makes through /api/admin is written to the audit log.
+  // So are the few admin tools outside it.
   app.use('/api/admin', auditAdminChanges);
+  app.use('/api', auditAdminTools);
 
   registerAuthRoutes(app);
   registerAccountRoutes(app);

@@ -51,3 +51,19 @@ export async function ticketHash(eventId: number, code: string): Promise<string 
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${eventId}:${code}`));
   return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
+
+/** On sign-out: guest lists leave the device. Entries that were never uploaded are kept until the organizer is back. */
+export async function clearCheckins() {
+  try {
+    const db = await open();
+    const store = db.transaction(STORE, 'readwrite').objectStore(STORE);
+    const all = store.getAll();
+    all.onsuccess = () => {
+      for (const state of all.result as CheckinState[]) {
+        const scans = state.scans.filter(s => !s.synced);
+        if (scans.length) store.put({ eventId: state.eventId, generatedAt: null, tickets: [], scans }, state.eventId);
+        else store.delete(state.eventId);
+      }
+    };
+  } catch { /* nothing stored */ }
+}

@@ -54,6 +54,15 @@ function forgetInviteCode() {
   try { localStorage.removeItem(INVITE_KEY); } catch {}
 }
 
+/** After signing in: a new account was linked to the inviter by the server; a member becomes their friend here. */
+function settleInvite(created: boolean) {
+  const code = peekInviteCode();
+  forgetInviteCode();
+  if (code && !created) {
+    api<{ message: string }>('/api/friends/by-code', { body: { code }, silent: true }).then(r => showToast(r.message, 'success')).catch(() => {});
+  }
+}
+
 const LAST_USER_KEY = 'mevent_last_user';
 type LastUser = { id: number };
 const rememberUser = (u: LastUser) => { try { localStorage.setItem(LAST_USER_KEY, JSON.stringify(u)); } catch {} };
@@ -77,11 +86,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const [cfg, me] = await Promise.all([
         api<{ data: AuthConfig }>('/api/auth/config', { silent: true }).then(d => d.data).catch(() => ({ phone: true, signupMethods: ['phone'] as SignupMethod[], codeLength: 6, resendSeconds: 60 })),
         api<{ data: any; via: string | null }>('/api/auth/me', { silent: true })
-          .catch((err) => ({ data: null, via: null, unreachable: !err?.status || err.status >= 500, failed: true })),
+          .catch((err) => ({ data: null, via: null, unreachable: !err?.status || err.status >= 500 || err.status === 429, failed: true })),
       ]);
       if (cancelled) return;
       setConfig(cfg);
-      // No connection: carry on as the person who was signed in here last time.
+      // No connection (or too many requests just now): carry on as the person who was signed in here last time.
       const offlineUser = (me as any).unreachable ? lastUser() : null;
       if (offlineUser) {
         setUser({ id: offlineUser.id });
@@ -112,7 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const verifyCode = useCallback(async (phone: string, code: string) => {
     const res = await api<any>('/api/auth/otp/verify', { body: { phone, code, inviteCode: peekInviteCode() }, silent: true });
-    forgetInviteCode();
+    settleInvite(res.created);
     if (res.created && res.data.points > 0) showToast('به می‌ونت خوش آمدید! امتیاز هدیه دعوت به حساب شما اضافه شد.', 'success');
     enter(res);
     return { created: Boolean(res.created) };
@@ -120,7 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const passwordAuth = useCallback(async (action: 'login' | 'register' | 'reset', form: PasswordForm) => {
     const res = await api<SignInResult>(`/api/auth/${action}`, { body: { ...form, inviteCode: action === 'register' ? peekInviteCode() : undefined }, silent: true });
-    forgetInviteCode();
+    settleInvite(res.created);
     return res;
   }, []);
 

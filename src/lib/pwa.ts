@@ -1,5 +1,6 @@
 import { api } from './apiClient';
 import { withBase } from './basePath';
+import { clearCheckins } from './checkinStore';
 
 // Service worker registration and Web Push subscription.
 
@@ -10,8 +11,13 @@ export function registerServiceWorker() {
   });
 }
 
-/** Removes cached personal API responses (called on logout). */
+/** Heard by screens that keep something of the signed-in person in memory. */
+export const SIGNED_OUT_EVENT = 'mevent:signed-out';
+
+/** Removes what this device keeps of the person (called on logout). */
 export function clearCachedUserData() {
+  window.dispatchEvent(new CustomEvent(SIGNED_OUT_EVENT));
+  clearCheckins();
   navigator.serviceWorker?.controller?.postMessage('CLEAR_USER_DATA');
   // Also from here: the page may not be controlled by the worker yet.
   if ('caches' in window) caches.keys().then(keys => keys.filter(k => k.startsWith('mevent-api-')).forEach(k => caches.delete(k))).catch(() => {});

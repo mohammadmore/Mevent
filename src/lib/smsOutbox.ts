@@ -50,6 +50,11 @@ async function deliver(ids?: number[]) {
     RETURNING id, phone, kind, params, attempts
   `);
   for (const m of claimed.rows || []) {
+    // Still ours? With a slow provider the end of a batch can be taken for a crashed one and queued
+    // again; renewing the claim right before sending keeps a message from going out twice.
+    const claim = await db.update(smsMessages).set({ nextAttemptAt: new Date() })
+      .where(and(eq(smsMessages.id, m.id), eq(smsMessages.status, 'SENDING'), eq(smsMessages.attempts, m.attempts))).returning({ id: smsMessages.id });
+    if (!claim.length) continue;
     try {
       const provider = await sendTemplateSms(m.phone, m.kind, m.params || {});
       await db.update(smsMessages).set(provider

@@ -1,6 +1,6 @@
 import { Express, Request, Response } from 'express';
 import crypto from 'crypto';
-import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { otpCodes, users } from '../../db/schema.ts';
 import { AuthRequest, requireAuth, notSignedIn } from '../../middleware/auth.ts';
@@ -15,7 +15,8 @@ import { notify } from '../../lib/notifications.ts';
 
 // Phone number + SMS code sign-in.
 //
-// Abuse controls: one code per number per minute, at most 5 codes per number per hour,
+// Abuse controls: one code per number per minute, at most 5 codes per number per hour for
+// one address (10 in all),
 // a per-IP limit on requests and verifications, 5 wrong guesses per code, codes valid for
 // 2 minutes, and only an HMAC of the code is stored.
 
@@ -23,6 +24,7 @@ const CODE_LENGTH = 6;
 const CODE_TTL_MS = 2 * 60_000;
 const RESEND_COOLDOWN_MS = 60_000;
 const MAX_CODES_PER_HOUR = 5;
+const MAX_CODES_PER_HOUR_ALL = 10;
 const MAX_ATTEMPTS = 5;
 
 /** Identifies a phone number for the invite reward without storing the number itself. */
@@ -59,15 +61,15 @@ async function consumeCode(purpose: Purpose, phone: string, code: string): Promi
     .where(and(eq(otpCodes.phone, phone), eq(otpCodes.purpose, purpose), isNull(otpCodes.consumedAt), gt(otpCodes.expiresAt, new Date())))
     .orderBy(desc(otpCodes.createdAt)).limit(1);
   if (!row) return { ok: false, status: 400, error: 'کد منقضی شده است. لطفاً کد جدید دریافت کنید.' };
-  if (row.attempts >= MAX_ATTEMPTS) {
+  // Counted before the code is looked at, so guesses sent at the same time cannot exceed the limit.
+  const [counted] = await db.update(otpCodes).set({ attempts: sql`${otpCodes.attempts} + 1` })
+    .where(and(eq(otpCodes.id, row.id), lt(otpCodes.attempts, MAX_ATTEMPTS))).returning({ attempts: otpCodes.attempts });
+  if (!counted) {
     await db.update(otpCodes).set({ consumedAt: new Date() }).where(eq(otpCodes.id, row.id));
     return { ok: false, status: 429, error: 'تعداد تلاش‌های نادرست زیاد بود. لطفاً کد جدید دریافت کنید.' };
   }
   if (!sameHash(row.codeHash, hashCode(purpose, phone, code))) {
-    // Atomic increment: parallel guesses cannot exceed the limit.
-    const [updated] = await db.update(otpCodes).set({ attempts: sql`${otpCodes.attempts} + 1` })
-      .where(eq(otpCodes.id, row.id)).returning({ attempts: otpCodes.attempts });
-    const left = Math.max(0, MAX_ATTEMPTS - updated.attempts);
+    const left = MAX_ATTEMPTS - counted.attempts;
     return { ok: false, status: 400, error: left > 0 ? `کد وارد شده درست نیست. ${left.toLocaleString('fa-IR')} بار دیگر می‌توانید تلاش کنید.` : 'تعداد تلاش‌های نادرست زیاد بود. لطفاً کد جدید دریافت کنید.' };
   }
   // Only one request can consume the code, even if two arrive at the same time.
@@ -125,7 +127,7 @@ export function registerAuthRoutes(app: Express) {
       }
     }
 
-    const recent = await db.select({ createdAt: otpCodes.createdAt }).from(otpCodes)
+    const recent = await db.select({ createdAt: otpCodes.createdAt, ip: otpCodes.ip }).from(otpCodes)
       .where(and(eq(otpCodes.phone, phone), gt(otpCodes.createdAt, new Date(Date.now() - 3600_000))))
       .orderBy(desc(otpCodes.createdAt));
     const last = recent[0]?.createdAt?.getTime() ?? 0;
@@ -133,7 +135,9 @@ export function registerAuthRoutes(app: Express) {
       const retryAfter = Math.ceil((RESEND_COOLDOWN_MS - (Date.now() - last)) / 1000);
       return res.status(429).json({ error: `برای دریافت کد جدید ${retryAfter.toLocaleString('fa-IR')} ثانیه صبر کنید.`, retryAfter });
     }
-    if (recent.length >= MAX_CODES_PER_HOUR) {
+    // Counted per requester first: someone asking for codes for another person's number uses up their
+    // own share and leaves the owner able to sign in.
+    if (recent.filter(r => r.ip === (req.ip || null)).length >= MAX_CODES_PER_HOUR || recent.length >= MAX_CODES_PER_HOUR_ALL) {
       return res.status(429).json({ error: 'تعداد درخواست کد برای این شماره زیاد بوده است. یک ساعت دیگر تلاش کنید.', retryAfter: 3600 });
     }
 

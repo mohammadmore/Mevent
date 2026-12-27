@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { currentPath, stripBase } from './basePath';
+import { currentPath } from './basePath';
+import { confirmDialog } from './dialog';
 import { Event } from '../types';
 import { useAuth } from './AuthContext';
 import { api, ApiError, showToast } from './apiClient';
@@ -64,6 +65,7 @@ export function useAppData() {
 }
 
 export const RETURN_TO_KEY = 'mevent_return_to';
+const PENDING_MAX_AGE_MS = 20 * 60_000;
 const PENDING_KEY = 'mevent_pending_action';
 export type PendingAction = { type: 'SAVE' | 'ATTEND'; eventId: number };
 
@@ -135,7 +137,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     if (dbUserId) return true;
     try {
       sessionStorage.setItem(RETURN_TO_KEY, currentPath());
-      if (then) sessionStorage.setItem(PENDING_KEY, JSON.stringify(then));
+      if (then) sessionStorage.setItem(PENDING_KEY, JSON.stringify({ ...then, at: Date.now() }));
     } catch {}
     showToast(then ? 'اول وارد شو؛ بعدش همین کار رو برات انجام می‌دیم.' : 'برای این کار اول وارد حساب کاربری شو.', 'info');
     navigate('/login');
@@ -162,9 +164,22 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     }
   }, [savedEvents, requireLogin, refreshLists]);
 
+  const rsvpBusy = useRef(new Set<number>());
   const toggleRsvp = useCallback(async (event: Event) => {
     if (!requireLogin({ type: 'ATTEND', eventId: event.id })) return;
+    // A second tap while the first is on its way would undo it.
+    if (rsvpBusy.current.has(event.id)) return;
     const wasGoing = rsvpEvents.some(e => e.id === event.id);
+    rsvpBusy.current.add(event.id);
+    try {
+      if (wasGoing && !await confirmDialog({ title: 'لغو ثبت‌نام', message: `جات توی «${event.title}» آزاد می‌شه و شاید دیگه جا نباشه. لغوش کنم؟`, confirmText: 'لغو ثبت‌نام', cancelText: 'نه، میام', danger: true })) return;
+      await changeRsvp(event, wasGoing);
+    } finally {
+      rsvpBusy.current.delete(event.id);
+    }
+  }, [rsvpEvents, requireLogin, refreshLists, refreshProfile]);
+
+  const changeRsvp = async (event: Event, wasGoing: boolean) => {
     setRsvpEvents(prev => wasGoing ? prev.filter(e => e.id !== event.id) : [...prev, event]);
     try {
       await sendInteraction(event.id, 'RSVP');
@@ -174,7 +189,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       refreshLists();
       if (err instanceof ApiError && err.data?.code === 'HAS_TICKETS') navigate('/tickets');
     }
-  }, [rsvpEvents, requireLogin, refreshLists, refreshProfile]);
+  };
 
   const recordView = useCallback((event: Event) => {
     if (!dbUserId || viewed.current.has(event.id)) return;
@@ -203,14 +218,14 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   // Back from signing in: finish what they tapped before (once, and never undo it).
   useEffect(() => {
     if (!dbUserId || !listsLoaded) return;
-    let pending: PendingAction | null = null;
+    let pending: (PendingAction & { at?: number }) | null = null;
     try { pending = JSON.parse(sessionStorage.getItem(PENDING_KEY) || 'null'); sessionStorage.removeItem(PENDING_KEY); } catch {}
     if (!pending || !Number.isInteger(pending.eventId)) return;
     const { type, eventId } = pending;
-    // Only on the page it was tapped on; somewhere else it would come as a surprise.
-    if (stripBase(window.location.pathname) !== `/events/${eventId}`) return;
+    // It was promised when they tapped, wherever that was; much later it would come as a surprise.
+    if (!pending.at || Date.now() - pending.at > PENDING_MAX_AGE_MS) return;
     api<{ data: Event }>(`/api/events/${eventId}`, { silent: true }).then(({ data: event }) => {
-      if (type === 'SAVE' && !savedEvents.some(e => e.id === eventId)) toggleSave(event);
+      if (type === 'SAVE' && !savedEvents.some(e => e.id === eventId)) toggleSave(event).then(() => showToast(`«${event.title}» ذخیره شد.`, 'success'));
       if (type === 'ATTEND' && !rsvpEvents.some(e => e.id === eventId) && event.status === 'PUBLISHED') attend(event);
     }).catch(() => {});
   }, [dbUserId, listsLoaded]);

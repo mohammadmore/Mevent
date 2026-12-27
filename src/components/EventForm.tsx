@@ -11,7 +11,7 @@ import { availableIcons, defaultBackgroundIcons } from '../lib/icons';
 import { MoreHorizontal, X } from 'lucide-react';
 import LocationPicker from './LocationPicker';
 import { useToast } from './Toast';
-import readXlsxFile from 'read-excel-file/browser';
+import { readSheet } from 'read-excel-file/browser';
 import { DateTimeField } from './DateTimeField';
 import { ListInput, splitUrls } from './ListInput';
 import { jalaliToGregorian } from './JalaliCalendarPicker';
@@ -84,6 +84,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
   const [showHelp, setShowHelp] = useState(false);
   const [mainBranch, setMainBranch] = useState<'event' | 'cinema'>(isCinemaEvent(initialData?.tags) ? 'cinema' : 'event');
   const [location, setLocation] = useState<{lat: number, lng: number} | null>(initialData?.lat != null && initialData?.lng != null ? { lat: initialData.lat, lng: initialData.lng } : null);
+  const [batchProgress, setBatchProgress] = useState('');
   const [hubs, setHubs] = useState<any[]>([]);
   const [organizers, setOrganizers] = useState<any[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
@@ -106,7 +107,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
 
   
   useEffect(() => {
-    api('/api/hubs', { silent: true }).then(data => setHubs(data.data || [])).catch(() => {});
+    api('/api/hubs', { silent: true }).then(data => setHubs((data.data || []).filter((h: any) => isAdmin || h.isMember || h.isOwner || (initialData?.hubIds || []).includes(h.id)))).catch(() => {});
     api('/api/organizers', { silent: true }).then(data => setOrganizers(data.data || [])).catch(() => {});
     api('/api/admin/settings', { silent: true })
       .then(data => {
@@ -233,18 +234,35 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
     return { ...prev, startTime, endTime: day ? endTime : '' };
   });
 
+  /** The server takes a limited number of events a minute: a long sheet waits for its turn instead of losing rows. */
+  const postWhenAllowed = async (body: Record<string, unknown>) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await api('/api/events', { silent: true, body });
+      } catch (err: any) {
+        if (err?.status !== 429 || attempt >= 5) throw err;
+        await new Promise(r => setTimeout(r, (Math.min(60, Number(err.data?.retryAfter) || 10) + 1) * 1000));
+      }
+    }
+  };
+
   const handleBatchSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!dbUserId || !excelFile) return;
     setLoading(true);
     setBatchResults(null);
     try {
-      const rows: any[][] = (await readXlsxFile(excelFile)) as any;
+      const rows: any[][] = await readSheet(excelFile);
       const errors: string[] = [];
       let success = 0;
       const dataRows = rows.slice(1).map((row, i) => ({ row, line: i + 2 })).filter(({ row }) => row.some(cell => cell !== null && cell !== ''));
+      if (!dataRows.length) {
+        addToast('در برگه اول این فایل ردیفی زیر سطر عنوان‌ها پیدا نشد.', 'error');
+        return;
+      }
       // Columns: title, description, time, address, cost, lat, lng, city, capacity
-      for (const { row, line } of dataRows) {
+      for (const [index, { row, line }] of dataRows.entries()) {
+        setBatchProgress(`${pNum(index + 1)} از ${pNum(dataRows.length)}`);
         const text = (i: number) => (row[i] === null || row[i] === undefined ? '' : String(row[i]).trim());
         const startTime = readSheetTime(row[2]);
         if (!text(0) || !startTime) {
@@ -254,18 +272,15 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
         const lat = toNumber(row[5]);
         const lng = toNumber(row[6]);
         try {
-          await api('/api/events', {
-            silent: true,
-            body: {
-              title: text(0),
-              description: text(1),
-              startTime,
-              cost: text(4) || 0,
-              city: text(7) || batchCity.trim(),
-              ...(text(8) ? { capacity: text(8) } : {}),
-              // No coordinates is better than a wrong place on the map.
-              location: { address: text(3), lat: lat || null, lng: lng || null },
-            },
+          await postWhenAllowed({
+            title: text(0),
+            description: text(1),
+            startTime,
+            cost: text(4) || 0,
+            city: text(7) || batchCity.trim(),
+            ...(text(8) ? { capacity: text(8) } : {}),
+            // No coordinates is better than a wrong place on the map.
+            location: { address: text(3), lat: lat || null, lng: lng || null },
           });
           success++;
         } catch (err: any) {
@@ -476,7 +491,7 @@ export default function EventForm({ onSuccess, initialData, isAdmin = false, coO
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                   </svg>
-                  در حال پردازش فایل اکسل...
+                  در حال ثبت{batchProgress ? ` (ردیف ${batchProgress})` : ''}؛ این صفحه را نبندید.
                 </span>
               ) : 'شروع ورود گروهی'}
             </button>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Event } from '../types';
 import { Calendar, Users, BarChart3, Edit, Copy, Trash2, Eye, Bookmark, CheckCircle, Ticket, Activity, QrCode, Power, X } from 'lucide-react';
 import EventForm from './EventForm';
@@ -74,6 +74,8 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
     }
   };
 
+  const selectedRef = useRef(selectedEventId);
+  selectedRef.current = selectedEventId;
   useEffect(() => {
     setAttendees(null);
     if (selectedEventId) {
@@ -84,11 +86,14 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
   const fetchStats = async (id: number) => {
     setStatsLoading(true);
     setStats(null);
+    // An answer about an event that is no longer selected is dropped.
+    const current = () => selectedRef.current === id;
     try {
-      setStats((await api<{ data: any }>(`/api/organizer/events/${id}/stats`)).data);
+      const { data } = await api<{ data: any }>(`/api/organizer/events/${id}/stats`);
+      if (current()) setStats(data);
     } catch { /* toast shown */
     } finally {
-      setStatsLoading(false);
+      if (current()) setStatsLoading(false);
     }
   };
 
@@ -264,7 +269,7 @@ export default function OrganizerPanel({ userId }: OrganizerPanelProps) {
                 </h3>
                 {events.some(e => e.id === selectedEventId && owns(e)) && (
                   <div className="mb-6">
-                    <EventChangeActions event={events.find(e => e.id === selectedEventId)!} onChanged={() => { fetchEvents(); fetchStats(selectedEventId); }} />
+                    <EventChangeActions key={selectedEventId} event={events.find(e => e.id === selectedEventId)!} onChanged={() => { fetchEvents(); fetchStats(selectedEventId); }} />
                   </div>
                 )}
                 

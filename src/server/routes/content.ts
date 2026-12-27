@@ -2,13 +2,13 @@ import { Express, Response } from 'express';
 import crypto from 'crypto';
 import { eq, and, inArray, sql, desc, or } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
-import { users, events, interactions, tickets, orders, places, chains, vibes, flows, hubs, reports, companionPosts } from '../../db/schema.ts';
+import { users, events, interactions, tickets, orders, places, chains, vibes, flows, hubs, hubMembers, reports, companionPosts } from '../../db/schema.ts';
 import { createEvent } from '../../db/events.ts';
 import { AuthRequest, requireAuth, requireRole, requireAdmin, isAdmin } from '../../middleware/auth.ts';
 import { asyncRoute, limiters } from '../infra.ts';
 import {
   upload, ALLOWED_IMAGE_TYPES, normalizePlace, normalizeTaggedItem, normalizeVibe, normalizeFlow,
-  buildPlacePayload, buildEventPayload, buildVibePayload, buildFlowPayload, saveChain, eventUrl, checkEvent, idField, normalizePersianText, haversineKm, parseJsonArray
+  buildPlacePayload, buildEventPayload, buildVibePayload, buildFlowPayload, saveChain, eventUrl, checkEvent, idField, InputError, normalizePersianText, haversineKm, parseJsonArray
 } from '../helpers.ts';
 import { saveUpload } from '../../lib/storage.ts';
 import { recordUpload, uploadRefusal } from '../uploads.ts';
@@ -87,6 +87,17 @@ async function ownerOf(type: ReportableType, id: number): Promise<number | null>
   return (await db.select({ o: table.createdById }).from(table).where(eq(table.id, id)))[0]?.o ?? null;
 }
 
+/** People who are coming hear when an event disappears from the site, and when it is back. */
+function tellVisibility(event: { id: number; title: string }, hidden: boolean, ids: number[]) {
+  for (const id of ids) {
+    notify(id, {
+      type: 'EVENT_CHANGE', title: hidden ? `«${event.title}» فعلاً از سایت برداشته شد` : `«${event.title}» دوباره روی سایت است`,
+      body: hidden ? 'این رویداد در حال بررسی است. بلیت یا ثبت‌نام شما باطل نشده و نتیجه را خبر می‌دهیم؛ پیش از رفتن از برگزار شدنش مطمئن شوید.' : 'بررسی تمام شد و رویداد سر جایش است.',
+      url: hidden ? '/tickets' : eventUrl(event.id),
+    }).catch(() => {});
+  }
+}
+
 async function setTargetStatus(type: ReportableType, id: number, status: string) {
   // A reported person: hiding takes their "looking for company" posts down.
   if ((type as string) === 'USER') {
@@ -96,6 +107,10 @@ async function setTargetStatus(type: ReportableType, id: number, status: string)
   const table: any = REPORTABLE[type];
   // Only what the public can see is hidden, and only what was hidden comes back, as it was: a draft
   // stays a draft and a cancelled event stays cancelled.
+  const [event] = type === 'EVENT' ? await db.select().from(events).where(eq(events.id, id)) : [];
+  if (event && !event.cancelledAt && !isEventOver(event) && event.status === (status === 'HIDDEN' ? 'PUBLISHED' : 'HIDDEN')) {
+    tellVisibility(event, status === 'HIDDEN', await attendeeIds(db, id));
+  }
   if (status === 'HIDDEN') {
     await db.update(table).set({ status }).where(and(eq(table.id, id), inArray(table.status, ['PUBLISHED', 'CANCELLED'])));
   } else if (type === 'EVENT') {
@@ -138,6 +153,7 @@ export function registerContentRoutes(app: Express) {
     if (!payload.title) return res.status(400).json({ error: 'عنوان رویداد الزامی است' });
     if (payload.status === 'PUBLISHED' && isEventOver(payload)) return res.status(400).json({ error: 'زمان این رویداد گذشته است. تاریخ را درست کنید یا آن را پیش‌نویس ذخیره کنید.' });
     await checkEvent({ currency: 'IRT', cost: 0, ...payload }, payload);
+    await checkHubs(req, payload, []);
     if (!assertCanSellPaid(req, payload.cost, res)) return;
     // The organizer is the signed-in user; only admins may create events on behalf of someone else.
     let organizerId = req.dbUser!.id;
@@ -161,6 +177,16 @@ export function registerContentRoutes(app: Express) {
     res.status(201).json({ data: newEvent, message: 'رویداد با موفقیت ثبت شد.' });
   }));
 
+  /** An event appears in a group only when someone of that group puts it there. */
+  async function checkHubs(req: AuthRequest, changed: any, before: (number | null)[]) {
+    if (isAdmin(req)) return;
+    const added = [...new Set([...(changed.hubIds || []), changed.hubId])].filter((id): id is number => typeof id === 'number' && !before.includes(id));
+    if (!added.length) return;
+    const mine = await db.select({ id: hubs.id }).from(hubs).leftJoin(hubMembers, and(eq(hubMembers.hubId, hubs.id), eq(hubMembers.userId, req.dbUser!.id)))
+      .where(and(inArray(hubs.id, added), or(eq(hubs.ownerId, req.dbUser!.id), sql`${hubMembers.userId} IS NOT NULL`)));
+    if (mine.length < added.length) throw new InputError('رویداد را فقط در اکیپ‌هایی می‌توانید بگذارید که عضو آن‌ها هستید.');
+  }
+
   const NOT_ORGANIZER = 'همکار رویداد باید حساب برگزارکننده داشته باشد.';
 
   /** Tells new co-organizers which event they can now run. */
@@ -180,6 +206,16 @@ export function registerContentRoutes(app: Express) {
     const moved = !same(before.city, after.city) || !same(before.address, after.address)
       || (before.lat != null && after.lat != null && before.lng != null && after.lng != null && haversineKm(before.lat, before.lng, after.lat, after.lng) > 0.2);
     const renamed = !same(before.title, after.title);
+    // People who signed up while it was free keep their place.
+    if (!(before.cost > 0) && after.cost > 0) {
+      for (const id of ids) {
+        notify(id, {
+          type: 'EVENT_CHANGE', title: `«${after.title}» پولی شد`,
+          body: 'ثبت‌نام شما سر جایش است و لازم نیست بلیت بخرید. اگر نمی‌آیید، ثبت‌نامتان را لغو کنید تا جا به دیگری برسد.',
+          url: eventUrl(after.id), dedupeKey: `event-now-paid:${after.id}:${id}:${after.cost}`,
+        }).catch(() => {});
+      }
+    }
     if (!moved && !renamed) return;
     const where = [after.city, after.address].filter(Boolean).join('، ');
     for (const id of ids) {
@@ -241,6 +277,12 @@ export function registerContentRoutes(app: Express) {
     }
     const merged = { ...event, ...updatedData };
     await checkEvent(merged, Object.fromEntries(Object.entries(updatedData).filter(([key, value]) => value !== (event as any)[key])));
+    await checkHubs(req, updatedData, [event.hubId, ...parseJsonArray(event.hubIds)]);
+    // Tickets, refunds and totals are recorded in the event's currency: it is fixed by the first order.
+    if (updatedData.currency !== undefined && updatedData.currency !== (event.currency || 'IRT')) {
+      const [sold] = await db.select({ id: orders.id }).from(orders).where(eq(orders.eventId, event.id)).limit(1);
+      if (sold) return res.status(409).json({ error: 'برای این رویداد خرید ثبت شده است و واحد پول آن دیگر تغییر نمی‌کند.', code: 'CURRENCY_LOCKED' });
+    }
     const attendees = await attendeeIds(db, event.id);
     // Moving an event that people already signed up for goes through "change time", which notifies
     // them and lets ticket holders cancel with a full refund.
@@ -280,8 +322,13 @@ export function registerContentRoutes(app: Express) {
       welcomeTeam(event.id, updatedData.title || event.title, newTeam);
       // More seats (or publishing again) may let people from the waiting list in.
       if (updatedData.capacity !== undefined || updatedData.status !== undefined) nudgeWaitlist(event.id);
-      if (event.status === 'PUBLISHED' && !isEventOver(event)) tellAttendees(event, merged, attendees.filter(id => id !== req.dbUser!.id));
+      const others = attendees.filter(id => id !== req.dbUser!.id);
+      if (!isEventOver(event)) {
+        if (event.status === 'PUBLISHED') tellAttendees(event, merged, others);
+        if (updatedData.status !== undefined && (event.status === 'HIDDEN') !== (updatedData.status === 'HIDDEN')) tellVisibility(event, updatedData.status === 'HIDDEN', others);
+      }
     }
+    if (event.organizerId !== req.dbUser!.id && isAdmin(req)) audit(req, 'event.edit', String(event.id), { title: event.title, fields: Object.keys(updatedData) });
     invalidateEventCaches();
     res.json({ success: true, message: 'رویداد با موفقیت ویرایش شد.' });
   }));
@@ -301,7 +348,7 @@ export function registerContentRoutes(app: Express) {
     if (Number(paid) > 0) {
       return res.status(409).json({ error: 'این رویداد سابقه پرداخت دارد و برای حفظ سوابق مالی حذف نمی‌شود. اگر هنوز برگزار نشده، می‌توانید آن را لغو کنید.' });
     }
-    const attendees = event.status === 'PUBLISHED' && !isEventOver(event) ? await attendeeIds(db, event.id) : [];
+    const attendees = ['PUBLISHED', 'HIDDEN'].includes(event.status) && !isEventOver(event) ? await attendeeIds(db, event.id) : [];
     await db.transaction(async (tx) => {
       await tx.delete(interactions).where(eq(interactions.eventId, event.id));
       await tx.delete(tickets).where(eq(tickets.eventId, event.id));

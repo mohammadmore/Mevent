@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction, RequestHandler } from 'express';
 import { BASE_PATH } from './basePath.ts';
 import crypto from 'crypto';
+import type { AuthRequest } from '../middleware/auth.ts';
 import { hitRateLimit, getFromCache, setToCache } from '../lib/sharedStore.ts';
 
 // ==========================================
@@ -46,16 +47,18 @@ function hitLocal(key: string, windowMs: number) {
   return { count: record.count, resetAt: new Date(record.resetTime) };
 }
 
-// Each limiter has its own bucket per client, shared across all paths it guards,
+// Each limiter has its own bucket per client (`perUser`: per signed-in account, so people behind one
+// mobile operator or venue Wi-Fi address do not use up each other's share), shared across all paths it guards,
 // so changing the URL (e.g. /api/events/1 vs /api/events/2) does not reset the count.
 // RATE_LIMIT_MULTIPLIER scales every limit (e.g. for load tests or a trusted internal deployment).
 const LIMIT_FACTOR = Math.max(0.01, Number(process.env.RATE_LIMIT_MULTIPLIER) || 1);
 
-export function createRateLimiter(name: string, baseMaxRequests: number, windowMs = 60000): RequestHandler {
+export function createRateLimiter(name: string, baseMaxRequests: number, windowMs = 60000, perUser = false): RequestHandler {
   const maxRequests = Math.max(1, Math.round(baseMaxRequests * LIMIT_FACTOR));
   return async (req, res, next) => {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    const key = `${name}:${ip}`;
+    const userId = perUser ? (req as AuthRequest).dbUser?.id : undefined;
+    const key = userId ? `${name}:user:${userId}` : `${name}:${ip}`;
     const hit = (await hitRateLimit(key, windowMs)) || hitLocal(key, windowMs);
     res.setHeader('X-RateLimit-Limit', maxRequests);
     res.setHeader('X-RateLimit-Remaining', Math.max(0, maxRequests - hit.count));
@@ -71,15 +74,18 @@ export function createRateLimiter(name: string, baseMaxRequests: number, windowM
 }
 
 export const limiters = {
-  default: createRateLimiter('default', 120),
-  upload: createRateLimiter('upload', 60),
+  // Before the session is looked up: only stops floods, one address can be many people.
+  flood: createRateLimiter('flood', 1200),
+  // Opening a page takes about 15 requests.
+  default: createRateLimiter('default', 300, 60000, true),
+  upload: createRateLimiter('upload', 60, 60000, true),
   // Excel batch import creates many events in a row.
-  contentWrite: createRateLimiter('content-write', 60),
-  tickets: createRateLimiter('tickets', 20),
-  account: createRateLimiter('account', 10),
-  crawler: createRateLimiter('crawler', 10),
-  tripPlanner: createRateLimiter('trip-planner', 30),
-  social: createRateLimiter('social', 60),
+  contentWrite: createRateLimiter('content-write', 120, 60000, true),
+  tickets: createRateLimiter('tickets', 20, 60000, true),
+  account: createRateLimiter('account', 10, 60000, true),
+  crawler: createRateLimiter('crawler', 10, 60000, true),
+  tripPlanner: createRateLimiter('trip-planner', 30, 60000, true),
+  social: createRateLimiter('social', 60, 60000, true),
 };
 
 // ==========================================

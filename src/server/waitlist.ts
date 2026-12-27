@@ -38,7 +38,9 @@ export async function processWaitlist(eventId: number) {
       .orderBy(asc(waitlistEntries.id)).limit(50);
     const expires = new Date(Date.now() + WAITLIST_HOLD_MINUTES * 60_000);
     for (const entry of waiting) {
-      if (entry.quantity > free) break; // strictly first come, first served
+      // In order; someone waiting for two seats does not keep a single free one from the next person.
+      if (free <= 0) break;
+      if (entry.quantity > free) continue;
       await tx.update(waitlistEntries).set({ status: 'OFFERED', offeredAt: new Date(), offerExpiresAt: expires }).where(eq(waitlistEntries.id, entry.id));
       offers.push({ userId: entry.userId, quantity: entry.quantity });
       free -= entry.quantity;

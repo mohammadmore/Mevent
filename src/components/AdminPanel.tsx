@@ -65,7 +65,7 @@ export default function AdminPanel() {
   useEffect(() => {
     if (activeTab === 'metrics') {
       fetchMetrics();
-      const interval = setInterval(fetchMetrics, 3000);
+      const interval = setInterval(fetchMetrics, 10_000);
       return () => clearInterval(interval);
     }
   }, [activeTab]);

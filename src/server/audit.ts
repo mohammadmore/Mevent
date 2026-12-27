@@ -7,7 +7,7 @@ import type { AuthRequest } from '../middleware/auth.ts';
 // that share a route with ordinary users call audit() themselves.
 
 /** Request fields worth keeping; anything else (contact details, long texts) stays out of the log. */
-const KEPT = ['role', 'blocked', 'action', 'key', 'value', 'ids', 'eventId', 'reason', 'status'];
+const KEPT = ['role', 'blocked', 'action', 'key', 'value', 'ids', 'eventId', 'reason', 'status', 'points', 'url'];
 
 function keptDetails(body: any): Record<string, unknown> | null {
   if (!body || typeof body !== 'object') return null;
@@ -31,6 +31,19 @@ export function auditAdminChanges(req: AuthRequest, res: Response, next: NextFun
     if (res.statusCode >= 400 || req.dbUser?.role !== 'ADMIN' || !req.route) return;
     const path = String(req.route.path).replace(/^\/api\/admin\//, '');
     audit(req, `${req.method} ${path}`, Object.values(req.params).join('/') || null, keptDetails(req.body));
+  });
+  next();
+}
+
+/** Admin tools that live next to ordinary routes. For the user routes only changes to someone else count. */
+const ADMIN_TOOLS = ['/api/users/:id/points', '/api/users/:id/profile', '/api/users/:id/preferences', '/api/jobs/crawler', '/api/crawler/run'];
+
+export function auditAdminTools(req: AuthRequest, res: Response, next: NextFunction) {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.dbUser?.role !== 'ADMIN') return next();
+  res.on('finish', () => {
+    const path = String(req.route?.path || '');
+    if (res.statusCode >= 400 || !ADMIN_TOOLS.includes(path) || (path !== '/api/users/:id/points' && Number(req.params.id) === req.dbUser!.id)) return;
+    audit(req, `${req.method} ${path.replace(/^\/api\//, '')}`, req.params.id || null, keptDetails(req.body));
   });
   next();
 }

@@ -7,7 +7,7 @@ const IGNORE = /ResizeObserver loop|Script error\.?$|chrome-extension:|moz-exten
 let sent = 0;
 const seen = new Set<string>();
 
-function report(message: string, stack?: string) {
+export function reportError(message: string, stack?: string) {
   if (!message || IGNORE.test(message) || IGNORE.test(stack || '') || sent >= MAX_REPORTS || seen.has(message)) return;
   seen.add(message);
   sent++;
@@ -17,9 +17,9 @@ function report(message: string, stack?: string) {
 }
 
 export function installErrorReporting() {
-  window.addEventListener('error', (e) => report(e.message, e.error?.stack));
+  window.addEventListener('error', (e) => reportError(e.message, e.error?.stack));
   window.addEventListener('unhandledrejection', (e) => {
     const r: any = e.reason;
-    report(r?.message || String(r), r?.stack);
+    reportError(r?.message || String(r), r?.stack);
   });
 }

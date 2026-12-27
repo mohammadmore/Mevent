@@ -1,6 +1,6 @@
 /* Mevent service worker: offline app shell, cached data for offline viewing (e.g. tickets at
    the venue), and Web Push notifications. */
-const VERSION = 'v5';
+const VERSION = 'v6';
 // The app may live under a sub-path (https://host/mevent): this worker's scope says which.
 // BASE is "" at the domain root, otherwise e.g. "/mevent"; app paths below are root-relative.
 const BASE = new URL(self.registration.scope).pathname.replace(/\/$/, '');
@@ -69,7 +69,11 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     // Any deep link works offline: the SPA shell routes it.
-    event.respondWith(fetch(request).catch(async () => (await caches.match(request)) || caches.match(BASE + '/')));
+    event.respondWith(fetch(request).then(response => {
+      // Keeps the offline copy on the version that is online now, whichever page was opened.
+      if (response.ok) event.waitUntil(caches.open(SHELL_CACHE).then(cache => cache.add(BASE + '/')).catch(() => {}));
+      return response;
+    }).catch(async () => (await caches.match(request)) || caches.match(BASE + '/')));
     return;
   }
   if (path.startsWith('/assets/') || path.startsWith('/icons/') || path.startsWith('/uploads/')) {

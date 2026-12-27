@@ -7,6 +7,10 @@ const PREDEFINED_TAGS = [
   '#کارگاه', '#طبیعت‌گردی', '#تجاری', '#بازی', '#کتاب'
 ];
 
+const SKIP_KEY = 'mevent_interests_skipped';
+/** Remembered on this device; interests can be chosen any time from the profile. */
+const skipOnboarding = (userId: number) => { try { localStorage.setItem(SKIP_KEY, String(userId)); } catch { /* asked again next time */ } };
+
 export default function Onboarding({ userId, onComplete }: { userId: number, onComplete: () => void }) {
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -86,6 +90,7 @@ export default function Onboarding({ userId, onComplete }: { userId: number, onC
         >
           {loading ? 'در حال ذخیره...' : 'ذخیره و شروع کشف رویدادها'}
         </button>
+        <button onClick={() => { skipOnboarding(userId); onComplete(); }} className="w-full mt-2 min-h-[44px] text-sm font-medium text-gray-600 dark:text-gray-400">فعلاً رد شو</button>
       </div>
     </div>
   );

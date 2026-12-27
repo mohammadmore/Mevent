@@ -9,6 +9,7 @@ import { EventRow, groupEventsByDay } from './EventRow';
 import { useAuth } from '../lib/AuthContext';
 import { useAppData } from '../lib/appData';
 import { api, showToast } from '../lib/apiClient';
+import { SIGNED_OUT_EVENT } from '../lib/pwa';
 import { confirmDialog } from '../lib/dialog';
 import { useEscape } from '../lib/useEscape';
 import { absoluteUrl } from '../lib/router';
@@ -42,6 +43,7 @@ interface TripPlan {
 const LEGACY_STORAGE_KEY = 'saved_trip_packages';
 // The last result survives closing the modal (e.g. to look at an event and come back).
 let lastPlan: TripPlan | null = null;
+window.addEventListener(SIGNED_OUT_EVENT, () => { lastPlan = null; });
 
 // Suggested destinations come from the server: only cities that have events or places, most first.
 type TripCity = { city: string; events: number; places: number };

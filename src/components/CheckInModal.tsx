@@ -39,7 +39,9 @@ const clock = new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', hour: 
 export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { eventId: number; eventTitle: string; onClose: () => void; onCheckedIn: () => void }) {
   const [code, setCode] = useState('');
   const [result, setResult] = useState<Result | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyState] = useState(false);
+  const busyRef = useRef(false);
+  const setBusy = (on: boolean) => { busyRef.current = on; setBusyState(on); };
   const [cameraOn, setCameraOn] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const lastScanned = useRef('');
@@ -52,29 +54,40 @@ export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { ev
 
   useEscape(true, onClose);
 
-  const persist = async (next: CheckinState) => {
+  /** Changes the newest state: several scans, uploads and list updates can be under way at once. */
+  const update = async (change: (state: CheckinState) => CheckinState) => {
+    const next = change(localRef.current || { eventId, generatedAt: null, tickets: [], scans: [] });
     localRef.current = next;
     setLocal(next);
     await saveCheckin(next);
   };
 
   /** Uploads scans made on this device; reports tickets that were also let in elsewhere. */
-  const sync = useCallback(async () => {
-    const state = localRef.current;
-    const pending = state?.scans.filter(s => !s.synced) || [];
-    if (!state || !pending.length || !navigator.onLine) return;
-    setSyncing(true);
-    try {
-      const res = await api<{ data: { results: { code: string; result: string }[] } }>(`/api/organizer/events/${eventId}/checkin/sync`, { body: { scans: pending }, silent: true });
-      const byCode = new Map(res.data.results.map(r => [r.code, r.result]));
-      const scans = state.scans.map(s => (byCode.has(s.code) ? { ...s, synced: true, result: byCode.get(s.code) as any } : s));
-      const dups = res.data.results.filter(r => r.result === 'DUPLICATE').map(r => r.code);
-      if (dups.length) setDuplicates(prev => [...new Set([...prev, ...dups])]);
-      await persist({ ...localRef.current!, scans });
-      onCheckedIn();
-    } catch { /* stays queued */ } finally {
-      setSyncing(false);
-    }
+  const uploading = useRef<Promise<void> | null>(null);
+  const sync = useCallback((): Promise<void> => {
+    const pendingScans = () => (navigator.onLine && localRef.current?.scans.filter(s => !s.synced)) || [];
+    if (uploading.current) return uploading.current;
+    if (!pendingScans().length) return Promise.resolve();
+    uploading.current = (async () => {
+      setSyncing(true);
+      try {
+        // Scans made while a batch is on its way go in the next one.
+        for (let pending = pendingScans(); pending.length; pending = pendingScans()) {
+          const batch = pending.slice(0, 500);
+          const res = await api<{ data: { results: { code: string; result: string }[] } }>(`/api/organizer/events/${eventId}/checkin/sync`, { body: { scans: batch }, silent: true });
+          const byCode = new Map(res.data.results.map(r => [r.code, r.result]));
+          const dups = res.data.results.filter(r => r.result === 'DUPLICATE').map(r => r.code);
+          if (dups.length) setDuplicates(prev => [...new Set([...prev, ...dups])]);
+          const sent = new Set(batch.map(s => s.code));
+          await update(state => ({ ...state, scans: state.scans.map(s => (sent.has(s.code) ? { ...s, synced: true, result: byCode.get(s.code) as any } : s)) }));
+        }
+        onCheckedIn();
+      } catch { /* stays queued */ } finally {
+        uploading.current = null;
+        setSyncing(false);
+      }
+    })();
+    return uploading.current;
   }, [eventId]);
 
   /** Fresh ticket list from the server; scans not uploaded yet stay marked as used. */
@@ -82,8 +95,8 @@ export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { ev
     if (!navigator.onLine) return;
     try {
       const res = await api<{ data: { generatedAt: string; tickets: CheckinState['tickets'] } }>(`/api/organizer/events/${eventId}/checkin-manifest`, { silent: true });
-      const base = localRef.current || await loadCheckin(eventId);
-      await persist({ ...base, generatedAt: res.data.generatedAt, tickets: res.data.tickets });
+      if (!localRef.current) localRef.current = await loadCheckin(eventId);
+      await update(state => ({ ...state, generatedAt: res.data.generatedAt, tickets: res.data.tickets }));
     } catch { /* keep the list we have */ }
   }, [eventId]);
 
@@ -102,7 +115,7 @@ export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { ev
   }, [eventId]);
 
   /** Checks a code against the local list; falls back to the server when the list cannot decide. */
-  const checkLocally = async (code: string): Promise<Result | null> => {
+  const checkLocally = async (code: string, scannedAt: string): Promise<Result | null> => {
     const state = localRef.current;
     if (!state?.generatedAt) return null;
     const h = await ticketHash(eventId, code);
@@ -116,7 +129,7 @@ export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { ev
       const at = earlier?.scannedAt || ticket.usedAt;
       return { ok: false, message: `این بلیت قبلاً استفاده شده است${at ? ` (ساعت ${clock.format(new Date(at))})` : ''}.`, holder };
     }
-    await persist({ ...state, scans: [...state.scans, { code, scannedAt: new Date().toISOString(), synced: false }] });
+    await update(latest => ({ ...latest, scans: [...latest.scans, { code, scannedAt, synced: false }] }));
     sync();
     return { ok: true, message: navigator.onLine ? 'ورود تأیید شد.' : 'ورود تأیید شد (آفلاین؛ بعداً ارسال می‌شود).', holder };
   };
@@ -126,19 +139,23 @@ export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { ev
     const state = localRef.current;
     const h = state?.generatedAt ? await ticketHash(eventId, code) : null;
     if (!state || !h) return;
-    await persist({ ...state, tickets: state.tickets.map(t => (t.h === h ? { ...t, status: 'USED', usedAt: new Date().toISOString() } : t)) });
+    await update(latest => ({ ...latest, tickets: latest.tickets.map(t => (t.h === h ? { ...t, status: 'USED', usedAt: new Date().toISOString() } : t)) }));
   };
 
   // Online, the server decides (so a ticket used at another door is refused right away); without
-  // a connection, or if the server does not answer within a few seconds, the local list decides.
+  // a connection, or if the server fails or does not answer within a few seconds, the local list
+  // decides. Both carry the same scan time, so an entry the server did record is not taken for a
+  // second one when it is uploaded.
   const submit = async (value: string) => {
     const trimmed = normalizeTicketCode(value);
-    if (!trimmed || busy) return;
+    if (!trimmed || busyRef.current) return;
     setBusy(true);
+    const scannedAt = new Date().toISOString();
+    let failure = 'اتصال برقرار نیست و فهرست آفلاین این رویداد هنوز دریافت نشده است.';
     try {
       if (navigator.onLine) {
         try {
-          const res = await api<any>(`/api/organizer/events/${eventId}/checkin`, { body: { code: trimmed }, silent: true, signal: AbortSignal.timeout(4000) });
+          const res = await api<any>(`/api/organizer/events/${eventId}/checkin`, { body: { code: trimmed, scannedAt }, silent: true, signal: AbortSignal.timeout(4000) });
           setResult({ ok: true, message: res.message, holder: `${res.holder}${res.label ? ` (${res.label})` : ''}` });
           setCode('');
           onCheckedIn();
@@ -146,18 +163,24 @@ export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { ev
           return;
         } catch (err) {
           if (err instanceof ApiError && err.status > 0) {
-            setResult({ ok: false, message: err.message });
-            return;
+            // Only an answer about the ticket (or the permission) is a refusal.
+            if (err.status < 500 && err.status !== 429) {
+              setResult({ ok: false, message: err.message });
+              return;
+            }
+            failure = `${err.message} این بلیت بررسی نشد؛ دوباره اسکن کنید.`;
           }
           // network trouble or timeout: fall through to the local list
         }
       }
-      const localResult = await checkLocally(trimmed);
+      const localResult = await checkLocally(trimmed, scannedAt);
       if (localResult) {
         setResult(localResult);
         if (localResult.ok) setCode('');
       } else {
-        setResult({ ok: false, message: 'اتصال برقرار نیست و فهرست آفلاین این رویداد هنوز دریافت نشده است.' });
+        // Nothing was decided: the same code may be shown again.
+        lastScanned.current = '';
+        setResult({ ok: false, message: failure });
       }
     } finally {
       setBusy(false);
@@ -184,6 +207,7 @@ export function CheckInModal({ eventId, eventTitle, onClose, onCheckedIn }: { ev
             const raw = await read(videoRef.current);
             // The same QR stays in front of the camera for a while; submit it only once.
             if (raw && raw !== lastScanned.current) {
+              if (busyRef.current) { setTimeout(tick, 400); return; } // a typed code is being checked
               lastScanned.current = raw;
               await submit(raw);
             }

@@ -1,5 +1,5 @@
 import { Express } from 'express';
-import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lt, or, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { events, interactions, tickets, ticketTransfers, users, waitlistEntries } from '../../db/schema.ts';
 import { AuthRequest, requireAuth } from '../../middleware/auth.ts';
@@ -13,6 +13,9 @@ import { revokeInteraction } from '../../lib/points.ts';
 import { ticketCode } from './commerce.ts';
 
 // Waiting list (join / leave) and ticket transfers between people.
+
+const MAX_TRANSFERS_PER_DAY = 20;
+const MAX_TRANSFERS_PER_NUMBER = 3;
 
 export function registerWaitlistRoutes(app: Express) {
   app.post('/api/events/:id/waitlist', limiters.tickets, requireAuth, asyncRoute(async (req: AuthRequest, res) => {
@@ -61,6 +64,13 @@ export function registerWaitlistRoutes(app: Express) {
     if (row.ticket.status !== 'ACTIVE') return res.status(400).json({ error: 'فقط بلیت معتبر و استفاده‌نشده قابل انتقال است.' });
     if (row.event.status !== 'PUBLISHED' || (row.event.startTime && row.event.startTime.getTime() < Date.now())) {
       return res.status(400).json({ error: 'انتقال بلیت فقط پیش از شروع رویداد ممکن است.' });
+    }
+    // Each transfer may send an SMS to a number of the sender's choice: no more than a few a day.
+    const [{ today, sameNumber }] = await db.select({
+      today: sql<number>`count(*)::int`, sameNumber: sql<number>`(count(*) FILTER (WHERE ${ticketTransfers.toPhone} = ${phone}))::int`,
+    }).from(ticketTransfers).where(and(eq(ticketTransfers.fromUserId, me.id), gt(ticketTransfers.createdAt, new Date(Date.now() - 86400_000))));
+    if (Number(today) >= MAX_TRANSFERS_PER_DAY || Number(sameNumber) >= MAX_TRANSFERS_PER_NUMBER) {
+      return res.status(429).json({ error: Number(sameNumber) >= MAX_TRANSFERS_PER_NUMBER ? 'امروز چند بار برای این شماره بلیت فرستاده‌اید؛ فردا دوباره امتحان کنید.' : 'تعداد انتقال‌های امروز شما به سقف رسیده است؛ فردا دوباره امتحان کنید.' });
     }
     const [transfer] = await db.insert(ticketTransfers).values({ ticketId, fromUserId: me.id, toPhone: phone }).onConflictDoNothing().returning();
     if (!transfer) return res.status(409).json({ error: 'برای این بلیت یک انتقال در انتظار پاسخ وجود دارد.' });
@@ -112,7 +122,9 @@ export function registerWaitlistRoutes(app: Express) {
       if (action === 'cancel' ? transfer.fromUserId !== me.id : !isRecipient) return { status: 404, body: { error: 'این انتقال دیگر در انتظار نیست.' } };
       if (action !== 'accept') {
         await tx.update(ticketTransfers).set({ status: action === 'cancel' ? 'CANCELLED' : 'DECLINED', respondedAt: new Date() }).where(eq(ticketTransfers.id, id));
-        return { status: 200, body: { success: true }, notifySender: action === 'decline' ? transfer.fromUserId : null };
+        if (action === 'decline') return { status: 200, body: { success: true }, notifySender: transfer.fromUserId };
+        const [recipient] = await tx.select({ id: users.id }).from(users).where(eq(users.phone, transfer.toPhone));
+        return { status: 200, body: { success: true }, withdrawnFrom: recipient?.id };
       }
 
       const [ticket] = await tx.select().from(tickets).where(eq(tickets.id, transfer.ticketId)).for('update');
@@ -128,7 +140,7 @@ export function registerWaitlistRoutes(app: Express) {
       // Attendance follows the ticket (no points for a received ticket).
       await tx.insert(interactions).values({ userId: me.id, eventId: event.id, type: 'RSVP' }).onConflictDoNothing();
       const [{ left }] = await tx.select({ left: sql<number>`count(*)::int` }).from(tickets)
-        .where(and(eq(tickets.userId, transfer.fromUserId), eq(tickets.eventId, event.id), eq(tickets.status, 'ACTIVE')));
+        .where(and(eq(tickets.userId, transfer.fromUserId), eq(tickets.eventId, event.id), inArray(tickets.status, ['ACTIVE', 'USED'])));
       if (Number(left) === 0) {
         await tx.delete(interactions).where(and(eq(interactions.userId, transfer.fromUserId), eq(interactions.eventId, event.id), eq(interactions.type, 'RSVP')));
         await revokeInteraction(tx, transfer.fromUserId, 'RSVP', event.id, 'RSVP_CANCELLED');
@@ -136,6 +148,11 @@ export function registerWaitlistRoutes(app: Express) {
       return { status: 200, body: { success: true, message: 'بلیت به حساب شما منتقل شد.' }, notifySender: transfer.fromUserId, eventTitle: event.title };
     });
 
+    if ((outcome as any).withdrawnFrom) {
+      notify((outcome as any).withdrawnFrom, {
+        type: 'TRANSFER', title: 'انتقال بلیت پس گرفته شد', body: `${me.name} بلیتی را که برایتان فرستاده بود پس گرفت.`, url: '/tickets', dedupeKey: `transfer-withdrawn:${id}`,
+      }).catch(() => {});
+    }
     if ((outcome as any).notifySender) {
       const accepted = action === 'accept';
       notify((outcome as any).notifySender, {

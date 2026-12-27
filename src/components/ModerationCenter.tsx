@@ -79,14 +79,14 @@ export default function ModerationCenter() {
   };
 
   const markRefunded = async (row: any) => {
-    const ok = await confirmDialog({ title: 'ثبت بازپرداخت', message: `مبلغ ${formatMoney(row.refund.amount)} به ${row.userName} از پنل درگاه بازپرداخت شده است؟`, confirmText: 'بله، بازپرداخت شد' });
+    const ok = await confirmDialog({ title: 'ثبت بازپرداخت', message: `مبلغ ${formatMoney(row.refund.amount, row.currency)} به ${row.userName} از پنل درگاه بازپرداخت شده است؟`, confirmText: 'بله، بازپرداخت شد' });
     if (!ok) return;
     run(`ref-${row.refund.id}`, () => api('/api/admin/refunds/mark-paid', { body: { ids: [row.refund.id] } }), 'بازپرداخت ثبت شد و به کاربر اطلاع داده شد.');
   };
 
   const markEventRefunded = async (eventId: number, title: string, rows: any[]) => {
     const total = rows.reduce((sum, r) => sum + r.refund.amount, 0);
-    const ok = await confirmDialog({ title: 'ثبت بازپرداخت گروهی', message: `همه ${pNum(rows.length)} بازپرداخت «${title}» (جمعاً ${formatMoney(total)}) از پنل درگاه انجام شده است؟`, confirmText: 'بله، همه انجام شد' });
+    const ok = await confirmDialog({ title: 'ثبت بازپرداخت گروهی', message: `همه ${pNum(rows.length)} بازپرداخت «${title}» (جمعاً ${formatMoney(total, rows[0]?.currency)}) از پنل درگاه انجام شده است؟`, confirmText: 'بله، همه انجام شد' });
     if (!ok) return;
     run(`refev-${eventId}`, () => api('/api/admin/refunds/mark-paid', { body: { eventId } }), 'بازپرداخت‌ها ثبت شد و به خریداران اطلاع داده شد.');
   };
@@ -184,7 +184,7 @@ export default function ModerationCenter() {
                 {rows.map((row: any) => (
                   <li key={row.refund.id} className="flex justify-between gap-3 flex-wrap text-xs border-t border-gray-100 dark:border-white/5 pt-2">
                     <span className="text-gray-600 dark:text-gray-400">
-                      {row.userName} {row.userPhone && <span dir="ltr">({row.userPhone})</span>} • <b>{formatMoney(row.refund.amount)}</b> • {REFUND_REASON[row.refund.reason] || 'لغو خریدار'} • کد پیگیری درگاه: <span dir="ltr">{row.refId || '-'}</span>
+                      {row.userName} {row.userPhone && <span dir="ltr">({row.userPhone})</span>} • <b>{formatMoney(row.refund.amount, row.currency)}</b> • {REFUND_REASON[row.refund.reason] || 'لغو خریدار'} • کد پیگیری درگاه: <span dir="ltr">{row.refId || '-'}</span>
                     </span>
                     <button disabled={busy === `ref-${row.refund.id}`} onClick={() => markRefunded(row)} className={`${btn} glass-soft`}><Check className="w-4 h-4" /> بازپرداخت شد</button>
                   </li>

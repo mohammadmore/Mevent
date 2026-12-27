@@ -71,7 +71,7 @@ export default function GamificationPanel() {
                 <p className="text-[11px] text-white/80 mt-1">{pNum(data.level.next.pointsNeeded)} امتیاز تا سطح {data.level.next.name}</p>
               </>
             )}
-            {data && <p className="text-[11px] text-white/80 mt-2">ارزش تخفیف: {formatToman(data.points * data.redeem.pointValueToman)}</p>}
+            {data && <p className="text-[11px] text-white/80 mt-2">{data.points < 0 ? 'امتیازِ ثبت‌نام‌های لغوشده پس گرفته شده؛ امتیازهای بعدی اول آن را جبران می‌کنند.' : `ارزش تخفیف: ${formatToman(data.points * data.redeem.pointValueToman)}`}</p>}
           </div>
         </div>
       </div>

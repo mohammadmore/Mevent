@@ -1,7 +1,7 @@
 import { Express } from 'express';
 import { eq, desc, and, inArray, isNull } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
-import { users, interactions } from '../../db/schema.ts';
+import { events, users, interactions } from '../../db/schema.ts';
 import { getSavedEvents, getRsvpEvents } from '../../db/events.ts';
 import { AuthRequest, requireAuth, requireAdmin, requireSelfOrAdmin, isAdmin } from '../../middleware/auth.ts';
 import { asyncRoute, limiters } from '../infra.ts';
@@ -16,8 +16,8 @@ export function registerUserRoutes(app: Express) {
   app.get('/api/users/leaderboard', asyncRoute(async (req, res) => {
     const cached = await getFromCache('leaderboard');
     if (cached) return res.json({ data: cached });
-    const leaderboard = (await db.select(PUBLIC_USER_FIELDS).from(users).where(and(notDeleted(), isNull(users.blockedAt))).orderBy(desc(users.points)).limit(10))
-      .map(u => ({ ...u, level: levelFor(u.points) }));
+    const leaderboard = (await db.select({ id: users.id, name: users.name, points: users.points }).from(users).where(and(notDeleted(), isNull(users.blockedAt))).orderBy(desc(users.points)).limit(10))
+      .map(u => ({ ...u, name: u.name.trim().split(/\s+/)[0] || u.name, level: levelFor(u.points) })); // anyone can see this list: first names only
     await setToCache('leaderboard', leaderboard, 10000);
     res.json({ data: leaderboard });
   }));
@@ -85,12 +85,17 @@ export function registerUserRoutes(app: Express) {
     res.json({ data: await formatEvents(await getRsvpEvents(parseInt(req.params.id, 10))) });
   }));
 
-  // Profiles are public (organizer pages), but private fields are only returned to the owner or an admin.
+  // Organizers have a public page. Everyone else's profile is for themselves (and admins): ids are
+  // consecutive, so a public one would be a list of all members with their full names.
   app.get('/api/users/:id/profile', asyncRoute(async (req: AuthRequest, res) => {
     const userId = parseInt(req.params.id, 10);
     const [user] = await db.select().from(users).where(eq(users.id, userId));
     const canSeePrivate = req.dbUser?.id === user?.id || isAdmin(req);
     if (!user || ((user.blockedAt || user.uid.startsWith(DELETED_PREFIX)) && !canSeePrivate)) return res.status(404).json({ error: 'کاربر یافت نشد' });
+    if (!canSeePrivate && user.role === 'USER') {
+      const [organized] = await db.select({ id: events.id }).from(events).where(and(eq(events.organizerId, userId), eq(events.status, 'PUBLISHED'))).limit(1);
+      if (!organized) return res.status(404).json({ error: 'کاربر یافت نشد' });
+    }
     res.json({ data: canSeePrivate ? selfView(user) : { ...toPublicUser(user), level: levelFor(user.points) } });
   }));
 

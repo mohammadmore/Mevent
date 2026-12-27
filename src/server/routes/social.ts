@@ -9,6 +9,7 @@ import { asyncRoute, limiters, parsePaging } from '../infra.ts';
 import { InputError, formatEvents, textField } from '../helpers.ts';
 import { cleanImageUrl } from '../../lib/links.ts';
 import { isEventOver } from '../../lib/time.ts';
+import { audit } from '../audit.ts';
 import { canRunEvent } from '../eventAccess.ts';
 import { notifyAdmins } from './content.ts';
 import { invalidateCachePattern } from '../../lib/sharedStore.ts';
@@ -167,6 +168,7 @@ export function registerSocialRoutes(app: Express) {
     const changed = fields.name !== hub.name || fields.description !== hub.description || fields.imageUrl !== hub.imageUrl || fields.type !== hub.type;
     const status = isAdmin(req) || !changed ? hub.status : fields.type === 'خصوصی' ? 'PUBLISHED' : 'PENDING';
     await db.update(hubs).set({ ...fields, status }).where(eq(hubs.id, hub.id));
+    if (hub.ownerId !== req.dbUser!.id) audit(req, 'hub.edit', String(hub.id), { name: hub.name });
     if (status === 'PENDING' && changed) notifyAdmins('ویرایش اکیپ در انتظار بررسی', fields.name);
     const row = await visibleHub(req, req.params.id);
     res.json({ data: hubView(row!, req.dbUser!.id), message: status === 'PENDING' ? 'تغییرات ثبت شد و پس از بررسی مدیر برای همه دیده می‌شود.' : 'اکیپ ذخیره شد.' });

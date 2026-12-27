@@ -7,6 +7,8 @@ import {
 import { AuthRequest, requireAuth } from '../../middleware/auth.ts';
 import { asyncRoute, limiters } from '../infra.ts';
 import { notify } from '../../lib/notifications.ts';
+import { newInviteCode } from '../accounts.ts';
+import { notifyAdmins } from './content.ts';
 import { normalizeIranMobile } from '../../lib/phone.ts';
 import {
   blockedWith, countSql, friendIds, friendshipBetween, isBlocked, mutualFriendCounts, namesOf, plansOf,
@@ -34,6 +36,12 @@ function needsPhone(req: AuthRequest, res: Response) {
   if (req.dbUser!.phone) return false;
   res.status(403).json({ error: 'برای پیدا کردن همراه، اول شماره موبایلت رو در پروفایل ثبت و تأیید کن.', code: 'PHONE_REQUIRED' });
   return true;
+}
+
+async function renewInviteCode(userId: number) {
+  const inviteCode = newInviteCode();
+  await db.update(users).set({ inviteCode }).where(eq(users.id, userId));
+  return inviteCode;
 }
 
 async function befriend(a: number, b: number) {
@@ -65,13 +73,13 @@ export function registerTogetherRoutes(app: Express) {
     const others = rows.map(r => (r.requesterId === me ? r.addresseeId : r.requesterId));
     const people = others.length ? await db.select(PERSON).from(users).where(inArray(users.id, others)) : [];
     const byId = new Map(people.map(p => [p.id, p]));
-    const out = { friends: [] as any[], incoming: [] as any[], outgoing: [] as any[] };
+    const out = { friends: [] as any[], incoming: [] as any[] };
     for (const r of rows) {
       const other = byId.get(r.requesterId === me ? r.addresseeId : r.requesterId);
       if (!other) continue;
       if (r.status === 'ACCEPTED') out.friends.push({ ...person(other), since: r.respondedAt || r.createdAt });
       else if (r.addresseeId === me) out.incoming.push({ requestId: r.id, user: person(other), createdAt: r.createdAt });
-      else out.outgoing.push({ requestId: r.id, user: person(other), createdAt: r.createdAt });
+      // Requests this person sent are not listed: that would show whether (and whose) account a number has.
     }
     out.friends.sort((a, b) => a.name.localeCompare(b.name, 'fa'));
     res.json({ data: { ...out, inviteCode: req.dbUser!.inviteCode, shareAttendance: req.dbUser!.shareAttendance } });
@@ -116,6 +124,11 @@ export function registerTogetherRoutes(app: Express) {
     res.json({ data: { friend: { id: owner.id, name: owner.name } }, message: `حالا با «${first(owner.name)}» دوستید.` });
   }));
 
+  // A new invite link; the old one stops working.
+  app.post('/api/friends/invite-code', limiters.social, requireAuth, asyncRoute(async (req: AuthRequest, res) => {
+    res.json({ data: { inviteCode: await renewInviteCode(req.dbUser!.id) }, message: 'لینک دعوت تازه ساخته شد؛ لینک قبلی دیگر کار نمی‌کند.' });
+  }));
+
   app.post('/api/friends/requests/:id/:action', requireAuth, asyncRoute(async (req: AuthRequest, res) => {
     const me = req.dbUser!;
     const requestId = id(req.params.id);
@@ -135,7 +148,11 @@ export function registerTogetherRoutes(app: Express) {
   app.delete('/api/friends/:userId', requireAuth, asyncRoute(async (req: AuthRequest, res) => {
     const other = id(req.params.userId);
     const row = other ? await friendshipBetween(req.dbUser!.id, other) : null;
-    if (row) await db.delete(friendships).where(eq(friendships.id, row.id));
+    if (row) {
+      await db.delete(friendships).where(eq(friendships.id, row.id));
+      // The link they may still have must not make them a friend again.
+      await renewInviteCode(req.dbUser!.id);
+    }
     res.json({ success: true });
   }));
 
@@ -181,8 +198,13 @@ export function registerTogetherRoutes(app: Express) {
     if (!other || other === me || !reason) return res.status(400).json({ error: 'دلیل گزارش رو بنویس.' });
     const [exists] = await db.select({ id: users.id }).from(users).where(eq(users.id, other));
     if (!exists) return res.status(404).json({ error: 'کاربر یافت نشد.' });
-    await db.insert(reports).values({ reporterId: me, targetType: 'USER', targetId: other, reason, details: text(req.body?.details, 1000) || null })
-      .onConflictDoUpdate({ target: [reports.reporterId, reports.targetType, reports.targetId], set: { reason, status: 'OPEN', createdAt: new Date() } });
+    const details = text(req.body?.details, 1000) || null;
+    const about = and(eq(reports.reporterId, me), eq(reports.targetType, 'USER'), eq(reports.targetId, other));
+    const [earlier] = await db.select({ status: reports.status }).from(reports).where(about);
+    await db.insert(reports).values({ reporterId: me, targetType: 'USER', targetId: other, reason, details })
+      .onConflictDoUpdate({ target: [reports.reporterId, reports.targetType, reports.targetId], set: { reason, ...(details ? { details } : {}), status: 'OPEN', createdAt: new Date() } });
+    // Reporting again while the first report is still open does not alert the admins again.
+    if (earlier?.status !== 'OPEN') notifyAdmins('گزارش تخلف درباره یک کاربر', `${reason} (USER #${other})`);
     res.json({ success: true, message: 'گزارشت رسید. تیم می‌ونت بررسیش می‌کنه.' });
   }));
 

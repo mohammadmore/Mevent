@@ -9,6 +9,7 @@ import { EventCard } from '../components/EventCard';
 import { useAppData } from '../lib/appData';
 import { api } from '../lib/apiClient';
 import { navigate, useLocation } from '../lib/router';
+import { currentPath } from '../lib/basePath';
 import { tehranDayRange, tehranWeekendRange, addDays, startOfTehranDay } from '../lib/time';
 import { useCities } from '../lib/cities';
 import { pNum, placeTypeLabel } from '../lib/format';
@@ -38,7 +39,12 @@ interface Props {
 
 export function DiscoverScreen({ userLocation, onPlanTrip, onOpenPlace, onOpenFlow, onOpenVibe, onOpenChain }: Props) {
   const { profile } = useAppData();
-  const { query } = useLocation();
+  // While an event or place is open over this screen the address is not ours: keep the last one, so
+  // the list, the filters and the scroll position are still there on the way back.
+  const { pathname, search } = useLocation();
+  const ownSearch = useRef('');
+  if (pathname === '/') ownSearch.current = search;
+  const query = new URLSearchParams(ownSearch.current);
   const [categories, setCategories] = useState<string[]>([]);
   const [searchInput, setSearchInput] = useState(query.get('q') || '');
   const [showFilters, setShowFilters] = useState(false);
@@ -54,7 +60,8 @@ export function DiscoverScreen({ userLocation, onPlanTrip, onOpenPlace, onOpenFl
   const cities = useCities(profile?.city, city !== 'all' ? city : null);
 
   const setParam = (changes: Record<string, string | null>) => {
-    const next = new URLSearchParams(query);
+    if (currentPath().split('?')[0] !== '/') return; // something was opened in the meantime
+    const next = new URLSearchParams(currentPath().split('?')[1] || '');
     for (const [k, v] of Object.entries(changes)) {
       if (v === null || v === '' || v === 'all' && k !== 'city') next.delete(k);
       else next.set(k, v);
@@ -65,9 +72,15 @@ export function DiscoverScreen({ userLocation, onPlanTrip, onOpenPlace, onOpenFl
 
   // Debounce typing into the URL (and therefore into the request).
   useEffect(() => {
-    const t = setTimeout(() => { if (searchInput.trim() !== q) setParam({ q: searchInput.trim() || null }); }, 350);
+    const t = setTimeout(() => { if (searchInput.trim() !== q) { typed.current = searchInput.trim(); setParam({ q: typed.current || null }); } }, 350);
     return () => clearTimeout(t);
   }, [searchInput]);
+  // The search text changed some other way (the logo, Back, a link): show it in the box.
+  const typed = useRef(q);
+  useEffect(() => {
+    if (q !== typed.current) setSearchInput(q);
+    typed.current = q;
+  }, [q]);
 
   useEffect(() => {
     api<{ data: any }>('/api/admin/settings', { silent: true })
@@ -132,13 +145,13 @@ export function DiscoverScreen({ userLocation, onPlanTrip, onOpenPlace, onOpenFl
   const sentinel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = sentinel.current;
-    if (!el || !hasMore) return;
+    if (!el || !hasMore || error) return; // after a failure only the button tries again
     const observer = new IntersectionObserver(entries => {
       if (entries[0].isIntersecting && !loading) load(events.length);
     }, { rootMargin: '400px' });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [hasMore, loading, events.length, params]);
+  }, [hasMore, loading, error, events.length, params]);
 
   const filtersActive = price !== 'all' || date !== 'all';
   const chip = (active: boolean) => `px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap border ${active ? 'text-white border-transparent' : 'glass text-gray-700 dark:text-gray-300'}`;
@@ -309,7 +322,7 @@ export function DiscoverScreen({ userLocation, onPlanTrip, onOpenPlace, onOpenFl
       {error && (
         <div className="py-10 text-center">
           <p className="text-gray-600 dark:text-gray-400 mb-3">دریافت رویدادها با خطا مواجه شد.</p>
-          <button onClick={() => load(0)} className="px-4 py-2 rounded-xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white text-sm font-bold">تلاش دوباره</button>
+          <button onClick={() => load(events.length)} className="px-4 py-2 rounded-xl bg-teal-600 dark:bg-[#7C3AED] text-white dark:text-white text-sm font-bold">تلاش دوباره</button>
         </div>
       )}
 
@@ -331,7 +344,7 @@ export function DiscoverScreen({ userLocation, onPlanTrip, onOpenPlace, onOpenFl
       )}
 
       <div ref={sentinel} />
-      {hasMore && (
+      {hasMore && !error && (
         <div className="flex justify-center pb-6">
           <button onClick={() => load(events.length)} disabled={loading} className="px-5 py-2.5 rounded-xl glass-soft text-sm font-bold text-gray-700 dark:text-gray-300 disabled:opacity-50">
             {loading ? 'در حال بارگذاری...' : 'نمایش بیشتر'}

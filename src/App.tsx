@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { flushSync } from 'react-dom';
 import Brand from './components/Brand';
 import { withBase } from './lib/basePath';
@@ -69,6 +70,11 @@ function Spinner() {
       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-teal-600 dark:border-[#A78BFA]" />
     </div>
   );
+}
+
+/** Set by the interests screen's "skip" button. */
+function interestsSkipped(userId: number) {
+  try { return localStorage.getItem('mevent_interests_skipped') === String(userId); } catch { return false; }
 }
 
 function useOnline() {
@@ -164,7 +170,7 @@ function Shell() {
     onboardingChecked.current = true;
     let prefs = profile.preferences;
     if (typeof prefs === 'string') { try { prefs = JSON.parse(prefs); } catch { prefs = []; } }
-    if ((!Array.isArray(prefs) || prefs.length === 0) && pathname === '/') navigate('/onboarding', { replace: true });
+    if ((!Array.isArray(prefs) || prefs.length === 0) && pathname === '/' && !interestsSkipped(profile.id)) navigate('/onboarding', { replace: true });
   }, [profile, profileLoaded]);
 
   const requestLocation = () => {
@@ -323,7 +329,7 @@ function Shell() {
           <main className="flex-1 overflow-y-auto px-6 py-6 pb-[calc(8.5rem+env(safe-area-inset-bottom))] md:pb-8 scroll-smooth">
             {/* A new screen fades in; moving within one section (e.g. /hubs -> /hubs/3) keeps it mounted. */}
             <div key={screenPath.split('/')[1] || 'home'} className="screen-fade">
-              <Suspense fallback={<Spinner />}>{screen}</Suspense>
+              <ErrorBoundary resetKey={screenPath}><Suspense fallback={<Spinner />}>{screen}</Suspense></ErrorBoundary>
             </div>
           </main>
         </div>
@@ -340,7 +346,7 @@ function Shell() {
         <AnimatePresence>
           {overlay && (
             <motion.div key={pathname} initial={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }}>
-              {overlay}
+              <ErrorBoundary full>{overlay}</ErrorBoundary>
             </motion.div>
           )}
         </AnimatePresence>
