@@ -3,6 +3,7 @@ import pg from 'pg';
 import { is } from 'drizzle-orm';
 import { PgTable, getTableConfig } from 'drizzle-orm/pg-core';
 import * as schema from './schema';
+import { createInitialTables } from './initialTables';
 import { SEARCH_INDEXES, searchExpression } from './searchText';
 
 const { Pool } = pg;
@@ -63,6 +64,8 @@ async function initDatabaseSchemaAndIndexes() {
       await new Promise(resolve => setTimeout(resolve, 3000));
     }
   }
+
+  await createInitialTables(adminPool);
 
   const alterQueries = [
     "ALTER TABLE events ADD COLUMN IF NOT EXISTS capacity INTEGER DEFAULT 100;",
@@ -528,7 +531,7 @@ async function assertSchemaComplete(p: pg.Pool) {
   }
   if (missing.length) {
     throw new Error(`the database is missing: ${missing.slice(0, 20).join(', ')}${missing.length > 20 ? ` and ${missing.length - 20} more` : ''}. `
-      + 'Load mevent-tables.sql, or let the database user (or SQL_ADMIN_USER) change tables.');
+      + 'Let the database user (or SQL_ADMIN_USER) create and change tables, and restart.');
   }
 }
 
